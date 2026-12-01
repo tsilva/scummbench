@@ -2,12 +2,13 @@
 
 The [Production delivery workflow](../.github/workflows/production-delivery.yml)
 deploys code to [scummbench.tsilva.eu](https://scummbench.tsilva.eu) only after CI
-passes for the current `main` commit. It verifies the repository and Vercel
-destination, creates a Production deployment from that exact commit, and waits
-for both READY and Production domain assignment. A failed check holds delivery.
+passes for the current `main` commit. GitHub Actions builds that commit with
+Node.js 26 and uploads the output to Vercel as a staged prebuilt deployment.
+Delivery verifies the exact commit and Actions run before promotion and checks
+Production domain assignment afterward. A failed check holds delivery.
 Vercel's automatic Git deployments are disabled in `vercel.json`, so code
 delivery follows the CI-gated workflow without a parallel Git-triggered build.
-The [template contract](production-delivery.md) describes these checks in detail.
+The [delivery checks](production-delivery.md) describe the gates in detail.
 
 ## Deployment credential
 
@@ -40,10 +41,10 @@ gh run list --repo tsilva/scummbench --workflow production-delivery.yml
 gh run watch RUN_ID --repo tsilva/scummbench --exit-status
 ```
 
-Count delivery as successful only when the workflow completes and logs
-`Production READY: DEPLOYMENT_ID commit COMMIT_SHA`. Confirm the deployment's
-Production aliases and the live site's `/build-info.json` commit agree. A public
-page served by an earlier deployment does not establish workflow success.
+Match the delivery run's commit to the successful CI run. In the delivery log,
+match **Verified staged prebuilt deployment** and **scummbench.tsilva.eu is
+serving** to the same deployment ID. Confirm that the live site's
+`/build-info.json` reports the same commit.
 
 Finished run results use the [independent Blob publication flow](results-page.md).
 Code deployments must preserve benchmark-version separation and explicit missing

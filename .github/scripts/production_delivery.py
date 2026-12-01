@@ -1,4 +1,4 @@
-"""Deliver allowlisted production credentials, then deploy through GitHub Actions.
+"""Verify exact-commit CI and prepare the pinned Production destination.
 
 Provider responses and credential values never enter logs or workflow outputs.
 Deployment credentials are supplied only to the step that needs them.
@@ -8,7 +8,6 @@ import json
 import os
 import re
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -477,74 +476,9 @@ def verify_ci(config, sha):
         ) from None
 
 
-def production_aliases_assigned(deployment):
-    if deployment.get("aliasError"):
-        raise DeliveryError(
-            "Production domain assignment failed; inspect Vercel deployment checks."
-        )
-    assigned = deployment.get("aliasAssigned")
-    # Vercel returns a boolean or the assignment timestamp, depending on API view.
-    return assigned is True or (type(assigned) is int and assigned > 0)
-
-
-def deploy_vercel(config, sha):
-    verify_ci(config, sha)
-    context(config)
-    verify_vercel(config)
-    result = vercel_request(
-        config,
-        "POST",
-        "/v13/deployments",
-        {
-            "name": config["vercelProjectName"],
-            "project": config["vercelProjectId"],
-            "target": "production",
-            "gitSource": {
-                "type": "github",
-                "repoId": str(config["githubRepositoryId"]),
-                "ref": sha,
-            },
-            "meta": {
-                "infisicalDeliveryCommit": sha,
-                "infisicalDeliveryRun": required("GITHUB_RUN_ID"),
-            },
-        },
-    )
-    deployment_id = result.get("id")
-    if not isinstance(deployment_id, str) or not deployment_id.startswith("dpl_"):
-        raise DeliveryError(
-            "Deployment creation was not confirmed; response suppressed."
-        )
-    deadline = time.monotonic() + 1500
-    while time.monotonic() < deadline:
-        deployment = vercel_request(config, "GET", "/v13/deployments/" + deployment_id)
-        if (
-            deployment.get("projectId") != config["vercelProjectId"]
-            or deployment.get("target") != "production"
-        ):
-            raise DeliveryError("Deployment target verification failed.")
-        state = deployment.get("readyState", deployment.get("status"))
-        if state in ("ERROR", "CANCELED"):
-            raise DeliveryError(
-                "Vercel production build failed; inspect the deployment in Vercel."
-            )
-        if state == "READY":
-            if deployment.get("meta", {}).get("githubCommitSha") != sha:
-                raise DeliveryError("Deployment commit verification failed.")
-            if production_aliases_assigned(deployment):
-                context(config)
-                print("Production READY: " + deployment_id + " commit " + sha)
-                return
-        time.sleep(15)
-    raise DeliveryError(
-        "Vercel release timed out; inspect build, required checks and "
-        "Production domain assignment before retrying."
-    )
-
-
 def main():
-    if sys.argv[1:] not in (["sync"], ["deploy"], ["check"], ["worker-health"]):
-        raise DeliveryError("Use only the fixed check, sync or deploy operation.")
+    if sys.argv[1:] not in (["sync"], ["check"], ["worker-health"]):
+        raise DeliveryError("Use only the fixed check, sync or worker-health operation.")
     config = configuration()
     sha = context(config)
     if sys.argv[1] == "check":
@@ -554,8 +488,6 @@ def main():
     elif sys.argv[1] == "worker-health":
         verify_worker_health(config)
         print("Worker health verified.")
-    elif sys.argv[1] == "deploy":
-        deploy_vercel(config, sha)
     else:
         verify_ci(config, sha)
         values = infisical_secrets(config)

@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   sync:
-    name: Sync allowlisted Infisical production keys
+    name: Verify the pinned Production destination
     needs: checks
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -66,21 +66,20 @@ jobs:
     permissions:
       contents: read
       actions: read
-      id-token: write
     steps:
       - name: Check out the exact main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Sync the pinned production keys
+      - name: Verify the destination with the empty source allowlist
         run: python3 .github/scripts/production_delivery.py sync
         env:
           GH_TOKEN: ${{ github.token }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   deploy:
-    name: Deploy synced commit after CI succeeds
+    name: Build, stage and promote the exact CI commit
     needs: sync
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -93,20 +92,14 @@ jobs:
         github.event.workflow_run.path == '.github/workflows/ci.yml' &&
         github.event.workflow_run.repository.id == github.repository_id &&
         github.event.workflow_run.head_repository.id == github.repository_id))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: Production
     permissions:
       contents: read
-      actions: read
-    steps:
-      - name: Check out the exact main commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify CI and deploy the exact synced commit
-        run: python3 .github/scripts/production_delivery.py deploy
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    uses: tsilva/.github/.github/workflows/vercel-prebuilt.yml@f2198de74c5f602601f8bda6a46548c47470c675
+    with:
+      project_id: prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X
+      project_name: scummbench
+      node_version: '26'
+      production_domains: '["scummbench.tsilva.eu"]'
+      promote: true
+    secrets:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
