@@ -22,3 +22,7 @@ deployment. Automatic Vercel Git deployments remain disabled.
 
 See the [deployment guide](deployment.md) for the independent check against
 the live site's `/build-info.json`.
+
+## Sentry release monitoring
+
+The Production build supplies `PUBLIC_SENTRY_DSN` from public Config. The shared workflow seals browser source maps, then uploads them to `tsilva/scummbench` under the exact deployment commit using the trusted Production job. Promotion requires Sentry to confirm the upload. The app build and Vercel runtime never receive the upload key.
