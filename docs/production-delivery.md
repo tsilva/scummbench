@@ -13,7 +13,8 @@ reader access. The protected GitHub Production environment supplies the
 project-scoped Vercel deployment token to the steps that call Vercel. Results
 publication retains its separate credential and delivery path.
 
-The pinned shared workflow builds with Node.js 26 on GitHub Actions. It checks
+The shared `production-vercel-prebuilt.yml@main` entry point calls the reviewed,
+pinned workflow to build with Node.js 26 on GitHub Actions. It checks
 the project runtime setting, verifies the exact commit and Actions run on the
 staged READY prebuilt deployment, and rechecks the tip of `main` before
 promotion. It then verifies that `scummbench.tsilva.eu` points to the same
@@ -24,7 +25,4 @@ the live site's `/build-info.json`.
 
 ## Sentry release monitoring
 
-Production builds read `PUBLIC_SENTRY_DSN` from public Config and attach
-browser errors to the exact Git commit in `tsilva/scummbench`. The shared browser
-build uploads source maps for the listed JavaScript files before creating the
-prebuilt deployment. GitHub Production supplies the upload credential.
+The Production build supplies `PUBLIC_SENTRY_DSN` from public Config. The shared workflow seals browser source maps, then uploads them to `tsilva/scummbench` under the exact deployment commit using the trusted Production job. Promotion requires Sentry to confirm the upload. The app build and Vercel runtime never receive the upload key.
