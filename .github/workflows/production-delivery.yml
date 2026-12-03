@@ -94,8 +94,10 @@ jobs:
         github.event.workflow_run.head_repository.id == github.repository_id))
     permissions:
       contents: read
-    uses: tsilva/.github/.github/workflows/vercel-prebuilt.yml@f2198de74c5f602601f8bda6a46548c47470c675
+    uses: tsilva/.github/.github/workflows/production-sentry-static-prebuilt.yml@main
     with:
+      browser_sources: '["web/app.js","web/chart.js","web/live-results.js","web/public-results.js","web/results-model.js","web/sample-data.js"]'
+      public_environment: '["PUBLIC_SENTRY_DSN"]'
       project_id: prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X
       project_name: scummbench
       node_version: '26'
@@ -103,3 +105,4 @@ jobs:
       promote: true
     secrets:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

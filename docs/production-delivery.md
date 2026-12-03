@@ -21,3 +21,10 @@ deployment. Automatic Vercel Git deployments remain disabled.
 
 See the [deployment guide](deployment.md) for the independent check against
 the live site's `/build-info.json`.
+
+## Sentry release monitoring
+
+Production builds read `PUBLIC_SENTRY_DSN` from public Config and attach
+browser errors to the exact Git commit in `tsilva/scummbench`. The shared browser
+build uploads source maps for the listed JavaScript files before creating the
+prebuilt deployment. GitHub Production supplies the upload credential.
