@@ -13,7 +13,8 @@ reader access. The protected GitHub Production environment supplies the
 project-scoped Vercel deployment token to the steps that call Vercel. Results
 publication retains its separate credential and delivery path.
 
-The pinned shared workflow builds with Node.js 26 on GitHub Actions. It checks
+The shared `production-vercel-prebuilt.yml@main` entry point calls the reviewed,
+pinned workflow to build with Node.js 26 on GitHub Actions. It checks
 the project runtime setting, verifies the exact commit and Actions run on the
 staged READY prebuilt deployment, and rechecks the tip of `main` before
 promotion. It then verifies that `scummbench.tsilva.eu` points to the same
