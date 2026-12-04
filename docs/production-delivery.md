@@ -1,7 +1,8 @@
 # Production delivery checks
 
 The [Production delivery workflow](../.github/workflows/production-delivery.yml)
-runs after successful main-push CI. It verifies the CI workflow, repository,
+runs after successful main-push CI. The shared `production-ci-check.yml@main`
+workflow verifies the CI workflow, repository,
 run attempt and commit against GitHub and checks that the commit is still at
 the tip of `main`. Manual dispatches require successful main-push CI for the
 same current commit.
