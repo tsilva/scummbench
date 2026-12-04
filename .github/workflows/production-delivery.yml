@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   sync:
-    name: Verify the pinned Production destination
+    name: Sync public GA4 Config to the pinned Production destination
     needs: checks
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -60,23 +60,15 @@ jobs:
         github.event.workflow_run.path == '.github/workflows/ci.yml' &&
         github.event.workflow_run.repository.id == github.repository_id &&
         github.event.workflow_run.head_repository.id == github.repository_id))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: Production
     permissions:
       contents: read
       actions: read
-    steps:
-      - name: Check out the exact main commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify the destination with the empty source allowlist
-        run: python3 .github/scripts/production_delivery.py sync
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      id-token: write
+    uses: tsilva/.github/.github/workflows/production-delivery.yml@68ce6c5b13e2f61a1767f9951464d0065b678126
+    with:
+      ga4_config_only: true
+    secrets:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   deploy:
     name: Build, stage and promote the exact CI commit
@@ -96,13 +88,13 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: tsilva/.github/.github/workflows/production-sentry-fleet-prebuilt.yml@f13c0e322fb00aa8bbefdfb8d25a3740734737d2
+    uses: tsilva/.github/.github/workflows/production-sentry-fleet-prebuilt.yml@d1b7e580319cf6024116468bb5f06d55157cf773
     with:
       project_id: prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X
       project_name: scummbench
       node_version: '26'
       production_domains: '["scummbench.tsilva.eu"]'
-      public_environment: '["PUBLIC_SENTRY_DSN"]'
+      public_environment: '["PUBLIC_SENTRY_DSN","PUBLIC_GA_MEASUREMENT_ID"]'
       browser_sources: '["web/app.js","web/chart.js","web/live-results.js","web/public-results.js","web/results-model.js","web/sample-data.js"]'
       promote: true
     secrets:

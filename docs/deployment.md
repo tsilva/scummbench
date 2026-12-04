@@ -25,9 +25,9 @@ files, command arguments or ordinary local client environments. Rotation must
 update both Infisical and the GitHub environment before the old token is revoked.
 There is no automatic credential-rotation or Secret Sync service configured.
 
-The delivery manifest has empty application-key allowlists. This is intentional:
-the page needs no application secrets synchronized during a code deployment.
-The bootstrap deployment credential is separate from those allowlists.
+The local delivery manifest has no application-secret keys. The shared sync
+manages the public GA4 measurement ID separately from the Vercel deployment
+credential and publishes it as Production Config.
 Preserve Vercel's Require Separate Values policy and environment isolation.
 
 ## Verify or retry delivery
