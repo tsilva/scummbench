@@ -1,0 +1,21 @@
+name: Lighthouse CI
+
+on:
+  workflow_run:
+    workflows: ["Production delivery"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: lighthouse-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    uses: tsilva/.github/.github/workflows/lighthouse-ci.yml@03ec8cb8fd2ec391e504be05c9278c934937471c
+    with:
+      url: https://scummbench.tsilva.eu/
