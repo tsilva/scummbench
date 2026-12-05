@@ -3,6 +3,9 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  secrets:
+    uses: tsilva/.github/.github/workflows/secret-scanning.yml@0838d117e99dd59e0b4c6cf1764ddbb949bb0415
+
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
