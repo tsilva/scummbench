@@ -75,7 +75,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: tsilva/.github/.github/workflows/production-sentry-fleet-prebuilt.yml@d1b7e580319cf6024116468bb5f06d55157cf773
+    uses: tsilva/.github/.github/workflows/production-sentry-fleet-prebuilt.yml@68c58730521d6e816c62926c3c0d77616f60cb70
     with:
       project_id: prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X
       project_name: scummbench
