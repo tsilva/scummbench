@@ -10,7 +10,7 @@ pnpm install --frozen-lockfile --ignore-scripts --offline
 pnpm check
 pnpm test
 python3 -B -m unittest discover -s python_tests -v
-uv tool install --editable . --exclude-newer "7 days"
+uv tool install --editable . --exclude-newer "24 hours"
 scummbench --version
 ```
 
@@ -55,7 +55,7 @@ moving the checkout or changing Python package metadata or entry points.
 
 The wheel configuration also bundles the Node runtime for non-editable installs.
 Editable installs prefer the live checkout. Python has no runtime dependencies;
-Hatchling is a pinned build dependency, and uv enforces the seven-day release-age
+Hatchling is a pinned build dependency, and uv enforces the 24-hour release-age
 policy. `uv.lock` records the Python project; Node dependencies remain governed by
 the separate pnpm lockfile. Keep both version declarations aligned.
 

@@ -21,7 +21,7 @@ scores. See [registered results](BENCHMARKS.md).
 With Node.js 22+, Python 3.11+, and uv installed, run from the checkout:
 
 ```sh
-uv tool install --editable . --exclude-newer "7 days"
+uv tool install --editable . --exclude-newer "24 hours"
 scummbench tasks
 ```
 
