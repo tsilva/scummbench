@@ -24,6 +24,18 @@ async function atomic(name, value) {
 }
 async function run() {
   const publication = await config();
+  const uploader = process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND;
+  if (publication.provider === 'r2' && uploader === undefined) {
+    // Interactive runs and archive registrations do not inherit the reviewed
+    // uploader command. Wake the installed macOS publisher instead.
+    if (process.platform !== 'darwin') throw new Error('R2 publication requires the reviewed uploader command');
+    await new Promise((resolve, reject) => {
+      const child = spawn('/bin/launchctl', ['kickstart', `gui/${process.getuid()}/eu.tsilva.scummbench.results`], { stdio: 'ignore' });
+      child.once('error', reject);
+      child.once('close', code => code === 0 ? resolve() : reject(new Error('R2 publisher unavailable')));
+    });
+    return;
+  }
   for (const item of [path.join(root, '.internal'), directory]) {
     try { if ((await lstat(item)).isSymbolicLink()) throw new Error('Linked publication state'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -51,12 +63,10 @@ async function run() {
     await atomic('outbox.json', data);
     let status = 0;
     try {
-      if (process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND === undefined) {
-        if (publication.provider === 'r2') throw new Error('R2 publication requires the reviewed uploader command');
+      if (uploader === undefined) {
         await uploadResultsOutbox();
-      }
-      else {
-        const [command, ...args] = commandArguments(process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND);
+      } else {
+        const [command, ...args] = commandArguments(uploader);
         status = await new Promise(resolve => {
           const child = spawn(command, args, { cwd: root, stdio: 'ignore',
             env: { HOME: process.env.HOME, PATH: process.env.PATH } });
