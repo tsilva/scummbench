@@ -143,8 +143,11 @@ image references, missing native progress and unavailable action alignment.
 
 ## Public website
 
-The explorer at [scummbench.tsilva.eu](https://scummbench.tsilva.eu) reads a public
-R2 results document through its read-only `/api/results` function. Finished
+The browser at [scummbench.tsilva.eu](https://scummbench.tsilva.eu) reads the public
+R2 results document directly. The bucket allows cross-origin reads from that
+production origin. The previous `/api/results` URL redirects to the same
+document. Local development keeps its loopback results endpoint. Other hosted
+origins display the packaged snapshot. Finished
 fixed-task runs, interactive sessions and canonical archive registrations wake the
 publisher after their local evidence is finalized. A per-user retry job catches
 missed wakeups, offline failures and already-running sessions once per minute
@@ -161,8 +164,8 @@ and retry conflicts, preventing a concurrent
 publisher from silently deleting another publisher's results. Unknown metrics
 stay null and legacy versions remain isolated.
 
-The public reader needs no write credential. During an outage it returns an error
-and the browser retains its last successful data. A missing initial object uses
+The browser reads without a publisher credential. During an outage it retains
+its last successful data. A missing initial object uses
 the labelled bootstrap snapshot. About reports the last publication time.
 
 ### Publisher setup and operation

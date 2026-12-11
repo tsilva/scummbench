@@ -4,12 +4,18 @@ import { LiveResults } from './live-results.js';
 
 const $ = id => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);
+const snapshotUrl = './results.json';
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scummbench.tsilva.eu'
+  ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
 let loadRevision = 0;
 let pendingData, feedStale = false;
 async function fetchResults(signal) {
   const bounded = AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]);
-  const response = await fetch('./api/results', { cache: 'no-store', signal: bounded });
+  const options = { cache: 'no-store', signal: bounded };
+  let response = await fetch(resultsUrl, options);
+  if (response.status === 404 && resultsUrl !== snapshotUrl) response = await fetch(snapshotUrl, options);
   if (!response.ok) throw new Error('Results could not be loaded.');
   return validateResults(await response.json());
 }

@@ -11,8 +11,8 @@ The trusted Config sync verifies the pinned Vercel team, project and linked
 GitHub repository. It reads only `PUBLIC_GA_MEASUREMENT_ID` from the isolated
 Production vault root through GitHub OIDC and writes it as public Vercel Config.
 The protected GitHub Production environment supplies the project-scoped
-Vercel deployment token. The results function reads a public feed, and results
-publication retains its separate credential and delivery path.
+Vercel deployment token. The browser reads the public Cloudflare R2 feed
+directly. Results publication retains its separate credential and delivery path.
 
 The shared `production-vercel-prebuilt.yml@main` entry point calls the reviewed,
 pinned workflow to build with Node.js 26 on GitHub Actions. It checks

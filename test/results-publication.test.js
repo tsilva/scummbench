@@ -8,7 +8,7 @@ import { sampleResults } from '../web/sample-data.js';
 import { mergeResults } from '../web/public-results.js';
 import { createWandbTransport, defaultWandbConfig } from '../src/wandb.js';
 import { syncResults, blobTransport } from '../src/blob-results.js';
-import { resultsHandler } from '../api/results.js';
+import { R2_PUBLIC_RESULTS_URL } from '../src/r2-results.js';
 import { uploadResultsOutbox } from '../scripts/results-upload.js';
 import { publicationEnvironment } from '../src/results-publication.js';
 import { gatewayEnvironment } from '../src/mcp-runtime.js';
@@ -69,17 +69,15 @@ test('unavailable reads and missing ETags never perform writes; invalid protecte
   assert.throws(() => blobTransport({ INFISICAL_AGENT_VAULT_URL: 'https://app.infisical.com', BLOB_READ_WRITE_TOKEN: 'real-token' }), /proxy required/);
 });
 
-function response() { return { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(value) { this.body = value; } }; }
-test('public reader serves dynamic data, preserves unavailable metrics, and reports outages', async () => {
-  const data = JSON.parse(await readFile(new URL('../web/results.json', import.meta.url)));
-  data.publication.mode = 'automatic';
-  const handler = resultsHandler({ url, fetchResults: async () => ({ ok: true, status: 200, json: async () => data }) });
-  const res = response(); await handler({ method: 'GET' }, res);
-  assert.equal(res.statusCode, 200); assert.deepEqual(JSON.parse(res.body), data);
-  assert.equal(res.headers['Cache-Control'], 'no-store');
-  const down = response(); await resultsHandler({ fetchResults: async () => ({ ok: false, status: 503 }) })({ method: 'GET' }, down);
-  assert.equal(down.statusCode, 503);
-  const post = response(); await handler({ method: 'POST' }, post); assert.equal(post.statusCode, 405);
+test('the production browser and the legacy results path use the publisher destination', async () => {
+  const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url)));
+  const app = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.deepEqual(config.redirects.find(rule => rule.source === '/api/results'), {
+    source: '/api/results', destination: R2_PUBLIC_RESULTS_URL, permanent: false,
+  });
+  assert.ok(app.includes(R2_PUBLIC_RESULTS_URL));
+  assert.ok(config.headers.find(rule => rule.source === '/api/results').headers
+    .some(header => header.key === 'Cache-Control' && header.value === 'no-store'));
 });
 
 

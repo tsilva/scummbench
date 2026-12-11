@@ -7,6 +7,13 @@
   "git": {
     "deploymentEnabled": false
   },
+  "redirects": [
+    {
+      "source": "/api/results",
+      "destination": "https://scummbench-results.tsilva.eu/results/current.json",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -22,7 +29,7 @@
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache, max-age=0, must-revalidate"
+          "value": "no-store"
         }
       ]
     }
