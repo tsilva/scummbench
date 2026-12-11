@@ -2,7 +2,7 @@ import seed from '../web/results.json' with { type: 'json' };
 import { validateResults } from '../web/results-model.js';
 
 // This public reader needs no write credential. The host is pinned at setup.
-export const RESULTS_URL = 'https://pszke17tmuehgeyb.public.blob.vercel-storage.com/results/current.json';
+export const RESULTS_URL = 'https://scummbench-results.tsilva.eu/results/current.json';
 export function resultsHandler({ fetchResults = fetch, url = RESULTS_URL } = {}) {
   return async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');

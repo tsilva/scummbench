@@ -72,7 +72,7 @@ alignment have no fabricated chart trajectory or actions-to-finish value.
 
 
 The public explorer is served at scummbench.tsilva.eu from a verified,
-public-safe results feed. Finished, verified runs publish automatically without
+public-safe results feed stored in Cloudflare R2. Finished, verified runs publish automatically without
 manual source commits or snapshot deployments. Benchmark identities remain
 separate, missing metrics remain explicit, and publication failures retry without
 changing local evidence or grades. Its publication timestamp is explicit. The

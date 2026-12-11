@@ -47,8 +47,8 @@ retrieval, raw injection, broader projects or another user's credentials.
 
 ## Automatic public results
 
-Finished verified results publish to the dedicated public Vercel Blob store
-`scummbench-results-production` (`store_Pszke17tmuEHGEyB`), independently of Git
+Finished verified results publish to the dedicated Cloudflare R2 bucket
+`scummbench-results`, independently of Git
 commits and code deployments. Publish only the display projection, preserve
 benchmark identities and explicit missing metrics, and retain local evidence
 when publication fails. Never upload raw archives or evaluator state.
@@ -56,6 +56,7 @@ when publication fails. Never upload raw archives or evaluator state.
 The results uploader is separate from W&B. Its owner-only
 `local/results-publication.json` records only publication metadata and
 public destination. Keep its restricted transport, fixed display projection,
-conditional writes and private outbox/receipt handling. Provider configuration
-belongs to the optional external runner; ordinary startup never fetches source
-keys. Preserve the existing publisher schedule and active consumer processes.
+conditional writes and private outbox/receipt handling. Runvault is the trusted
+R2 publisher transport and signs requests only for `results/current.json`.
+Ordinary startup never fetches source keys. Preserve the existing publisher
+schedule and active consumer processes.

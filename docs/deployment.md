@@ -46,6 +46,6 @@ match **Verified staged prebuilt deployment** and **scummbench.tsilva.eu is
 serving** to the same deployment ID. Confirm that the live site's
 `/build-info.json` reports the same commit.
 
-Finished run results use the [independent Blob publication flow](results-page.md).
+Finished run results use the [independent R2 publication flow](results-page.md).
 Code deployments must preserve benchmark-version separation and explicit missing
 metrics; new run results do not require a Git commit or a code deployment.

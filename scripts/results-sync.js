@@ -45,11 +45,16 @@ async function run() {
     const data = validateResults(await createResultsFeed({ verifyArchiveManifests: true })());
     let receipt;
     try { receipt = JSON.parse(await readFile(path.join(directory, 'receipt.json'), 'utf8')); } catch { /* First publication. */ }
-    if (receipt?.revision === data.revision && receipt.status === 'published') return;
+    const sameDestination = receipt?.destination === undefined
+      ? publication.provider !== 'r2' : receipt.destination === publication.url;
+    if (receipt?.revision === data.revision && receipt.status === 'published' && sameDestination) return;
     await atomic('outbox.json', data);
     let status = 0;
     try {
-      if (process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND === undefined) await uploadResultsOutbox();
+      if (process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND === undefined) {
+        if (publication.provider === 'r2') throw new Error('R2 publication requires the reviewed uploader command');
+        await uploadResultsOutbox();
+      }
       else {
         const [command, ...args] = commandArguments(process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND);
         status = await new Promise(resolve => {

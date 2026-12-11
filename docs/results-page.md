@@ -144,19 +144,20 @@ image references, missing native progress and unavailable action alignment.
 ## Public website
 
 The explorer at [scummbench.tsilva.eu](https://scummbench.tsilva.eu) reads a public
-Blob results document through its read-only `/api/results` function. Finished
+R2 results document through its read-only `/api/results` function. Finished
 fixed-task runs, interactive sessions and canonical archive registrations wake the
 publisher after their local evidence is finalized. A per-user retry job catches
 missed wakeups, offline failures and already-running sessions once per minute
 while the machine is awake. No source commit or page deployment is required for
-new results. The page polls every five seconds; storage caches may take up to a
-minute to expose a completed publication.
+new results. The page polls every five seconds. The mutable results document
+uses `Cache-Control: no-store`.
 
 Publication uses the same verified display projection as the local explorer.
 Archive manifest hashes are checked again. Private trajectories, screenshots,
 paths, narratives and evaluator state never enter the outbox. Updates merge by
 game, benchmark identity and run ID. Conflicting contracts cannot share a version.
-Conditional Blob writes use ETags and retry conflicts, preventing a concurrent
+Conditional R2 writes use the latest ETag from the authenticated object read
+and retry conflicts, preventing a concurrent
 publisher from silently deleting another publisher's results. Unknown metrics
 stay null and legacy versions remain isolated.
 
@@ -172,16 +173,17 @@ the labelled bootstrap snapshot. About reports the last publication time.
 {
   "version": 1,
   "enabled": true,
-  "url": "https://STORE.public.blob.vercel-storage.com/results/current.json"
+  "provider": "r2",
+  "url": "https://scummbench-results.tsilva.eu/results/current.json"
 }
 ```
 
-The optional external runner owns provider settings and the reviewed restricted
-transport. When an uploader command is set, publication wakeups pass the command
-without inheriting a Blob token or proxy settings. The scoped client receives a
-placeholder and session from the runner. Source
-renewal stays separate from application startup, with no raw-key or alternate
-route fallback. Normal application code does not require a particular secret manager.
+Select the reviewed R2 uploader through `SCUMMBENCH_RESULTS_UPLOADER_COMMAND`.
+Publication wakeups pass the command without inheriting credentials or proxy settings.
+The uploader uses a public placeholder and a short-lived Runvault session.
+The broker signs reads and conditional writes exclusively for
+`scummbench-results/results/current.json`. Source renewal stays separate
+from application startup.
 
 After the route has passed fake-key and real publication checks, install retries:
 
