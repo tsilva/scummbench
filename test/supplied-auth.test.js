@@ -6,14 +6,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createWandbTransport, defaultWandbConfig } from '../src/wandb.js';
-import { blobTransport } from '../src/blob-results.js';
-
-test('ordinary supplied credentials reach actual TLS HTTP clients without proxy setup', async t => {
+test('ordinary supplied W&B credentials reach the HTTPS client without proxy setup', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'scummbench-direct-tls-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const key = path.join(directory, 'key.pem'), cert = path.join(directory, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-    '-subj', '/CN=api.wandb.ai', '-addext', 'subjectAltName=DNS:api.wandb.ai,DNS:vercel.com',
+    '-subj', '/CN=api.wandb.ai', '-addext', 'subjectAltName=DNS:api.wandb.ai',
     '-keyout', key, '-out', cert], { stdio: 'ignore', timeout: 10000 });
   const pem = await readFile(cert), received = [];
   const server = createServer({ key: await readFile(key), cert: pem }, (req, res) => {
@@ -29,14 +27,10 @@ test('ordinary supplied credentials reach actual TLS HTTP clients without proxy 
     lookup: (_host, _options, done) => done(null, [{ address: '127.0.0.1', family: 4 }]),
   }, callback);
   const wandb = createWandbTransport(defaultWandbConfig, { WANDB_API_KEY: 'synthetic-wandb-key' }, localRequest);
-  const blob = blobTransport({ BLOB_READ_WRITE_TOKEN: 'synthetic-blob-token' }, localRequest);
   try {
     await wandb('/graphql', { query: 'synthetic' }, AbortSignal.timeout(5000));
-    await blob('https://vercel.com/api/blob?limit=1', { authenticated: true });
-    assert.equal(received.length, 2);
+    assert.equal(received.length, 1);
     assert.match(received[0].host, /^api\.wandb\.ai:/);
     assert.equal(received[0].auth, `Basic ${Buffer.from('api:synthetic-wandb-key').toString('base64')}`);
-    assert.match(received[1].host, /^vercel\.com:/);
-    assert.equal(received[1].auth, 'Bearer synthetic-blob-token');
-  } finally { wandb.close(); blob.close(); }
+  } finally { wandb.close(); }
 });

@@ -51,7 +51,7 @@ class ArchiveRegistryTests(unittest.TestCase):
         self.assertFalse(register(self.archive, source_repo=self.root, store=self.root)['benchmark_added'])
         self.assertEqual((self.root / 'BENCHMARKS.md').read_text(), text)
 
-    def test_archive_wakeup_passes_credentials_only_to_a_direct_uploader(self):
+    def test_archive_wakeup_passes_only_the_explicit_uploader_command(self):
         (self.root / 'local').mkdir()
         (self.root / 'local/results-publication.json').write_text('{}')
         (self.root / 'scripts').mkdir()
@@ -81,7 +81,7 @@ class ArchiveRegistryTests(unittest.TestCase):
         cases = [
             ({**ambient, 'SCUMMBENCH_RESULTS_UPLOADER_COMMAND': '["/synthetic/worker"]'},
              ['SCUMMBENCH_RESULTS_UPLOADER_COMMAND']),
-            (ambient, ['BLOB_READ_WRITE_TOKEN', 'HTTPS_PROXY', 'INFISICAL_AGENT_VAULT_URL']),
+            (ambient, []),
         ]
         for environment, expected in cases:
             with patch.dict(os.environ, environment, clear=True), patch.object(subprocess, 'Popen', capture_launcher):

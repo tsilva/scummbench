@@ -181,17 +181,18 @@ the labelled bootstrap snapshot. About reports the last publication time.
 }
 ```
 
-Select the reviewed R2 uploader through `SCUMMBENCH_RESULTS_UPLOADER_COMMAND`.
+The publisher requires the reviewed R2 uploader.
 Publication wakeups pass the command without inheriting credentials or proxy settings.
 The uploader uses a public placeholder and a short-lived Runvault session.
 The broker signs reads and conditional writes exclusively for
 `scummbench-results/results/current.json`. Source renewal stays separate
 from application startup.
 
-After the route has passed fake-key and real publication checks, install retries:
+After testing the route, set `SCUMMBENCH_RESULTS_UPLOADER_COMMAND` to the reviewed
+uploader's nonsecret JSON argument array and install retries.
 
 ```sh
-python3 scripts/install-results-publisher.py --install
+python3 scripts/install-results-publisher.py --install --uploader-command "$SCUMMBENCH_RESULTS_UPLOADER_COMMAND"
 ```
 
 To retry immediately, run `node scripts/results-sync.js --once`. Private outbox,

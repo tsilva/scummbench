@@ -3,7 +3,7 @@ import path from 'node:path';
 import { root } from '../src/contracts.js';
 import { createResultsFeed } from '../src/results-feed.js';
 import { validateResults } from '../web/results-model.js';
-import { uploadResultsOutbox } from './results-upload.js';
+import { R2_PUBLIC_RESULTS_URL } from '../src/r2-results.js';
 import { commandArguments } from '../src/process.js';
 import { spawn } from 'node:child_process';
 
@@ -14,7 +14,8 @@ async function config() {
   const info = await lstat(configFile);
   if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077)) throw new Error('Invalid publication configuration');
   const value = JSON.parse(await readFile(configFile, 'utf8'));
-  if (value.version !== 1 || value.enabled !== true || typeof value.url !== 'string') throw new Error('Invalid publication configuration');
+  if (value.version !== 1 || value.enabled !== true || value.provider !== 'r2'
+    || value.url !== R2_PUBLIC_RESULTS_URL) throw new Error('Invalid R2 publication configuration');
   return value;
 }
 async function atomic(name, value) {
@@ -25,7 +26,7 @@ async function atomic(name, value) {
 async function run() {
   const publication = await config();
   const uploader = process.env.SCUMMBENCH_RESULTS_UPLOADER_COMMAND;
-  if (publication.provider === 'r2' && uploader === undefined) {
+  if (uploader === undefined) {
     // Interactive runs and archive registrations do not inherit the reviewed
     // uploader command. Wake the installed macOS publisher instead.
     if (process.platform !== 'darwin') throw new Error('R2 publication requires the reviewed uploader command');
@@ -57,22 +58,17 @@ async function run() {
     const data = validateResults(await createResultsFeed({ verifyArchiveManifests: true })());
     let receipt;
     try { receipt = JSON.parse(await readFile(path.join(directory, 'receipt.json'), 'utf8')); } catch { /* First publication. */ }
-    const sameDestination = receipt?.destination === undefined
-      ? publication.provider !== 'r2' : receipt.destination === publication.url;
+    const sameDestination = receipt?.destination === publication.url;
     if (receipt?.revision === data.revision && receipt.status === 'published' && sameDestination) return;
     await atomic('outbox.json', data);
-    let status = 0;
+    let status;
     try {
-      if (uploader === undefined) {
-        await uploadResultsOutbox();
-      } else {
-        const [command, ...args] = commandArguments(uploader);
-        status = await new Promise(resolve => {
-          const child = spawn(command, args, { cwd: root, stdio: 'ignore',
-            env: { HOME: process.env.HOME, PATH: process.env.PATH } });
-          child.once('error', () => resolve(1)); child.once('close', code => resolve(code ?? 1));
-        });
-      }
+      const [command, ...args] = commandArguments(uploader);
+      status = await new Promise(resolve => {
+        const child = spawn(command, args, { cwd: root, stdio: 'ignore',
+          env: { HOME: process.env.HOME, PATH: process.env.PATH } });
+        child.once('error', () => resolve(1)); child.once('close', code => resolve(code ?? 1));
+      });
     } catch { status = 1; }
     if (status !== 0) await atomic('status.json', { status: 'pending', revision: data.revision, reason: 'Publication unavailable; retrying automatically', checked_at: new Date().toISOString() });
     else await atomic('status.json', { status: 'published', revision: data.revision, checked_at: new Date().toISOString() });
