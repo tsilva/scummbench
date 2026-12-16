@@ -1,7 +1,7 @@
 # Production delivery checks
 
 The [Production delivery workflow](../.github/workflows/production-delivery.yml)
-runs after successful main-push CI. The shared `production-ci-check.yml@main`
+runs after successful main-push CI. The shared `production-ci-check.yml`
 workflow verifies the CI workflow, repository,
 run attempt and commit against GitHub and checks that the commit is still at
 the tip of `main`. Manual dispatches require successful main-push CI for the
@@ -14,7 +14,7 @@ The protected GitHub Production environment supplies the project-scoped
 Vercel deployment token. The browser reads the public Cloudflare R2 feed
 directly. Results publication retains its separate credential and delivery path.
 
-The shared `production-vercel-prebuilt.yml@main` entry point calls the reviewed,
+The shared `production-sentry-fleet-prebuilt.yml` entry point calls the reviewed,
 pinned workflow to build with Node.js 26 on GitHub Actions. It checks
 the project runtime setting, verifies the exact commit and Actions run on the
 staged READY prebuilt deployment, and rechecks the tip of `main` before
