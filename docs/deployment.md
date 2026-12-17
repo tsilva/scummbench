@@ -16,14 +16,9 @@ The Vercel token `scummbench-github-production-delivery` is scoped to the
 `scummbench` project (`prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X`) in `tsilvas-projects`
 (`team_eE2Iv7IMqPOx8ZVN2xNfR2f0`). Its expiry is 11 November 2027.
 
-Infisical is its source: `https://app.infisical.com`, Secret Manager project
-`cba79865-b229-4181-909b-0da11a052799`, environment `prod`, folder
-`/scummbench-deployment`, secret `VERCEL_TOKEN`. GitHub's `Production` environment
-contains the deployment copy under the same name. Provisioning and rotation use
-an explicitly authorized trusted transfer in memory; values must not enter logs,
-files, command arguments or ordinary local client environments. Rotation must
-update both Infisical and the GitHub environment before the old token is revoked.
-There is no automatic credential-rotation or Secret Sync service configured.
+The pinned delivery broker reads `VERCEL_TOKEN` from Infisical project
+`scummbench-vercel-broker` (`prod`, root) through GitHub OIDC. Provision and
+rotate the binding there. Keep it out of application jobs and GitHub storage.
 
 The local delivery manifest has no application-secret keys. The shared sync
 manages the public GA4 measurement ID separately from the Vercel deployment
