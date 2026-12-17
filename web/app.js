@@ -1,5 +1,5 @@
 import { validateResults, selectBenchmark, actionsToFinish, shortDate } from './results-model.js';
-import { ProgressChart } from './chart.js';
+import { ProgressChart, fullGameAttempts, hasCost, usd } from './chart.js';
 import { LiveResults } from './live-results.js';
 
 const $ = id => document.getElementById(id);
@@ -9,7 +9,7 @@ const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scummbench.tsilva.eu'
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
-let loadRevision = 0;
+let loadRevision = 0, preferCost = true;
 let pendingData, feedStale = false;
 async function fetchResults(signal) {
   const bounded = AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]);
@@ -55,7 +55,35 @@ function syncUrl() {
   }
   history.replaceState(null, '', url);
 }
+function renderAttempts(attempts) {
+  const rows = $('attempt-rows');
+  rows.replaceChildren();
+  $('game-runs').hidden = !attempts.length;
+  for (const { version, run } of attempts) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td'), button = document.createElement('button');
+    button.className = 'text-button';
+    button.textContent = run.label;
+    button.onclick = () => {
+      if (state.benchmark !== version.id) { state.benchmark = version.id; render(); }
+      showRun(run);
+    };
+    cell.append(button); row.append(cell);
+    const progress = run.points.at(-1)?.progress ?? run.progress_percent;
+    for (const value of [progress == null ? 'Unknown' : progress + '%', usd(run.api_equivalent_usd),
+      run.actions?.toLocaleString() ?? 'Unknown', run.outcome.replaceAll('_', ' '), run.date, version.label]) {
+      row.append(Object.assign(document.createElement('td'), { textContent: value }));
+    }
+    rows.append(row);
+  }
+}
+
 function render() {
+  const attempts = isLocal && !state.demo ? fullGameAttempts(state.data.games) : [];
+  if (!state.benchmark) {
+    const newest = attempts.find(item => !state.game || item.game.id === state.game);
+    if (newest) { state.game = newest.game.id; state.benchmark = newest.version.id; }
+  }
   const { game, benchmark, runs } = selectBenchmark(state.data, state.game, state.benchmark);
   state.game = game?.id; state.benchmark = benchmark?.id;
   setOptions($('game'), state.data.games, game?.id, 'Game results');
@@ -75,15 +103,25 @@ function render() {
   $('sample-button').onclick = () => load(true);
   $('announcement').textContent = `${state.demo ? 'Sample data. ' : ''}${game?.label ?? 'No games'}, ${benchmark?.label ?? 'no versions'}, ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}.`;
   $('results').setAttribute('aria-busy', 'false');
+  const showPrices = isLocal && runs.some(run => Object.hasOwn(run, 'api_equivalent_usd'));
+  $('cost-column').hidden = !showPrices;
   $('data-rows').replaceChildren();
   for (const run of runs) for (const point of run.points.length ? run.points : [{ actions: run.actions, progress: run.progress_percent ?? null, snapshot: true }]) {
     const row = document.createElement('tr');
     const name = document.createElement('td'), button = document.createElement('button');
     button.className = 'text-button'; button.textContent = run.label; button.onclick = () => showRun(run); name.append(button); row.append(name);
     for (const value of [run.date, point.actions?.toLocaleString() ?? 'Unavailable', point.progress === null ? 'Unavailable' : `${point.progress}%${point.snapshot ? ' (snapshot)' : ''}`]) row.append(Object.assign(document.createElement('td'), { textContent: value }));
+    if (showPrices) row.append(Object.assign(document.createElement('td'), { textContent: usd(point.api_equivalent_usd) }));
     $('data-rows').append(row);
   }
-  chart.update(charted);
+  const priced = isLocal && charted.length > 0 && charted.every(hasCost);
+  const cost = priced && preferCost;
+  $('metric').hidden = !priced;
+  $('metric').textContent = cost ? 'Show actions' : 'Show API cost';
+  $('chart-title').textContent = cost ? 'Progress vs API cost' : 'Progress vs actions';
+  $('chart').setAttribute('aria-label', 'Game progress against ' + (cost ? 'cumulative API cost in USD' : 'submitted actions') + '. Select a run for details.');
+  chart.update(charted, cost);
+  renderAttempts(attempts.filter(item => item.game === game));
   syncUrl();
 }
 async function load(demo) {
@@ -122,10 +160,11 @@ function showRun(run) {
     ...(run.finished_at ? [['Recorded through (UTC)', run.finished_at.replace('T', ' ').replace('Z', '')]] : []),
     ['Benchmark version', benchmark.label], ['Outcome', run.completion_verified ? 'Verified completion' : run.task_succeeded ? 'Task succeeded; game unfinished' : run.outcome.replaceAll('_', ' ')],
     ['Game progress', run.points.length ? `${run.points.at(-1).progress}%` : run.progress_percent != null ? `${run.progress_percent}% (snapshot)` : 'Unavailable'], ['Submitted actions', run.actions?.toLocaleString() ?? 'Unavailable'],
+    ...(Object.hasOwn(run, 'api_equivalent_usd') ? [['Total API cost (' + (run.cost_source ?? 'agent-reported usage') + ')', usd(run.api_equivalent_usd)]] : []),
     ['Actions to finish', actionsToFinish(run)?.toLocaleString() ?? (!run.points.length ? 'Unavailable' : 'Not completed')],
     ...(run.screenshot_status ? [['Screenshots', run.screenshot_status]] : []),
     ...(run.missing_data?.length ? [['Missing evidence', run.missing_data.join('; ')]] : []),
-    ['AgentSCUMM version', run.agent_version ?? 'Unknown'], ['AgentSCUMM commit', run.agent_commit ?? 'Unknown'],
+    ['Agent version', run.agent_version ?? 'Unknown'], ['Agent commit', run.agent_commit ?? 'Unknown'],
     ['Starting conditions', benchmark.contract.start], ['Track', benchmark.contract.track],
     ['Game edition', benchmark.contract.game_edition], ['Progress revision', benchmark.contract.progress_revision],
     ['Action definition', benchmark.contract.action_revision], ['Completion rule', benchmark.contract.completion_revision],
@@ -135,14 +174,17 @@ function showRun(run) {
       .map(key => [key.replaceAll('_', ' '), benchmark.contract[key]]),
   ];
   for (const [name, value] of facts) $('run-facts').append(Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value }));
+  $('run-cost').hidden = !Object.hasOwn(run, 'api_equivalent_usd');
   $('run-points').replaceChildren();
   for (const point of run.points) {
     const row = document.createElement('tr');
     for (const value of [point.milestone ?? 'Verified milestone', point.actions?.toLocaleString() ?? 'Unavailable', `${point.progress}%`]) row.append(Object.assign(document.createElement('td'), { textContent: value }));
+    if (!$('run-cost').hidden) row.append(Object.assign(document.createElement('td'), { textContent: usd(point.api_equivalent_usd) }));
     $('run-points').append(row);
   }
   $('run-dialog').showModal();
 }
+$('metric').addEventListener('click', () => { preferCost = !preferCost; render(); });
 $('game').addEventListener('change', () => { state.game = $('game').value; state.benchmark = null; render(); });
 $('benchmark').addEventListener('change', () => { state.benchmark = $('benchmark').value; render(); });
 $('data-source').addEventListener('click', () => load(feedStale ? false : !state.demo));

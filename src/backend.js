@@ -12,8 +12,16 @@ export function gitRevision(directory) {
   } catch { return { commit_id: null, dirty: null }; }
 }
 
+export async function backendConfig(directory, baseUrl = 'https://scummweb.tsilva.eu') {
+  const { directory: checkout } = await resolveBackbone(directory);
+  const revision = gitRevision(checkout);
+  requireThat(revision.commit_id && revision.dirty === false, 'ScummWEB must be a clean Git checkout');
+  return { schema_version: 2, scummweb_dir: checkout,
+    scummweb_revision: revision.commit_id, base_url: baseUrl, runtime_revision: null, asset_files: [] };
+}
+
 export async function loadBackend(file) {
-  const config = await json(file);
+  const config = file === undefined ? await backendConfig() : await json(file);
   const allowed = ['schema_version', 'scummweb_dir', 'scummweb_revision', 'base_url', 'runtime_revision', 'asset_files'];
   requireThat(config && typeof config === 'object' && Object.keys(config).every(key => allowed.includes(key)), 'Unknown backend configuration field');
   requireThat(config.schema_version === 2, 'Unsupported backend schema');
@@ -48,7 +56,7 @@ export class ScummWebBackend {
       '--no-viewer', '--base-url', config.base_url, '--data-dir', path.join(directory, 'runtime'),
       '--width', String(task.viewport.width), '--height', String(task.viewport.height),
       '--evaluation-log', path.join(directory, 'evaluation.jsonl'), '--result-file', this.receiptFile,
-      '--stop-condition', JSON.stringify(task.evaluator.condition)], { cwd: config.scummweb_dir, env: { SCUMMBENCH_MANAGED: '1' } });
+      ...(task.category === 'full-game' ? [] : ['--stop-condition', JSON.stringify(task.evaluator.condition)])], { cwd: config.scummweb_dir, env: { SCUMMBENCH_MANAGED: '1' } });
   }
   async connect() {
     this.handshake = await this.client.connect();
@@ -62,7 +70,7 @@ export class ScummWebBackend {
     this.revision = status.sourceRevision;
   }
   async start(task) {
-    const session = textResult(await this.client.call('session', { operation: 'start', game: task.game }));
+    const session = textResult(await this.client.call('session', { operation: 'start', game: task.game, mode: task.start.skip_intro ? 'skip_intro' : 'beginning' }));
     this.sessionId = session.sessionId;
     requireThat(typeof this.sessionId === 'string' && this.sessionId.length > 0, 'Missing game session ID');
     const deadline = Date.now() + task.budgets.startup_ms;

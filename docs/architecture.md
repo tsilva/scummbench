@@ -9,6 +9,14 @@ AgentSCUMM supplies gameplay procedures, planning and memory. Its launcher calls
 ScummBench's gateway records interactive evidence and mediation provenance.
 Fixed-task runs use the same ScummWEB mechanical backbone under the runner.
 
+For [MCP players](agent-protocol.md#external-mcp-players), the launcher supplies
+its own identity. The gateway opens a benchmark session on a game start
+and records the ScummWEB session ID independently of the benchmark ID and
+conversation ID. The player retains control of when to start and stop.
+A repeated start that reuses a game keeps the same run and meter. Restarting,
+changing games, closing the session or disconnecting finalizes the previous
+record. Closing the spectator alone preserves the session.
+
 ```mermaid
 flowchart LR
   Agent[AgentSCUMM or another agent] -->|MCP or player protocol| Bench[ScummBench]
@@ -42,7 +50,7 @@ enforced closed-book evaluation.
 
 1. Validate the selected task, backend configuration, and pinned clean source.
 2. Create a new exclusive run directory; preserve the exact task bytes and hash.
-3. Initialize MCP, validate its source revision, and start Queen with a fresh profile.
+3. Initialize MCP, validate its source revision, and start the selected game with a fresh profile.
 4. Wait for ready and reject a starting state that already satisfies the goal.
 5. Send the visible objective and first screenshot to the agent process.
 6. Validate decisions, charge budgets before forwarding input, and archive captures.
@@ -54,16 +62,45 @@ Each process group belongs to this attempt; unrelated servers and profiles are
 never stopped. Fresh profile means no reused browser storage or saves, not a
 claim that engine initialization is deterministic.
 
-New fixed-task attempts and interactive sessions automatically journal scalar
-results and send them to a per-run W&B worker through stdio JSON-RPC. The worker
-uses the supplied publishing environment, including its placeholder,
-proxy session and process-local CA trust. These settings are not passed to the
-game or player. The worker validates the fixed mutation, canonical game project,
-run ID and scalar payload; the proxy supplies the credential upstream.
-Workers renew their bounded sessions after 20 minutes and revoke them on exit.
-Missing route bindings fail setup explicitly. Delivery failures remain in the
-private publication receipt and do not alter grades. `--no-wandb` selects offline
-operation. See [live reporting](wandb.md) for setup and delivery limits.
+The local dashboard reads run evidence independently of any reporting service.
+Configured installations can publish a verified display projection separately.
+The dashboard and publisher both use local evidence. Neither is required to play.
+
+## Local runs and future remote verification
+
+ScummBench currently runs locally. The public explorer displays selected results
+from the local registry. It has no submission endpoint. The following design
+keeps a future participant-funded runner compatible with local grading.
+
+| Record | Purpose |
+| --- | --- |
+| Run specification | Identify the game edition, runtime, progress map, start, rules, agent build and configuration by version or digest. Distinguish declared values from measured ones. |
+| Private evidence | Tie native progress events, actions, model usage and the final outcome to one attempt. Preserve the rate snapshot and usage source. |
+| Derived result | Recompute peak progress and total API-equivalent cost independently. Preserve missing data and record how each measurement was verified. |
+
+For full games, `src/full-game.js` separates the live journal reader from
+`gradeGame`, which accepts the recorded task, manifest, events and evidence
+without invoking a backend. The local runner and offline verifier share that
+grader. A future remote worker can use the same contract. A separate verifier
+would establish who produced the evidence. Local hashes can detect a changed
+file against a trusted digest, but a participant can regenerate an entire
+archive. Replaying a winning action sequence would establish neither who chose
+the actions nor how much inference they used.
+
+One future option is a participant-funded confidential VM running an approved
+ScummBench and ScummWEB image. Before play, a verifier would register a unique
+attempt and bind a one-time challenge, the run specification and a fresh signing
+key generated inside the protected runner to its attestation. The runner would
+verify game and runtime bytes, isolate the agent from the evaluator and signing
+key, and restrict outside communication to a metered model gateway. It would
+sign the evidence digest and outcome, including unsuccessful attempts. The
+verifier would reject duplicate or mismatched receipts and retain expired
+attempts as unresolved. Only a public-safe result would reach the explorer.
+
+This would support claims about the execution environment and observed model
+calls. A hard-coded walkthrough in the agent could still produce a valid run.
+Any claim about general puzzle solving needs separate evidence. Local runs
+cannot acquire remote attestation after the fact.
 
 ## Repository layout
 
@@ -71,6 +108,7 @@ operation. See [live reporting](wandb.md) for setup and delivery limits.
 - `schemas/`: machine-readable task and result contracts.
 - `src/backend.js`: ScummWEB backbone adapter and independent receipt validation.
 - `src/runner.js`: agent loop, budget enforcement, lifecycle, and artifacts.
+- `src/meter.js` and `src/progress.js` provide token pricing and native progress checks.
 - `src/aggregate.js`: compatible-group summaries with uncertainty estimates.
 - `examples/`: a protocol observer, without gameplay logic or model calls.
 - `test/fixtures/`: synthetic agent and MCP backend.

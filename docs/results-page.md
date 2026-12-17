@@ -37,7 +37,7 @@ only from `web/`, plus the read-only JSON endpoint. Private trajectories, native
 logs, screenshots, paths and evaluator predicates are never served. It binds to
 loopback, rejects unrelated Host/Origin headers, and needs no service credentials
 or third-party dependencies. It is a local results server, not public production
-hosting. No W&B request or upload is part of this feed.
+hosting.
 
 - Fixed-task attempts use ScummBench's existing offline verifier. Native progress
   samples in `evaluation.jsonl` are joined to `action_submission` timestamps.
@@ -63,6 +63,30 @@ progress or invalid. One bad or partially written run does not hide other valid
 runs. Native progress changes across map revisions within a run, incompatible
 counts, mismatched sessions and unverified endings are withheld. No percentage
 is inferred from an agent's completion claim or a conversation ending.
+
+## Local full-game costs
+
+Run `scummbench dashboard` to serve the read-only explorer on a loopback port.
+The selected game's full-game table lists recorded attempts
+with progress evidence, total API cost, action count, outcome, date and version.
+Select an agent to switch the chart to its version and open that attempt.
+The table is a history of individual attempts. It never aggregates across versions.
+
+For finished `--game` attempts, the loopback explorer can plot progress against
+cumulative API-equivalent USD. It uses reported model tokens and a saved rate
+sheet. Select **Show actions** to switch axes. When cost evidence is incomplete
+the chart stays on actions. Inspect a run for the total, including any spending
+after the last milestone. The cost display stays local. The public projection
+continues to contain only its existing display fields.
+
+External MCP attempts can report usage batches during play. When the total is
+unknown, a verified archive registered later can supply it. The local reader
+checks the canonical manifest digest, game, native session, agent name,
+version and clean commit before linking the price. The conversation and
+benchmark have independent run IDs. The archive price covers the conversation,
+which can include setup or multiple sessions. A registered archive can appear
+while the game is still open. Missing milestone prices stay unknown and the
+chart uses the actions axis when only a final total is available.
 
 ## Benchmark identity
 
@@ -96,7 +120,7 @@ inflate it. The recorded total actions and original outcome remain available in
 run details. Unfinished attempts have no actions-to-finish value. Archive curves
 without a timestamped native ending cannot supply a completion cost.
 
-Calendar dates identify runs; the horizontal axis always measures actions.
+Calendar dates identify runs; the public chart measures actions on the horizontal axis.
 Individual trajectories do not establish completion reliability, statistical
 improvement or official benchmark eligibility. A smaller completion cost applies
 to that successful attempt; it is not a success-rate estimate.

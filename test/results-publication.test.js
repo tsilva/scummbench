@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { sampleResults } from '../web/sample-data.js';
 import { mergeResults } from '../web/public-results.js';
-import { createWandbTransport, defaultWandbConfig } from '../src/wandb.js';
 import { R2_PUBLIC_RESULTS_URL } from '../src/r2-results.js';
 import { publicationEnvironment } from '../src/results-publication.js';
 import { gatewayEnvironment } from '../src/mcp-runtime.js';
@@ -36,24 +35,26 @@ test('the production browser and the legacy results path use the publisher desti
 });
 
 
-test('only trusted publication workers receive explicit executors or scoped environments', () => {
+test('player metadata and the results uploader stay out of the game environment', () => {
   const command = JSON.stringify([process.execPath, '/synthetic/worker.js']);
-  const env = { HOME: '/synthetic', PATH: '/bin', SCUMMBENCH_WANDB_WORKER_COMMAND: command,
-    SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command, WANDB_API_KEY: 'synthetic_placeholder',
+  const env = { HOME: '/synthetic', PATH: '/bin', SCUMMBENCH_PLAYER: '{"name":"fixture"}',
+    SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command, MODEL_API_KEY: 'synthetic_placeholder',
     HTTPS_PROXY: 'http://capability@127.0.0.1:8283', UNRELATED_TOKEN: 'synthetic-private' };
   const gateway = gatewayEnvironment(env);
-  assert.equal(gateway.SCUMMBENCH_WANDB_WORKER_COMMAND, command);
+  assert.equal(gateway.SCUMMBENCH_PLAYER, env.SCUMMBENCH_PLAYER);
+  assert.equal(gateway.SCUMMBENCH_RESULTS_UPLOADER_COMMAND, command);
   assert.equal(gateway.UNRELATED_TOKEN, undefined);
   const publication = publicationEnvironment(env);
   assert.equal(publication.SCUMMBENCH_RESULTS_UPLOADER_COMMAND, command);
+  assert.equal(publication.SCUMMBENCH_PLAYER, undefined);
   assert.equal(publication.HTTPS_PROXY, undefined);
-  assert.equal(publication.WANDB_API_KEY, undefined);
+  assert.equal(publication.MODEL_API_KEY, undefined);
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   try {
     Object.assign(process.env, env);
     const game = cleanEnv();
-    for (const name of ['SCUMMBENCH_WANDB_WORKER_COMMAND', 'SCUMMBENCH_RESULTS_UPLOADER_COMMAND',
-      'WANDB_API_KEY', 'BLOB_READ_WRITE_TOKEN', 'HTTPS_PROXY', 'UNRELATED_TOKEN']) assert.equal(game[name], undefined);
+    for (const name of ['SCUMMBENCH_PLAYER', 'SCUMMBENCH_RESULTS_UPLOADER_COMMAND',
+      'MODEL_API_KEY', 'BLOB_READ_WRITE_TOKEN', 'HTTPS_PROXY', 'UNRELATED_TOKEN']) assert.equal(game[name], undefined);
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -61,29 +62,17 @@ test('only trusted publication workers receive explicit executors or scoped envi
   }
 });
 
-test('results wakeups and explicit W&B workers exclude ambient credentials', () => {
+test('the gateway and results wakeups exclude ambient credentials', () => {
   const command = JSON.stringify([process.execPath, '/synthetic/worker.js']);
   const ambient = {
-    WANDB_API_KEY: 'fake-wandb',
-    BLOB_READ_WRITE_TOKEN: 'fake-blob',
+    MODEL_API_KEY: 'synthetic',
+    BLOB_READ_WRITE_TOKEN: 'synthetic',
     HTTPS_PROXY: 'http://synthetic-proxy.invalid',
     INFISICAL_AGENT_VAULT_URL: 'https://app.infisical.com',
   };
-  const wandbOnly = { ...ambient, SCUMMBENCH_WANDB_WORKER_COMMAND: command };
-  assert.deepEqual(gatewayEnvironment(wandbOnly), {
-    SCUMMBENCH_WANDB_WORKER_COMMAND: command,
-  });
   const resultsOnly = { ...ambient, SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command };
-  assert.deepEqual(gatewayEnvironment(resultsOnly), {
-    SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command,
-    WANDB_API_KEY: ambient.WANDB_API_KEY,
-    HTTPS_PROXY: ambient.HTTPS_PROXY,
-    INFISICAL_AGENT_VAULT_URL: ambient.INFISICAL_AGENT_VAULT_URL,
-  });
-  assert.deepEqual(gatewayEnvironment({ ...wandbOnly, SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command }), {
-    SCUMMBENCH_WANDB_WORKER_COMMAND: command,
-    SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command,
-  });
+  assert.deepEqual(gatewayEnvironment(ambient), {});
+  assert.deepEqual(gatewayEnvironment(resultsOnly), { SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command });
   assert.deepEqual(publicationEnvironment(resultsOnly), {
     SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command,
   });
@@ -93,11 +82,10 @@ test('results wakeups and explicit W&B workers exclude ambient credentials', () 
   });
 });
 
-test('trusted child boundaries retain explicit protected mode and never leak it to players', () => {
+test('protected service settings stay outside gameplay and publication', () => {
   const marker = 'https://app.infisical.com';
-  const gateway = gatewayEnvironment({ INFISICAL_AGENT_VAULT_URL: marker, WANDB_API_KEY: 'synthetic-user-key' });
-  assert.equal(gateway.INFISICAL_AGENT_VAULT_URL, marker);
-  assert.throws(() => createWandbTransport(defaultWandbConfig, gateway), /placeholder/);
+  const gateway = gatewayEnvironment({ INFISICAL_AGENT_VAULT_URL: marker, MODEL_API_KEY: 'synthetic-user-key' });
+  assert.deepEqual(gateway, {});
   const publication = publicationEnvironment({ INFISICAL_AGENT_VAULT_URL: marker, BLOB_READ_WRITE_TOKEN: 'synthetic-user-token' });
   assert.deepEqual(publication, {});
   const old = process.env.INFISICAL_AGENT_VAULT_URL, oldBlob = process.env.BLOB_READ_WRITE_TOKEN;

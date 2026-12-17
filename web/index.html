@@ -35,7 +35,10 @@
       </div>
     </section>
     <section id="results" aria-labelledby="chart-title" aria-busy="true">
-      <h1 id="chart-title">Progress vs actions</h1>
+      <div class="chart-heading">
+        <h1 id="chart-title">Progress vs actions</h1>
+        <button id="metric" class="text-button" hidden>Show API cost</button>
+      </div>
       <p id="announcement" class="visually-hidden" role="status" aria-live="polite"></p>
       <div id="chart-wrap" class="chart-wrap" hidden>
         <canvas id="chart" role="img" aria-label="Stepped game progress against submitted actions. Use the dated run buttons to inspect each run."></canvas>
@@ -49,20 +52,30 @@
       </div>
       <details id="accessible-data" class="accessible-data" hidden>
         <summary>View chart data</summary>
-        <div class="table-scroll"><table><caption>Verified action counts and available progress, separated by run</caption><thead><tr><th>Run</th><th>Date</th><th>Actions</th><th>Game progress</th></tr></thead><tbody id="data-rows"></tbody></table></div>
+        <div class="table-scroll"><table><caption>Verified action counts and available progress, separated by run</caption><thead><tr><th>Run</th><th>Date</th><th>Actions</th><th>Game progress</th><th id="cost-column" hidden>API cost at milestone</th></tr></thead><tbody id="data-rows"></tbody></table></div>
       </details>
+    </section>
+    <section id="game-runs" aria-labelledby="runs-title" hidden>
+      <h2 id="runs-title">Full-game attempts</h2>
+      <div class="table-scroll">
+        <table>
+          <caption>Newest first. Select an agent to inspect that run. Different versions are scored separately.</caption>
+          <thead><tr><th>Agent</th><th>Progress</th><th>Total API cost</th><th>Actions</th><th>Outcome</th><th>Date</th><th>Version</th></tr></thead>
+          <tbody id="attempt-rows"></tbody>
+        </table>
+      </div>
     </section>
   </main>
   <dialog id="run-dialog" aria-labelledby="run-title">
     <div class="dialog-heading"><h2 id="run-title">Run details</h2><button class="text-button" data-close>Close</button></div>
     <p id="run-subtitle" class="muted"></p>
     <dl id="run-facts"></dl>
-    <details><summary>Verified milestones</summary><div class="table-scroll"><table><thead><tr><th>Milestone</th><th>Actions</th><th>Progress</th></tr></thead><tbody id="run-points"></tbody></table></div></details>
+    <details><summary>Verified milestones</summary><div class="table-scroll"><table><thead><tr><th>Milestone</th><th>Actions</th><th>Progress</th><th id="run-cost" hidden>API cost at milestone</th></tr></thead><tbody id="run-points"></tbody></table></div></details>
   </dialog>
   <dialog id="about-dialog" aria-labelledby="about-title">
     <div class="dialog-heading"><h2 id="about-title">About these results</h2><button class="text-button" data-close>Close</button></div>
-    <p>Each line is one run. A step marks the action count at which a milestone was first verified. Reaching 100% farther left means fewer actions to finish.</p>
-    <p>Dates identify newer and older runs. The horizontal axis measures actions, not calendar time. Individual runs show examples, not a statistical claim of improvement.</p>
+    <p>Each line is one run. A step marks the first verified progress at that action count or cumulative API cost. The endpoint includes spending after the last milestone.</p>
+    <p>Dates identify newer and older runs. Local cost charts use agent-reported tokens and a saved USD rate sheet. Individual runs show examples, not a statistical claim of improvement.</p>
     <p>Only runs from the selected game and benchmark version appear together. Each version fixes the starting conditions, progress rubric, completion rule and action definition.</p>
     <p>Actions count submitted records under that version’s rules. Batches are charged at submission; milestone locations do not imply exact low-level input timing.</p>
     <p>Live results come from finished ScummBench runs and registered archives. Missing or inconsistent evidence is reported here rather than turned into a chart. Sample data is entirely illustrative. Current runs are development evidence, not independent attestation or official scores.</p>

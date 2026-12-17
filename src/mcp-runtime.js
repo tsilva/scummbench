@@ -8,11 +8,8 @@ export class RuntimeError extends Error {}
 function requireThat(condition, message) { if (!condition) throw new RuntimeError(message); }
 
 export function gatewayEnvironment(env = process.env) {
-  const names = ['SCUMMWEB_DIR', 'SCUMMBENCH_RUNS_DIR', 'SCUMMBENCH_WANDB_CONFIG',
-    'SCUMMBENCH_WANDB_WORKER_COMMAND', 'SCUMMBENCH_RESULTS_UPLOADER_COMMAND'];
-  const directWandb = env.SCUMMBENCH_WANDB_WORKER_COMMAND === undefined && env.WANDB_API_KEY !== undefined;
-  if (directWandb) names.push('WANDB_API_KEY', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy',
-    'NO_PROXY', 'no_proxy', 'INFISICAL_AGENT_VAULT_URL', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED');
+  const names = ['SCUMMBENCH_PLAYER', 'SCUMMWEB_DIR', 'SCUMMBENCH_RUNS_DIR',
+    'SCUMMBENCH_RESULTS_UPLOADER_COMMAND'];
   return Object.fromEntries(names.filter(key => env[key] !== undefined).map(key => [key, env[key]]));
 }
 

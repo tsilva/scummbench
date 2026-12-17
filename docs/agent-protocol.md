@@ -1,6 +1,38 @@
 # Agent process protocol v1
 
-An agent is a long-running process, configured as JSON:
+## External MCP players
+
+Start a game with the existing MCP `session(operation="start")` call.
+The gateway automatically creates the run and exposes its ID, directory and
+player metadata through `status.scummbench`. Check mediation and source
+revisions before gameplay. Use normal status, observation and action tools.
+
+AgentSCUMM's launcher sets `SCUMMBENCH_PLAYER` for the gateway process.
+Other launchers may supply the same JSON object with `name`, `version`,
+`commit_id` and `dirty`. Names use letters, digits, underscores and hyphens
+and start with a letter or digit. Unknown Git fields are null. These are
+launcher declarations, not proof of identity. The gateway keeps the declaration
+out of the ScummWEB environment. Anonymous clients retain their original
+interactive tracking.
+
+Launchers that provide an identity can optionally report new model calls via
+`benchmark_usage`. Supply the active ScummBench `run_id`, a sequential `batch`
+starting at 1 and `calls` in the [usage format](#full-game-model-usage).
+Send only newly incurred calls. ScummBench rejects repeated and skipped batch
+numbers. A matching `local/agents/NAME.prices.json` supplies rates. Close the
+session after the final batch. AgentSCUMM can instead supply pricing through
+its normal verified archive. Missing usage or rates leave cost unknown.
+
+MCP runs use the interactive `run.json` format. Launch mode, native progress
+and submitted actions stay separate from the standalone runner's controlled
+tasks and budgets.
+
+## Local line-protocol players
+
+An agent is a long-running process. For `--agent NAME`, use an executable
+under `local/agents/NAME` or save a profile as `local/agents/NAME.json`.
+The [first-run guide](first-run.md#add-a-named-agent) describes discovery.
+A profile can specify arguments as in this observer example.
 
 ```json
 {
@@ -10,8 +42,8 @@ An agent is a long-running process, configured as JSON:
 }
 ```
 
-Run commands from the repository root; relative command arguments follow the
-runner's working directory. An optional absolute `cwd` changes the agent's
+Named agents start in the checkout root. An explicit `--agent PATH.json`
+preserves the caller's working directory. An optional absolute `cwd` changes the agent's
 working directory. There is no shell interpolation. Do not put credentials in
 configuration, command arguments, stdout, or stderr. No secret environment
 variables are inherited: only a small operating-system environment allowlist
@@ -70,6 +102,39 @@ on stdout. Stdout is capped at 1 MiB per buffered line; extra queued decisions
 are a protocol violation. Child stderr is drained but not archived, to avoid
 accidentally storing provider credentials.
 
+## Full-game model usage
+
+For a `--game` attempt, the task ID ends in `.full.v1`. Every decision type can
+carry a `usage` array with one record per model call since the last response.
+Include planning, retries, auxiliary models and any calls before stopping.
+Report deltas once, never running totals. Include cached tokens in input tokens.
+The runner strips usage before action validation and dispatch.
+
+```json
+{"type":"act","actions":[{"type":"click","x":100,"y":100}],"usage":[{"model":"example","input_tokens":100,"cached_input_tokens":30,"output_tokens":2}]}
+```
+
+Named agents use `local/agents/NAME.prices.json` when present.
+An explicit `--prices local/prices.json` takes precedence. These rates are
+fictional USD per million tokens. Supply nonnegative numbers with up to six
+decimal places. Use distinct model keys for different tiers or context bands.
+
+```json
+{
+  "date": "2026-01-01",
+  "usd_per_million": {
+    "example": { "input": 2, "cached_input": 0.5, "output": 10 }
+  }
+}
+```
+
+This decision costs (70 × 2 + 30 × 0.5 + 2 × 10) / 1,000,000 = $0.000175.
+Use `"usage":[]` to declare no calls for a decision. If usage is omitted, a
+response is interrupted or a model lacks a price, the run total is unknown.
+The calculation uses reported usage and operator-supplied rates. It excludes
+other tools, machine costs and taxes. Keep credentials out of both files.
+Short-task decisions retain the original protocol without a usage field.
+
 ## Actions
 
 Coordinates are CSS pixels in the 651×490 cropped game screenshot, captured
@@ -102,7 +167,7 @@ batch ends the attempt; uncertain inputs are never automatically retried.
 
 ## Outcomes and exits
 
-Runner exit 0 means native success, 1 means an unsuccessful agent attempt, and 2
+For a full game, only a native ending establishes success. Runner exit 0 means native success, 1 means an unsuccessful agent attempt, and 2
 means infrastructure or command failure. Details are in `result.json`.
 Agents should handle stdin closing and SIGTERM. On completion the runner closes
 only the process groups it owns and escalates to SIGKILL after two seconds.

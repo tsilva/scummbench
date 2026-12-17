@@ -3,10 +3,21 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { validateResults, selectBenchmark, stepVertices, actionsToFinish } from '../web/results-model.js';
-import { chartGeometry } from '../web/chart.js';
+import { chartGeometry, fullGameAttempts } from '../web/chart.js';
 import { sampleResults } from '../web/sample-data.js';
 
 const fixture = () => structuredClone(sampleResults);
+
+test('dashboard history preserves individual full-game versions with the latest attempt first', () => {
+  const run = date => ({ category: 'full-game', date });
+  const games = [{ id: 'one', benchmarks: [
+    { id: 'older', runs: [run('2026-01-01'), { category: 'short-task', date: '2026-01-05' }] },
+    { id: 'newer', runs: [run('2026-01-03')] },
+  ] }, { id: 'two', benchmarks: [{ id: 'other', runs: [run('2026-01-02')] }] }];
+  const history = fullGameAttempts(games);
+  assert.deepEqual(history.map(item => item.version.id), ['newer', 'other', 'older']);
+  assert.deepEqual(history.filter(item => item.game === games[0]).map(item => item.version.id), ['newer', 'older']);
+});
 
 test('the selected benchmark never includes another version or game', () => {
   const data = validateResults(fixture());
@@ -100,8 +111,8 @@ test('chart domain fits zero-action and long runs without mixing progress and ac
   }
 });
 
-test('preview serves only the public display files and refuses writes', async t => {
-  const child = spawn(process.execPath, ['scripts/results-dev.js', '--port', 'auto'], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
+test('dashboard serves the local explorer on loopback and refuses writes', async t => {
+  const child = spawn(process.execPath, ['src/cli.js', 'dashboard'], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'exit'); } });
   const url = await new Promise((resolve, reject) => {
     let output = '';
@@ -113,9 +124,13 @@ test('preview serves only the public display files and refuses writes', async t 
       if (match) { clearTimeout(timer); resolve(match[1]); }
     });
   });
+  assert.equal(new URL(url).hostname, '127.0.0.1');
   const page = await fetch(url);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Progress vs actions/);
+  const html = await page.text();
+  assert.match(html, /Progress vs actions/);
+  assert.match(html, /Full-game attempts/);
+  assert.match(html, /Total API cost/);
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   const snapshot = validateResults(await (await fetch(`${url}results.json`)).json());
   assert.equal(snapshot.publication.mode, 'snapshot');

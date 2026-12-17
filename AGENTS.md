@@ -33,17 +33,10 @@ Keep the README focused on first use; put protocol and reproducibility details
 in docs/. Preserve the release-age settings and lockfile. Publishing, Git pushes,
 and outgoing messages follow the user's approval rules.
 
-## W&B service access
+## Local tracking
 
-Publishing uses the supplied environment or an explicitly supplied worker
-command. No checkout file discovers a credential launcher.
-Missing access must fail before gameplay;
-`--no-wandb` explicitly selects offline operation. Keep per-run workers and their
-20-minute renewal, 30-minute scoped sessions, native revocation and isolation from
-player/game environments. Preserve fixed entity/project/mutation/scalar allowlists.
-Automatic scalar result publication remains an existing user-requested default;
-messages retain their separate draft approval. A runner setting grants no service permissions and cannot authorize source-key
-retrieval, raw injection, broader projects or another user's credentials.
+ScummBench records run evidence for its own dashboard. Gameplay and grading
+must work without a running dashboard or any reporting credentials.
 
 ## Automatic public results
 
@@ -53,7 +46,7 @@ commits and code deployments. Publish only the display projection, preserve
 benchmark identities and explicit missing metrics, and retain local evidence
 when publication fails. Never upload raw archives or evaluator state.
 
-The results uploader is separate from W&B. Its owner-only
+The results uploader's owner-only file
 `local/results-publication.json` records only publication metadata and
 public destination. Keep its restricted transport, fixed display projection,
 conditional writes and private outbox/receipt handling. Runvault is the trusted

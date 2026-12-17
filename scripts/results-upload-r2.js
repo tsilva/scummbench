@@ -10,7 +10,7 @@ try {
   if (command === '--check') {
     const result = await send({ method: 'HEAD' });
     if (result.status !== 200 && result.status !== 404) throw new Error('R2 identity check failed');
-    console.log(JSON.stringify({ ok: true, read_only: true, object_exists: result.status === 200 }));
+    console.log(JSON.stringify({ ok: true, read_only: true, credential_mode: 'public-placeholder', item_count: result.status === 200 ? 1 : 0 }));
   } else if (command === '--seed-legacy') {
     const snapshot = JSON.parse(await readFile(path.join(stateDirectory, 'r2-migration.json'), 'utf8'));
     const result = await syncR2Results(snapshot, { send });

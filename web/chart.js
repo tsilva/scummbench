@@ -3,12 +3,27 @@ import { stepVertices, shortDate, actionsToFinish } from './results-model.js';
 const palette = ['#83c652', '#e5e2e1', '#a6b595', '#899caa', '#c2b597', '#9b91ad'];
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
-export function chartGeometry(width, height, runs) {
+export function fullGameAttempts(games) {
+  return games.flatMap(game => game.benchmarks.flatMap(version =>
+    version.runs.filter(run => run.category === 'full-game').map(run => ({ game, version, run }))))
+    .sort((a, b) => (b.run.finished_at ?? b.run.date).localeCompare(a.run.finished_at ?? a.run.date));
+}
+
+export const usd = value => value == null ? 'Unknown' : '$' + value.toLocaleString('en-US', {
+  minimumFractionDigits: 2, maximumFractionDigits: value < 0.01 ? 12 : 4,
+});
+export const hasCost = run => Number.isFinite(run.api_equivalent_usd) && run.api_equivalent_usd >= 0
+  && run.points.every((p, i) => Number.isFinite(p.api_equivalent_usd) && p.api_equivalent_usd <= run.api_equivalent_usd
+    && p.api_equivalent_usd >= (run.points[i - 1]?.api_equivalent_usd ?? 0));
+const endValue = (run, cost) => cost ? run.api_equivalent_usd : actionsToFinish(run) ?? run.actions;
+const position = (point, cost) => cost ? point.api_equivalent_usd : point.actions;
+
+export function chartGeometry(width, height, runs, cost = false) {
   const mobile = width < 600;
-    const plot = { left: mobile ? 58 : 94, right: width - (mobile ? 18 : 52), top: mobile ? 88 : 38, bottom: height - 74 };
-  const maximum = Math.max(1, ...runs.map(run => actionsToFinish(run) ?? run.actions));
+  const plot = { left: mobile ? 58 : 94, right: width - (mobile ? 18 : 52), top: mobile ? 88 : 38, bottom: height - 74 };
+  const maximum = Math.max(...runs.map(run => endValue(run, cost))) || 1;
   const rough = maximum / 3, magnitude = 10 ** Math.floor(Math.log10(rough));
-  const unit = Math.max(1, [1, 2, 2.5, 5, 10].find(step => step * magnitude >= rough) * magnitude);
+  const unit = Math.max(cost ? 1e-12 : 1, [1, 2, 2.5, 5, 10].find(step => step * magnitude >= rough) * magnitude);
   const xMax = Math.max(unit, Math.ceil(maximum / unit) * unit);
   const x = actions => plot.left + actions / xMax * (plot.right - plot.left);
   const y = progress => plot.bottom - progress / 100 * (plot.bottom - plot.top);
@@ -26,7 +41,8 @@ export class ProgressChart {
     canvas.addEventListener('click', () => { if (this.active) this.onSelect(this.active.run); });
   }
 
-  update(runs) {
+  update(runs, cost = false) {
+    this.cost = cost;
     this.runs = runs;
     this.active = null;
     this.tooltip.hidden = true;
@@ -36,7 +52,8 @@ export class ProgressChart {
       button.type = 'button'; button.className = 'run-label'; button.style.color = palette[index % palette.length];
       const progress = run.points.at(-1).progress;
       button.textContent = `${shortDate(run.date)} · ${run.completion_verified ? `${actionsToFinish(run).toLocaleString()} actions` : `${progress}%`}`;
-      button.setAttribute('aria-label', `${run.label}, ${run.date}, ${progress}% progress, ${run.actions} submitted actions, ${run.completion_verified ? 'verified completion' : 'not completed'}. Inspect run.`);
+      if (cost) button.textContent = shortDate(run.date) + ' · ' + progress + '% · ' + usd(run.api_equivalent_usd);
+      button.setAttribute('aria-label', `${run.label}, ${run.date}, ${progress}% progress, ${run.actions} submitted actions, ${cost ? usd(run.api_equivalent_usd) + ' API cost, ' : ''}${run.completion_verified ? 'verified completion' : 'not completed'}. Inspect run.`);
       button.addEventListener('click', () => this.onSelect(run));
       button.addEventListener('pointerenter', () => this.highlight({ run, point: run.points.at(-1) }));
       button.addEventListener('pointerleave', () => this.highlight(null));
@@ -53,7 +70,7 @@ export class ProgressChart {
     const ratio = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(width * ratio); this.canvas.height = Math.round(height * ratio);
     const ctx = this.canvas.getContext('2d'); ctx.scale(ratio, ratio);
-    const geometry = chartGeometry(width, height, this.runs);
+    const geometry = chartGeometry(width, height, this.runs, this.cost);
     this.geometry = geometry;
     const { mobile, plot, xMax, unit, x, y } = geometry;
     const font = getComputedStyle(this.canvas).fontFamily;
@@ -71,11 +88,12 @@ export class ProgressChart {
       if (actions > 0) {
         ctx.strokeStyle = '#282c26'; ctx.beginPath(); ctx.moveTo(left, plot.top); ctx.lineTo(left, plot.bottom); ctx.stroke();
       }
-      ctx.fillText(Math.round(actions).toLocaleString(), left, plot.bottom + 25);
+      const tick = this.cost ? (actions > 0 && actions < .0001 ? '$' + actions.toExponential(1) : usd(actions)) : Math.round(actions).toLocaleString();
+      ctx.fillText(tick, left, plot.bottom + 25, Math.min((plot.right - plot.left) * unit / xMax - 3, 100));
     }
     ctx.strokeStyle = '#b7bcb2'; ctx.beginPath(); ctx.moveTo(plot.left, plot.top); ctx.lineTo(plot.left, plot.bottom); ctx.lineTo(plot.right, plot.bottom); ctx.stroke();
     ctx.fillStyle = '#b6c0ad'; ctx.font = `${mobile ? 13 : 17}px ${font}`;
-    ctx.fillText('Actions taken', (plot.left + plot.right) / 2, height - 15);
+    ctx.fillText(this.cost ? 'Cumulative API cost (USD)' : 'Actions taken', (plot.left + plot.right) / 2, height - 15);
     ctx.save(); ctx.translate(mobile ? 5 : 18, (plot.top + plot.bottom) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText('Game progress', 0, 0); ctx.restore();
     const labelBoxes = [];
     // Older paths first: the latest run stays visible at shared milestones.
@@ -84,13 +102,15 @@ export class ProgressChart {
       ctx.globalAlpha = this.active && this.active.run !== run ? .25 : 1;
       ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = index ? 2 : 2.6;
       ctx.beginPath();
-      stepVertices(run).forEach((point, i) => { if (i) ctx.lineTo(x(point.actions), y(point.progress)); else ctx.moveTo(x(point.actions), y(point.progress)); });
+      const curve = this.cost ? { actions: run.api_equivalent_usd,
+        points: run.points.map(point => ({ actions: point.api_equivalent_usd, progress: point.progress })) } : run;
+      stepVertices(curve).forEach((point, i) => { if (i) ctx.lineTo(x(point.actions), y(point.progress)); else ctx.moveTo(x(point.actions), y(point.progress)); });
       ctx.stroke();
-      const end = { actions: actionsToFinish(run) ?? run.actions, progress: run.points.at(-1).progress };
+      const end = { actions: endValue(run, this.cost), progress: run.points.at(-1).progress };
       ctx.beginPath(); ctx.arc(x(end.actions), y(end.progress), mobile ? 4.5 : 6.5, 0, Math.PI * 2); ctx.fill();
       if (this.active?.run === run) {
         const point = this.active.point;
-        ctx.beginPath(); ctx.arc(x(point.actions), y(point.progress), 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x(position(point, this.cost)), y(point.progress), 4.5, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
       }
       const label = this.labels.children[index];
@@ -123,13 +143,13 @@ export class ProgressChart {
     const { x, y } = this.geometry;
     let nearest, distance = 21;
     for (const run of this.runs) for (const point of run.points) {
-      const next = Math.hypot(x(point.actions) - px, y(point.progress) - py);
+      const next = Math.hypot(x(position(point, this.cost)) - px, y(point.progress) - py);
       if (next < distance) { distance = next; nearest = { run, point }; }
     }
     if (!nearest) { if (this.active) this.highlight(null); return; }
     this.active = nearest; this.canvas.style.cursor = 'pointer'; this.draw();
     const { run, point } = nearest;
-    this.tooltip.textContent = `${run.label} · ${shortDate(run.date)}\n${point.progress}% verified · ${point.actions.toLocaleString()} actions\n${point.milestone ?? 'Verified milestone'}`;
+    this.tooltip.textContent = `${run.label} · ${shortDate(run.date)}\n${point.progress}% verified · ${point.actions.toLocaleString()} actions${this.cost ? ' · ' + usd(point.api_equivalent_usd) : ''}\n${point.milestone ?? 'Verified milestone'}`;
     this.tooltip.hidden = false;
     const tip = this.tooltip.getBoundingClientRect();
     this.tooltip.style.left = `${clamp(px + 14, 0, bounds.width - tip.width)}px`;

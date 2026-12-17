@@ -3,6 +3,24 @@
 ScummBench evaluates agents playing adventure games through ScummWEB's backbone. The first game is Flight of the Amazon Queen. AgentBench is excluded.
 Any agent harness may participate through the documented interface.
 
+The initial benchmark runs locally and accepts no remote submissions. Publishing
+verified display results is independent of collecting local evidence. Keep the run specification, evidence and grading portable so a
+future participant can supply the compute and model access without ScummBench
+funding either. Local consistency checks alone never establish official eligibility.
+
+An MCP player initiates play. Starting a game creates a benchmark session
+automatically. Reusing an active game preserves the session and its accounting.
+The launcher identifies the player without requiring a registry, a pending
+request or a user-supplied agent name. The standalone line-protocol runner
+still selects a local player and game by name and accepts manual overrides.
+
+The benchmark compares agents one game at a time. Each attempt
+starts fresh and reports the furthest progress verified by ScummWEB and the
+total API-equivalent model cost in USD for the entire attempt. Unfinished runs
+count, including spending after the last milestone. Only a verified ending
+earns 100%. Missing progress or cost stays unknown. Separate puzzle and chapter
+suites and a combined score across games are out of scope for now.
+
 All new AgentSCUMM gameplay uses ScummBench exclusively. The public AgentSCUMM
 launcher delegates to the ScummBench MCP gateway, with no direct backend fallback.
 The dependency direction is AgentSCUMM → ScummBench MCP → ScummWEB backbone.
@@ -40,21 +58,20 @@ connections need one refresh to adopt this capability. Node.js 22+ remains requi
   use, and available usage telemetry. Unknown values remain null with reasons.
 - Short tasks and full-game completion are separate evaluation categories.
   Existing assisted playthroughs are development evidence, not controlled scores.
-- All new fixed-task runs and interactive MCP sessions automatically publish live
-  W&B results to `tsilva/scummbench-<gameid>`, using canonical ScummVM game IDs,
-  such as `queen`. The configured publishing worker starts automatically;
-  `--no-wandb` explicitly selects offline operation.
-  Local evidence and grading remain authoritative;
-  reporting does not expose evaluator state to players or make interactive play
-  an independently graded benchmark result.
+- ScummBench records standalone runs and interactive sessions locally. Its
+  dashboard reads this evidence without credentials. A running dashboard is
+  optional. Interactive play remains ungraded. The separate results publisher
+  can send verified display data on configured installations.
 
 The initial release is a development implementation. Its included task reaches
-the opening hotel's laundry room from a fresh launch. Full-game evaluation,
-checkpoint tasks, deterministic stepping, enforced isolation, and statistically
-powered model comparisons require later validation.
+the opening hotel's laundry room from a fresh launch. Local full-game attempts
+use a separate native win rule. Full-game results remain provisional pending
+live validation. Checkpoint tasks, deterministic stepping, enforced isolation
+and statistically powered model comparisons require later validation.
 
-The results page presents one progress-versus-actions chart, with stepped lines
-at verified milestones and dated individual runs. Results from different games
+The results page presents one chart with stepped lines
+at verified milestones and dated individual runs. The local explorer supports
+cumulative API cost when available and preserves the actions view. Results from different games
 or benchmark versions stay separate. Verified ending evidence establishes
 completion; unfinished attempts have no actions-to-finish value. Sample data is
 explicitly labelled and remains separate from recorded results. See

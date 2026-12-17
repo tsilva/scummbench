@@ -7,10 +7,8 @@ import { loadTask, root, digest, visibleTask, validateDecision } from '../src/co
 import { gradeReceipt } from '../src/backend.js';
 import { runAttempt, verifyRun } from '../src/runner.js';
 import { aggregate, wilson } from '../src/aggregate.js';
-import { loadWandb, WandbPublisher } from '../src/wandb.js';
-import { fixtureWorkerEnvironment } from './fixtures/wandb-environment.js';
 
-async function attempt(t, { mode = 'success', agent = 'click', budgets = {}, reporting = false, loadReporting } = {}) {
+async function attempt(t, { mode = 'success', agent = 'click', budgets = {} } = {}) {
   const temporary = await mkdtemp(path.join(tmpdir(), 'scummbench-test-'));
   t.after(() => rm(temporary, { recursive: true, force: true }));
   const loaded = await loadTask(path.join(root, 'tasks/queen/hotel-laundry.v1.json'));
@@ -20,13 +18,13 @@ async function attempt(t, { mode = 'success', agent = 'click', budgets = {}, rep
     scummweb_revision: 'a'.repeat(40), base_url: `http://${mode}.invalid` };
   const agentConfig = { command: process.execPath, args: [path.join(root, 'test/fixtures/agent.js'), agent], label: `fixture-${agent}` };
   const output = path.join(temporary, 'run');
-  const options = { loadedTask: loaded, backendConfig, provenance: { commit_id: 'a'.repeat(40), base_url: backendConfig.base_url }, agentConfig, output, reporting: loadReporting ? undefined : reporting, loadReporting };
+  const options = { loadedTask: loaded, backendConfig, provenance: { commit_id: 'a'.repeat(40), base_url: backendConfig.base_url }, agentConfig, output };
   return { ...(await runAttempt(options)), options };
 }
 
 test('native success survives MCP exit; screenshots externalize and verify offline', async t => {
   const run = await attempt(t);
-  assert.equal(run.result.status, 'success');
+  assert.equal(run.result.status, 'success', run.result.reason);
   assert.equal(run.result.official_eligible, false);
   assert.equal(run.result.usage.submitted_actions, 1);
   assert.equal((await verifyRun(run.directory)).run_id, run.result.run_id);
@@ -34,33 +32,6 @@ test('native success survives MCP exit; screenshots externalize and verify offli
   assert.ok(trajectory.includes('screenshots/'));
   assert.ok(!trajectory.includes('iVBOR'));
   await assert.rejects(runAttempt(run.options), { code: 'EEXIST' });
-});
-
-test('fixed tasks automatically select the canonical W&B project and retain grades if worker startup fails', async t => {
-  const temporary = await mkdtemp(path.join(tmpdir(), 'scummbench-auto-wandb-'));
-  t.after(() => rm(temporary, { recursive: true, force: true }));
-  const publishingEnv = fixtureWorkerEnvironment();
-  for (const failed of [false, true]) {
-    const posts = [];
-    const run = await attempt(t, { loadReporting: file => {
-      assert.equal(file, undefined);
-      return loadWandb(file, publishingEnv, { brokerTransport: () => {
-        const transport = async (endpoint, body) => {
-          posts.push({ endpoint, body });
-          return endpoint === '/graphql' ? { data: { upsertBucket: { bucket: { name: body.variables.name } } } } : {};
-        };
-        transport.ready = async () => { if (failed) throw new Error('private startup diagnostics'); };
-        return transport;
-      } });
-    } });
-    assert.equal(run.result.status, 'success');
-    const receipt = JSON.parse(await readFile(path.join(run.directory, 'wandb.json'), 'utf8'));
-    assert.equal(receipt.project, 'scummbench-queen');
-    assert.equal(receipt.state, failed ? 'failed' : 'synced');
-    assert.equal(posts.length > 0, !failed);
-    assert.doesNotMatch(JSON.stringify(receipt), /private startup diagnostics/);
-    await verifyRun(run.directory);
-  }
 });
 
 test('agent finish is failure, not a success claim', async t => {
@@ -85,7 +56,7 @@ test('actual screenshot bounds must match the declared player coordinate space',
 
 test('a ready server with no first frame is captured before checking crop bounds', async t => {
   const run = await attempt(t, { mode: 'transient' });
-  assert.equal(run.result.status, 'success');
+  assert.equal(run.result.status, 'success', run.result.reason);
 });
 
 test('decision and primitive budgets stop before excess inputs are sent', async t => {
@@ -150,44 +121,4 @@ test('aggregation retains outcome groups and prevents counting a run twice', asy
   assert.ok(summary.groups[0].wilson_95_valid_attempts[0] < 0.3);
   await assert.rejects(aggregate([run.directory, run.directory]), /Duplicate run ID/);
   assert.equal(wilson(0, 0), null);
-});
-
-test('W&B streams fixed-task counters and final grades without evaluator or player data', async t => {
-  const posts = [];
-  const reporting = details => new WandbPublisher({ entity: 'fixture', project: 'tests', api_key_placeholder: 'test_placeholder' }, {
-    ...details, flushMs: 5,
-    transport: async (endpoint, body) => {
-      posts.push({ endpoint, body });
-      return endpoint === '/graphql' ? { data: { upsertBucket: { bucket: { name: body.variables.name } } } } : {};
-    },
-  });
-  const run = await attempt(t, { reporting });
-  assert.equal(run.result.status, 'success');
-  await verifyRun(run.directory);
-  const receipt = JSON.parse(await readFile(path.join(run.directory, 'wandb.json')));
-  assert.equal(receipt.run_id, run.result.run_id);
-  assert.equal(receipt.state, 'synced');
-  const rows = posts.flatMap(post => post.body.files?.['wandb-history.jsonl']?.content.map(JSON.parse) ?? []);
-  assert.ok(rows.some(row => row.status === 'in_progress'));
-  assert.equal(rows.at(-1).status, 'success');
-  assert.equal(rows.at(-1).success, 1);
-  assert.equal(rows.at(-1)['usage/submitted_actions'], 1);
-  assert.doesNotMatch(JSON.stringify(posts), /room_id|native_receipt|screenshots|base_url|fixture\/backend|iVBOR/);
-  const config = JSON.parse(posts.find(post => post.endpoint === '/graphql').body.variables.config);
-  assert.equal(config.condition, undefined);
-  assert.equal(config.official_eligible.value, false);
-  assert.equal(posts.at(-1).body.complete, true);
-});
-
-test('W&B outage leaves authoritative grades and artifacts unchanged', async t => {
-  const reporting = details => new WandbPublisher({ entity: 'fixture', project: 'tests', api_key_placeholder: 'test_placeholder' }, {
-    ...details, transport: async () => { throw new Error('secret provider diagnostics'); },
-  });
-  const run = await attempt(t, { reporting, agent: 'finish' });
-  assert.equal(run.result.status, 'failure');
-  assert.equal(run.result.reason, 'agent_stopped');
-  await verifyRun(run.directory);
-  const receipt = await readFile(path.join(run.directory, 'wandb.json'), 'utf8');
-  assert.equal(JSON.parse(receipt).state, 'failed');
-  assert.doesNotMatch(receipt, /secret provider/);
 });

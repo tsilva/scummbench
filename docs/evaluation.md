@@ -1,6 +1,38 @@
 # Evaluation protocol: development v1
 
-## Task
+## Local full-game attempts
+
+`scummbench run --game NAME --agent NAME` resolves the catalog slug and generates a versioned `full-game-v1` contract
+and starts a fresh ScummWEB session in `beginning` mode. The game must support
+the 651×490 crop and a tracked native map with a win flag. The runner waits
+up to ten seconds after readiness for a baseline within the startup budget.
+Missing, inconsistent or already-won starting evidence fails before play.
+The evaluator checks session, game, clean backbone revision, start mode,
+timestamps, map revision and counts. Only a native win reaches 100%. The
+furthest verified percentage survives regressions and early stops.
+
+The development limits are 10,000 decisions, 100,000 submitted action records,
+12 hours total and two minutes each for startup and an individual response.
+An agent stop is an unfinished attempt. Keep the final progress and total USD
+even when the last paid decision makes no progress. The original short-task
+budgets below apply only when `--game` is omitted.
+
+The local executor stores a private `game-evidence.json` with the launch,
+native samples and [pricing snapshot](agent-protocol.md#full-game-model-usage).
+The trajectory records requests, usage deltas and cumulative USD at decision
+time. Progress points use the latest reported cumulative cost at or before
+the native sample. A long-running call can finish after a milestone. The
+final total includes all reported calls. Missing usage or rates leave the
+total null with a reason. The cost is an API-equivalent estimate based on
+agent reports and has no independent provider attestation.
+
+`verify` checks the evidence digest, task and trajectory, then runs the same
+grader offline. Keep the run files and screenshots together. The working
+`runtime/` profile is unnecessary for regrading. Preserve the private originals.
+`aggregate` includes each full-game attempt's progress and cost separately.
+Unverified deployments remain isolated. No remote submission is accepted.
+
+## Short task
 
 `queen.hotel-laundry.v1` starts Flight of the Amazon Queen in a fresh profile
 using ScummWEB's backbone catalog launch, including its existing skip-intro behavior.
@@ -11,8 +43,7 @@ this repository has not independently validated every game edition.
 
 Room-ready means a room update without a pending transition/cutaway. It does not
 establish that all dialogue is finished or that the whole hotel has been escaped.
-This task is not full-game completion. Additional checkpoints and full-game rules
-must be separately authored, versioned, and validated before inclusion.
+This task is not full-game completion. The full-game mode above uses a separate native win rule.
 
 Task schema validation and Queen-specific semantic checks run before startup.
 The exact task source bytes are hashed. Changing a released task's meaning must
@@ -86,7 +117,7 @@ check, not cryptographic attestation, historical game replay, or proof that an
 agent complied with the policy. Run artifacts can contain personal agent output
 and are Git-ignored. Review and sanitize them before sharing.
 
-Model identifiers, seeds, tokens, and cost are unknown in protocol v1. The agent
+For the original short task, model identifiers, seeds, tokens and cost are unknown. The agent
 label is operator-declared, and its configuration is hashed. Unknown usage and
 cost stay null with a reason. The result records ScummBench's actual checkout
 revision and dirtiness; an unborn repository has an unknown commit.

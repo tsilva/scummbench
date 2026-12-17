@@ -133,7 +133,7 @@ test('production supervisor reloads clean source and survives actual gateway and
   await writeFile(path.join(web, 'package.json'), JSON.stringify({ name: 'scummweb', type: 'module' }));
   await writeFile(path.join(web, 'marker.txt'), 'before');
   for (const cwd of [bench, web]) { git(cwd, 'init'); commit(cwd); }
-  client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--no-wandb', '--scummweb', web,
+  client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--scummweb', web,
     '--', '--data-dir', path.join(directory, 'profile')]);
   await client.connect();
   const status = async () => textResult(await client.call('status'));

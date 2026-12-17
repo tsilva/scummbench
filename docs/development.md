@@ -20,16 +20,6 @@ processes. Temporary fixture runs are created under a unique OS temporary
 directory and removed after each test. No game assets, live browser, model API,
 network access, or credentials are needed for the suite.
 
-The automatic [W&B publisher](wandb.md) uses a dedicated publishing worker and
-Node's built-in HTTPS proxy transport. Ordinary synthetic gameplay tests explicitly
-disable reporting. Publisher tests inject synthetic upstreams and temporary
-owner-only route bindings; they never use the installed credential route.
-They cover automatic fixed-task and MCP defaults, real stdio worker communication,
-session renewal, cancellation, payload exclusions, canonical game project routing,
-contiguous retry offsets, backpressure, shutdown deadlines,
-independent grading during outages, and interactive sessions without inferred
-success. These fixtures do not establish live W&B authentication or ingestion.
-
 Tests cover native success after MCP closes, false completion claims, invalid
 receipts, task isolation in the visible protocol, decision/action/response/wall
 budgets, malformed output, prohibited actions, duplicate attempts, and tampered

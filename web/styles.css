@@ -7,3 +7,6 @@
 @media(prefers-reduced-motion:no-preference){button,a,select{transition:color .12s,background-color .12s}}
 @media(max-width:360px){.game-control select{font-size:20px}}
 .header-actions{display:flex;align-items:center;gap:24px}.header-actions .about-button{margin:0}.github-link{display:flex;align-items:center;justify-content:center;width:40px;height:40px;color:var(--muted);border-radius:5px}.github-link:hover{color:var(--green)}
+
+.chart-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}.chart-heading .text-button{color:var(--green)}
+#game-runs{margin:28px 0 56px}#game-runs h2{margin-bottom:0;font-size:23px}#game-runs td{font-variant-numeric:tabular-nums}#game-runs .text-button{color:var(--green)}#game-runs tbody tr:hover{background:#191b17}
