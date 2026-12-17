@@ -43,3 +43,14 @@ export function progressSeries({ game, session, started, finished, submissions, 
   if (!points.length) throw new Error('missing_progress');
   return { points, progressRevision: [...revisions][0], completionActions };
 }
+
+// Both provisional snapshots and finalized results use the same timeline.
+// A charge after the latest milestone belongs in the total, not that milestone.
+export function pricedSeries(options, charges, initial = charges?.length ? 0 : null) {
+  let index = 0;
+  return progressSeries({ ...options, onMilestone(point, at, sampleIndex) {
+    if (!charges) return;
+    while (index < charges.length && charges[index].at <= at && (charges[index].after ?? 0) <= sampleIndex) index++;
+    point.api_equivalent_usd = index ? charges[index - 1].usd : initial;
+  } });
+}

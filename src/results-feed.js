@@ -1,7 +1,8 @@
 import { readFile, readdir, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, root } from './contracts.js';
-import { progressSeries } from './progress.js';
+import { gameTask } from './full-game.js';
+import { progressSeries, pricedSeries } from './progress.js';
 import { createMeter, interactiveSummary } from './meter.js';
 import { verifyRun } from './runner.js';
 import { validateResults } from '../web/results-model.js';
@@ -23,7 +24,7 @@ const json = async file => JSON.parse(await read(file));
 const lines = async file => (await read(file)).split('\n').filter(Boolean).map(JSON.parse);
 
 // Stop at a run boundary: never walk browser profiles, screenshots or symlinks.
-async function discover(directory, depth = 0) {
+async function discover(directory, local, depth = 0) {
   let entries;
   try { if ((await lstat(directory)).isSymbolicLink()) return []; entries = await readdir(directory, { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }
@@ -36,11 +37,12 @@ async function discover(directory, depth = 0) {
     } catch { /* Let the per-source reader report corrupt manifests. */ }
     return [{ directory, kind: 'interactive' }];
   }
+  if (local && entries.some(e => e.isFile() && e.name === 'live.json')) return [{ directory, kind: 'live' }];
   if (depth >= 4) return [];
   const found = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.isDirectory() && !['runtime', 'screenshots'].includes(entry.name) && !entry.name.startsWith('.')) {
-      found.push(...await discover(path.join(directory, entry.name), depth + 1));
+      found.push(...await discover(path.join(directory, entry.name), local, depth + 1));
     }
   }
   return found;
@@ -82,6 +84,17 @@ async function shortTaskSeries(directory, manifest) {
     samples: samples.filter(row => row.timestamp && row.progress) });
 }
 
+function fixedVersion(source, series, manifest, task) {
+  return benchmarkVersion(source, series, { kind: 'fixed_task', task: manifest.task_sha256, budgets: manifest.budgets,
+    start: stable(task.start), track: manifest.track, category: manifest.category,
+    viewport: task.viewport, observation: task.observation, controls: task.actions,
+    runtime: manifest.backend.scummweb_revision_declared,
+    scummbench: manifest.scummbench, backend: { commit_id: manifest.backend.commit_id, dirty: manifest.backend.dirty },
+    edition: manifest.backend.served_assets_verified && manifest.backend.scummweb_revision_verified
+      && COMMIT.test(manifest.backend.scummweb_revision_declared ?? '') && manifest.backend.asset_files_checked_locally?.length
+      ? digest(stable(manifest.backend.asset_files_checked_locally)) : null });
+}
+
 export async function fixedResult(directory, { localCosts = false } = {}) {
   const manifest = await verifyRun(directory);
   const task = await json(path.join(directory, 'task.json'));
@@ -96,14 +109,7 @@ export async function fixedResult(directory, { localCosts = false } = {}) {
     completionActions: manifest.progress.won ? manifest.progress.points.at(-1).actions : null,
   } : await shortTaskSeries(directory, manifest);
   const source = { id: manifest.run_id, game: manifest.game, category: manifest.category };
-  const version = benchmarkVersion(source, series, { kind: 'fixed_task', task: manifest.task_sha256, budgets: manifest.budgets,
-    start: stable(task.start), track: manifest.track, category: manifest.category,
-    viewport: task.viewport, observation: task.observation, controls: task.actions,
-    runtime: manifest.backend.scummweb_revision_declared,
-    scummbench: manifest.scummbench, backend: { commit_id: manifest.backend.commit_id, dirty: manifest.backend.dirty },
-    edition: manifest.backend.served_assets_verified && manifest.backend.scummweb_revision_verified
-      && COMMIT.test(manifest.backend.scummweb_revision_declared ?? '') && manifest.backend.asset_files_checked_locally?.length
-      ? digest(stable(manifest.backend.asset_files_checked_locally)) : null });
+  const version = fixedVersion(source, series, manifest, task);
   return { source, version, run: displayRun(source.id, label(manifest.agent.label, 'Agent'), manifest.finished_at,
     manifest.usage.submitted_actions, manifest.status === 'budget_exhausted' ? 'budget_exhausted'
       : manifest.status === 'infrastructure_error' ? 'infrastructure_error' : 'stopped', series,
@@ -118,9 +124,61 @@ function displayRun(id, name, finished, actions, outcome, series, extras = {}) {
     points: series.points, ...extras };
 }
 
+function interactiveVersion(source, series, manifest, mode) {
+  const named = manifest.category === 'full-game';
+  const start = mode === 'continue' ? 'Continued save' : named && mode === 'skip_intro' ? 'Skip intro' : 'Fresh session';
+  return benchmarkVersion(source, series, { kind: 'interactive', start,
+    track: manifest.track, scummbench: manifest.scummbench, backend: manifest.scummweb, edition: null });
+}
+
+// Only the loopback reader accepts these provisional snapshots. Never follow
+// a descriptor from an artifact into a browser profile or native journal.
+async function liveResult(directory, manifest) {
+  const file = path.join(directory, 'live.json');
+  const stat = await lstat(file).catch(() => null);
+  const age = Date.now() - stat?.mtimeMs;
+  if (!stat?.isFile() || stat.size > 65536 || age < -1000 || age > 20000) throw new Error('in_progress');
+  const data = await json(file);
+  const { run_id: id, game, started_at, actions, api_equivalent_usd: total, progress_revision: revision } = data;
+  const validCost = value => value === null || (Number.isFinite(value) && value >= 0);
+  if (typeof id !== 'string' || typeof game !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || !validCost(total) || !Array.isArray(data.points) || data.points.length > 100
+    || (revision !== null && (typeof revision !== 'string' || !HASH.test(revision))) || (!revision && data.points.length)
+    || typeof started_at !== 'string' || new Date(started_at).toISOString() !== started_at) throw new Error('invalid_live');
+  let previous = 0;
+  const points = data.points.map(({ actions, progress, api_equivalent_usd }) => {
+    if (!validCost(api_equivalent_usd) || (api_equivalent_usd !== null && (api_equivalent_usd < previous
+      || (total !== null && api_equivalent_usd > total)))) throw new Error('invalid_live');
+    previous = api_equivalent_usd ?? previous;
+    return { actions, progress, api_equivalent_usd };
+  });
+  const series = { progressRevision: revision ?? 'Pending' };
+  const source = { id, game, category: manifest ? 'interactive' : 'full-game' };
+  const run = { id, date: started_at.slice(0, 10), started_at, actions, outcome: 'in_progress',
+    completion_verified: false, completion_actions: null, points, live: true,
+    ...(!points.length && { evidence_status: 'actions_only' }) };
+  let version;
+  if (manifest) {
+    if (data.kind !== 'interactive_mcp' || manifest.run_id !== id || manifest.game_id !== game
+      || manifest.started_at !== started_at) throw new Error('invalid_live');
+    version = interactiveVersion(source, series, manifest, manifest.launch_mode);
+    run.label = label(manifest.agent?.label, 'Run ' + id.slice(0, 8));
+    if (manifest.category === 'full-game') Object.assign(run, { category: 'full-game', api_equivalent_usd: total,
+      agent_version: label(manifest.agent.version, null), agent_commit: COMMIT.test(manifest.agent.commit_id) ? manifest.agent.commit_id : null });
+  } else {
+    const { task, sha256 } = gameTask(game);
+    if (data.kind !== 'full-game' || data.task_sha256 !== sha256) throw new Error('invalid_live');
+    const backend = await json(path.join(directory, 'backend-provenance.json'));
+    version = fixedVersion(source, series, { task_sha256: sha256, budgets: task.budgets, category: task.category,
+      track: task.track, backend, scummbench: data.scummbench }, task);
+    Object.assign(run, { label: label(data.label, 'Agent'), category: 'full-game', api_equivalent_usd: total });
+  }
+  return { source, version, run };
+}
+
 export async function interactiveResult(directory, { localCosts = false } = {}) {
   const manifest = await json(path.join(directory, 'run.json'));
   if (manifest.kind !== 'interactive_mcp') throw new Error('unsupported_run');
+  if (localCosts && manifest.status === 'in_progress' && !manifest.finished_at) return liveResult(directory, manifest);
   if (manifest.status === 'in_progress' || !manifest.finished_at) throw new Error('in_progress');
   if (manifest.progress_capture?.state !== 'available' || !HASH.test(manifest.progress_capture?.sha256 ?? '')) throw new Error('missing_progress');
   const progress = await read(path.join(directory, 'progress.jsonl'));
@@ -144,15 +202,9 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
     if (localCosts) Object.assign(extras, { api_equivalent_usd: summary.api_equivalent_usd, category: 'full-game',
       agent_version: manifest.agent.version, agent_commit: manifest.agent.commit_id });
   }
-  let next = 0;
-  const series = progressSeries({ game: manifest.game_id, session: manifest.mechanics_session_id,
+  const series = pricedSeries({ game: manifest.game_id, session: manifest.mechanics_session_id,
     started: manifest.started_at, finished: manifest.finished_at, totalActions: manifest.usage?.submitted_actions,
-    submissions, samples: progress.split('\n').filter(Boolean).map(JSON.parse),
-    onMilestone(point, at) {
-      if (!named || !localCosts) return;
-      while (next < charges.length && charges[next].at <= at) next++;
-      point.api_equivalent_usd = next ? charges[next - 1].usd : charges.length ? 0 : null;
-    } });
+    submissions, samples: progress.split('\n').filter(Boolean).map(JSON.parse) }, named && localCosts ? charges : null);
   const source = { id: manifest.run_id, game: manifest.game_id, category: 'interactive' };
   if (named && localCosts && manifest.agent.dirty === false) source.session = manifest.mechanics_session_id;
   if (named && localCosts && manifest.usage_reporting) source.automatic = true;
@@ -162,9 +214,7 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
     || (manifest.launch_mode ? mode !== manifest.launch_mode : mode !== 'beginning' || launch.params.arguments.run_id !== manifest.run_id))) {
     throw new Error('invalid_launch');
   }
-  const start = mode === 'continue' ? 'Continued save' : named && mode === 'skip_intro' ? 'Skip intro' : 'Fresh session';
-  const version = benchmarkVersion(source, series, { kind: 'interactive', start,
-    track: manifest.track, scummbench: manifest.scummbench, backend: manifest.scummweb, edition: null });
+  const version = interactiveVersion(source, series, manifest, mode);
   const fallback = `Run ${source.id.slice(0, 8)}`;
   return { source, version, run: displayRun(source.id, named && localCosts ? label(manifest.agent.label, fallback) : fallback, manifest.finished_at,
     manifest.usage.submitted_actions, 'stopped', series, { recorded_outcome: manifest.status, ...extras }) };
@@ -201,10 +251,16 @@ export function createResultsFeed({ runsDirectory, registryDirectory = path.join
       diagnostics.unavailable[reason] = (diagnostics.unavailable[reason] ?? 0) + 1;
     };
     const candidates = new Map();
-    for (const store of stores) for (const candidate of await discover(store)) candidates.set(candidate.directory, candidate);
+    for (const store of stores) for (const candidate of await discover(store, localCosts)) candidates.set(candidate.directory, candidate);
     for (const candidate of candidates.values()) {
       diagnostics.discovered++;
-      try { add(await (candidate.kind === 'fixed' ? readFixed(candidate.directory, { localCosts }) : interactiveResult(candidate.directory, { localCosts }))); }
+      try {
+        if (candidate.kind === 'live') add(await liveResult(candidate.directory));
+        else {
+          const reader = candidate.kind === 'fixed' ? readFixed : interactiveResult;
+          add(await reader(candidate.directory, { localCosts }));
+        }
+      }
       catch (error) { unavailable(error); }
     }
     let receipts = [];

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm, readFile, writeFile, rename } from 'node:fs/promises';
 import { root, json } from '../src/contracts.js';
+import { ScummWebBackend } from '../src/backend.js';
 import { runAttempt, verifyRun } from '../src/runner.js';
 import { gameTask } from '../src/full-game.js';
 import { createMeter } from '../src/meter.js';
@@ -11,13 +12,13 @@ import { aggregate } from '../src/aggregate.js';
 import { fixedResult, createResultsFeed } from '../src/results-feed.js';
 
 const prices = { date: '2026-01-01', usd_per_million: { fixture: { input: 2, cached_input: 0.5, output: 10 } } };
-async function attempt(t, mode, agent = 'metered', game = 'flight-of-the-amazon-queen', snapshot = prices) {
+async function attempt(t, mode, agent = 'metered', game = 'flight-of-the-amazon-queen', snapshot = prices, createBackend) {
   const temp = await mkdtemp(path.join(tmpdir(), 'scummbench-game-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const backendConfig = { scummweb_dir: path.join(root, 'test/fixtures/backend'),
     scummweb_revision: 'a'.repeat(40), base_url: 'http://' + mode + '.invalid' };
   const agentConfig = { command: process.execPath, args: [path.join(root, 'test/fixtures/agent.js'), agent], label: 'Synthetic' };
-  return runAttempt({ loadedTask: gameTask(game), backendConfig, prices: snapshot, agentConfig,
+  return runAttempt({ loadedTask: gameTask(game), backendConfig, prices: snapshot, agentConfig, createBackend,
     provenance: { commit_id: backendConfig.scummweb_revision, dirty: false }, output: path.join(temp, 'run') });
 }
 
@@ -156,4 +157,35 @@ test('native wins during an unanswered request leave the total unknown', async t
   assert.equal(grade.model_usage.api_equivalent_usd, null);
   evidence.samples.at(-1).progress.map_revision = 'e'.repeat(64);
   assert.throws(() => gradeGame(task, result, waiting, evidence), /progress sequence/);
+});
+
+test('standalone full games expose a private live row and transition to verified evidence', async t => {
+  let snapshot, external;
+  const { directory, result } = await attempt(t, 'partial', 'metered', 'flight-of-the-amazon-queen', prices,
+    (config, output, task) => {
+      const backend = new ScummWebBackend(config, output, task);
+      const act = backend.act.bind(backend);
+      const paths = { runsDirectory: output, registryDirectory: path.join(output, 'empty') };
+      const feed = createResultsFeed({ ...paths, localCosts: true });
+      backend.act = async (...args) => {
+        const response = await act(...args);
+        if (!snapshot) {
+          for (let i = 0; i < 100; i++) {
+            const version = (await feed()).games[0]?.benchmarks[0];
+            if (version?.runs[0]?.points.at(-1)?.progress === 50) { snapshot = version; break; }
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          external = await createResultsFeed(paths)();
+        }
+        return response;
+      };
+      return backend;
+    });
+  assert.equal(external.games.length, 0);
+  assert.equal(snapshot.runs[0].id, result.run_id);
+  assert.equal(snapshot.runs[0].outcome, 'in_progress');
+  assert.equal(snapshot.runs[0].api_equivalent_usd, 0.000175);
+  assert.equal(snapshot.runs[0].actions, 1);
+  assert.equal(snapshot.id, (await fixedResult(directory)).version.id);
+  await assert.rejects(readFile(path.join(directory, 'live.json')), { code: 'ENOENT' });
 });

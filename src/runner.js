@@ -9,6 +9,7 @@ import { digest, visibleTask, validateDecision, requireThat, root, json, validat
 import { ScummWebBackend, gradeReceipt, gitRevision } from './backend.js';
 import { requestResultsPublication } from './results-publication.js';
 import { gameTask, gradeGame, NativeProgress } from './full-game.js';
+import { liveRun } from './live-run.js';
 import { createMeter, validateUsage } from './meter.js';
 
 class Outcome extends Error {
@@ -44,7 +45,7 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
   validateAgent(agentConfig);
   const full = task.category === 'full-game';
   const meter = full ? createMeter(prices) : null;
-  let native;
+  let native, live;
   const gameEvents = [];
   const directory = path.resolve(output);
   await mkdir(directory, { mode: 0o700 }); // Never reuse/overwrite any existing run.
@@ -61,6 +62,7 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
   const record = async event => {
     if (streamError) throw streamError;
     const row = { timestamp: new Date().toISOString(), ...event };
+    live?.record(row);
     if (full && ['backend', 'session', 'agent_request', 'decision', 'action_submission'].includes(event.type)) gameEvents.push(row);
     if (!stream.write(JSON.stringify(row) + '\n')) await once(stream, 'drain');
   };
@@ -123,6 +125,9 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
       ensureRunning();
       if (full) {
         native = new NativeProgress(directory, backend.sessionId, task.game, provenance.commit_id, Date.parse(startedAt));
+        live = liveRun(directory, { kind: 'full-game', run_id: runId, started_at: startedAt, game: task.game,
+          label: agentConfig.label, scummbench: sourceRevision, task_sha256: taskHash },
+          () => ({ samples: native.rows, session: backend.sessionId }));
         const until = performance.now() + 10000;
         while (!native.rows.length) {
           try { await native.poll(); }
@@ -134,6 +139,7 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
           ensureRunning();
         }
       }
+      live?.refresh();
       clearTimeout(startupTimer);
       active = true;
       player = new LineProcess(agentConfig.command, agentConfig.args, { cwd: agentConfig.cwd, maxBytes: 1024 * 1024, maxQueue: 1 });
@@ -228,6 +234,7 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
       try { await process?.close(); } catch { result = { status: 'infrastructure_error', reason: 'process_cleanup_failed' }; }
     }
     await playPromise?.catch(() => {});
+    await live?.stop();
   }
   const manifest = { schema_version: 1, run_id: runId, suite: task.suite, task_id: task.id,
     task_sha256: taskHash, game: task.game, track: task.track, category: task.category, session_id: backend?.sessionId ?? null,

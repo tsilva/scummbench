@@ -16,8 +16,9 @@ out of the ScummWEB environment. Anonymous clients retain their original
 interactive tracking.
 
 AgentSCUMM reports Codex usage automatically. Start a game from AgentSCUMM,
-keep the thread dedicated to that game, then close the session to finalize
-the local dashboard row. No price file or extra tool call is needed.
+keep the thread dedicated to that game and watch the local dashboard during
+play. New charges appear as the launcher reports them with MCP calls. Close
+the session to finalize the same row. No price file or extra tool call is needed.
 
 An identified launcher can opt in by attaching this field to the MCP
 `tools/call` request parameters on start and each subsequent gateway call.

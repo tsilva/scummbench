@@ -1,5 +1,5 @@
 import { validateResults, selectBenchmark, actionsToFinish, shortDate } from './results-model.js';
-import { ProgressChart, fullGameAttempts, hasCost, usd } from './chart.js';
+import { ProgressChart, fullGameAttempts, followAttempt, hasCost, usd } from './chart.js';
 import { LiveResults } from './live-results.js';
 
 const $ = id => document.getElementById(id);
@@ -11,6 +11,8 @@ const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scum
 const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
 let loadRevision = 0, preferCost = true;
 let pendingData, feedStale = false;
+let followNew = !state.benchmark, preferredGame = state.game, followedId, inspectedId;
+const outcome = run => run.live ? 'Playing' : run.outcome.replaceAll('_', ' ');
 async function fetchResults(signal) {
   const bounded = AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]);
   const options = { cache: 'no-store', signal: bounded };
@@ -30,8 +32,10 @@ function markFresh(data) {
 function acceptUpdate(data) {
   if (state.demo) return;
   markFresh(data);
+  pendingData = null;
   if (state.data.revision === data.revision) return;
-  if (document.activeElement?.matches('select')) { pendingData = data; return; }
+  // A closed picker can retain keyboard focus indefinitely after selection.
+  if (document.activeElement?.matches('select') && (!CSS.supports('selector(:open)') || document.activeElement.matches(':open'))) { pendingData = data; return; }
   const open = $('accessible-data').open;
   state.data = data; render(); $('accessible-data').open = open;
 }
@@ -65,27 +69,31 @@ function renderAttempts(attempts) {
     button.className = 'text-button';
     button.textContent = run.label;
     button.onclick = () => {
+      followNew = false;
+      followedId = run.id;
       if (state.benchmark !== version.id) { state.benchmark = version.id; render(); }
       showRun(run);
     };
     cell.append(button); row.append(cell);
     const progress = run.points.at(-1)?.progress ?? run.progress_percent;
     for (const value of [progress == null ? 'Unknown' : progress + '%', usd(run.api_equivalent_usd),
-      run.actions?.toLocaleString() ?? 'Unknown', run.outcome.replaceAll('_', ' '), run.date, version.label]) {
+      run.actions?.toLocaleString() ?? 'Unknown', outcome(run), run.date, version.label]) {
       row.append(Object.assign(document.createElement('td'), { textContent: value }));
     }
+    if (run.live) row.classList.add('playing');
     rows.append(row);
   }
 }
 
 function render() {
   const attempts = isLocal && !state.demo ? fullGameAttempts(state.data.games) : [];
-  if (!state.benchmark) {
-    const newest = attempts.find(item => !state.game || item.game.id === state.game);
-    if (newest) { state.game = newest.game.id; state.benchmark = newest.version.id; }
-  }
+  const target = followAttempt(attempts, followedId, followNew && !$('run-dialog').open, preferredGame)
+    ?? (!state.benchmark && attempts.find(item => !state.game || item.game.id === state.game));
+  if (target) { state.game = target.game.id; state.benchmark = target.version.id; }
   const { game, benchmark, runs } = selectBenchmark(state.data, state.game, state.benchmark);
   state.game = game?.id; state.benchmark = benchmark?.id;
+  followedId = runs.find(run => run.live)?.id;
+  const playing = !!followedId;
   setOptions($('game'), state.data.games, game?.id, 'Game results');
   $('game').title = game?.label ?? 'Game results';
   setOptions($('benchmark'), game?.benchmarks ?? [], benchmark?.id, 'No benchmark versions');
@@ -96,8 +104,8 @@ function render() {
   $('chart-wrap').hidden = !charted.length; $('empty').hidden = !!charted.length;
   $('accessible-data').hidden = !runs.length;
   $('accessible-data').open = !!runs.length && !charted.length;
-  $('empty-title').textContent = runs.length ? 'Recovered measurements' : benchmark ? 'No runs for this version yet' : 'No results yet';
-  $('empty-description').textContent = runs.length ? 'Available action totals and native progress are shown below. Missing measurements stay unavailable; no trajectory is drawn without verified action alignment.' : benchmark ? 'Choose another game or benchmark version to explore its results. Different versions stay separate.' : 'Recorded runs will appear here when they include a benchmark version and verified progress.';
+  $('empty-title').textContent = playing ? 'Waiting for native progress' : runs.length ? 'Recovered measurements' : benchmark ? 'No runs for this version yet' : 'No results yet';
+  $('empty-description').textContent = playing ? 'The game is running. The chart will appear when ScummWEB reports progress.' : runs.length ? 'Available action totals and native progress are shown below. Missing measurements stay unavailable; no trajectory is drawn without verified action alignment.' : benchmark ? 'Choose another game or benchmark version to explore its results. Different versions stay separate.' : 'Recorded runs will appear here when they include a benchmark version and verified progress.';
   $('sample-button').hidden = state.demo || !!runs.length;
   $('sample-button').textContent = 'Explore sample runs';
   $('sample-button').onclick = () => load(true);
@@ -122,6 +130,11 @@ function render() {
   $('chart').setAttribute('aria-label', 'Game progress against ' + (cost ? 'cumulative API cost in USD' : 'submitted actions') + '. Select a run for details.');
   chart.update(charted, cost);
   renderAttempts(attempts.filter(item => item.game === game));
+  if ($('run-dialog').open) {
+    const current = runs.find(run => run.id === inspectedId);
+    if (current) showRun(current);
+    else $('run-dialog').close();
+  }
   syncUrl();
 }
 async function load(demo) {
@@ -152,13 +165,14 @@ async function load(demo) {
   }
 }
 function showRun(run) {
+  inspectedId = run.id;
   const { game, benchmark } = selectBenchmark(state.data, state.game, state.benchmark);
   $('run-title').textContent = run.label;
   $('run-subtitle').textContent = `${game.label} · ${shortDate(run.date)} ${run.date.slice(0, 4)}${state.demo ? ' · Sample run' : ''}`;
   $('run-facts').replaceChildren();
   const facts = [
     ...(run.finished_at ? [['Recorded through (UTC)', run.finished_at.replace('T', ' ').replace('Z', '')]] : []),
-    ['Benchmark version', benchmark.label], ['Outcome', run.completion_verified ? 'Verified completion' : run.task_succeeded ? 'Task succeeded; game unfinished' : run.outcome.replaceAll('_', ' ')],
+    ['Benchmark version', benchmark.label], ['Outcome', run.completion_verified ? 'Verified completion' : run.task_succeeded ? 'Task succeeded; game unfinished' : outcome(run)],
     ['Game progress', run.points.length ? `${run.points.at(-1).progress}%` : run.progress_percent != null ? `${run.progress_percent}% (snapshot)` : 'Unavailable'], ['Submitted actions', run.actions?.toLocaleString() ?? 'Unavailable'],
     ...(Object.hasOwn(run, 'api_equivalent_usd') ? [['Total API cost (' + (run.cost_source ?? 'agent-reported usage') + ')', usd(run.api_equivalent_usd)]] : []),
     ['Actions to finish', actionsToFinish(run)?.toLocaleString() ?? (!run.points.length ? 'Unavailable' : 'Not completed')],
@@ -182,11 +196,11 @@ function showRun(run) {
     if (!$('run-cost').hidden) row.append(Object.assign(document.createElement('td'), { textContent: usd(point.api_equivalent_usd) }));
     $('run-points').append(row);
   }
-  $('run-dialog').showModal();
+  if (!$('run-dialog').open) $('run-dialog').showModal();
 }
 $('metric').addEventListener('click', () => { preferCost = !preferCost; render(); });
-$('game').addEventListener('change', () => { state.game = $('game').value; state.benchmark = null; render(); });
-$('benchmark').addEventListener('change', () => { state.benchmark = $('benchmark').value; render(); });
+$('game').addEventListener('change', () => { followNew = true; followedId = undefined; preferredGame = state.game = $('game').value; state.benchmark = null; render(); });
+$('benchmark').addEventListener('change', () => { followNew = false; followedId = undefined; state.benchmark = $('benchmark').value; render(); });
 $('data-source').addEventListener('click', () => load(feedStale ? false : !state.demo));
 $('about-button').addEventListener('click', () => {
   const diagnostics = state.data.diagnostics;

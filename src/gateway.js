@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { mkdir, appendFile, writeFile } from 'node:fs/promises';
+import { mkdir, appendFile, writeFile, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,7 +9,8 @@ import { root, json, requireThat } from './contracts.js';
 import { archiveContent } from './runner.js';
 import { gitRevision } from './backend.js';
 import { resolveBackbone } from './backbone.js';
-import { runtimeDescriptor, captureProgress } from './results-capture.js';
+import { liveRun } from './live-run.js';
+import { runtimeDescriptor, captureProgress, nativeReader } from './results-capture.js';
 import { requestResultsPublication } from './results-publication.js';
 import { createMeter, validateUsage, interactiveSummary } from './meter.js';
 import { openaiPrices } from './openai-prices.js';
@@ -71,14 +72,16 @@ export async function serve(argv, { supervised = false } = {}) {
   const client = new McpClient(process.execPath, [backbone.server, ...args],
     { cwd: process.cwd(), env: { SCUMMBENCH_MANAGED: '1' }, detached: !supervised && process.platform !== 'win32' });
   const version = (await json(path.join(root, 'package.json'))).version;
-  let run, finishingRun, tail = Promise.resolve(), closing = false;
+  let run, live, finishingRun, tail = Promise.resolve(), closing = false;
   const write = event => {
     if (!run) return Promise.resolve();
-    const selected = run;
+    const selected = run, tracker = live;
     tail = tail.then(async () => {
       const normalized = structuredClone(event);
       if (normalized.result?.content) normalized.result.content = await archiveContent(normalized.result.content, selected.directory);
-      await appendFile(path.join(selected.directory, 'trajectory.jsonl'), JSON.stringify({ timestamp: new Date().toISOString(), ...normalized }) + '\n', { mode: 0o600 });
+      const row = { timestamp: new Date().toISOString(), ...normalized };
+      await appendFile(path.join(selected.directory, 'trajectory.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
+      tracker?.record(row);
       if (event.type === 'mcp_request' && event.method === 'tools/call') {
         selected.usage.tool_calls++;
         if (event.params?.name === 'observe') selected.usage.observations++;
@@ -110,17 +113,19 @@ export async function serve(argv, { supervised = false } = {}) {
   };
   const finishRun = async reason => {
     if (!run) return finishingRun;
-    const selected = run;
+    const selected = run, tracker = live;
+    live = undefined;
     if (player) selected.model_usage = interactiveSummary(meter, selected, reason);
     run = undefined;
     finishingRun = (async () => {
       await tail;
       const progress_capture = await captureProgress(selected.directory, selected.native_progress_source);
       const { native_progress_source, ...manifest } = selected;
-      await writeFile(path.join(selected.directory, 'run.json'), JSON.stringify({ ...manifest, progress_capture, status: 'stopped', reason,
-        finished_at: new Date().toISOString() }, null, 2) + '\n', { mode: 0o600 });
-      await requestResultsPublication();
-    })();
+      const temporary = path.join(selected.directory, '.run-' + randomUUID());
+      await writeFile(temporary, JSON.stringify({ ...manifest, progress_capture, status: 'stopped', reason,
+        finished_at: new Date().toISOString() }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      await rename(temporary, path.join(selected.directory, 'run.json'));
+    })().finally(() => tracker?.stop()).then(() => requestResultsPublication());
     return finishingRun;
   };
   const metadata = () => ({ mediated: true, version, source_revision: sourceRevision,
@@ -199,6 +204,9 @@ export async function serve(argv, { supervised = false } = {}) {
             ...(player && { agent: player, prices: rates, category: 'full-game', launch_mode: parameters.mode ?? 'skip_intro' }),
             scummbench: sourceRevision, scummweb: backboneRevision };
           await writeFile(path.join(directory, 'run.json'), JSON.stringify(run, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+          const active = run, readNative = nativeReader();
+          live = liveRun(directory, { kind: 'interactive_mcp', run_id: runId, game, started_at: run.started_at },
+            () => readNative(active.native_progress_source));
           if (auto && !Array.isArray(report.calls)) await record(null);
         }
         await write({ type: 'mcp_request', method: request.method, params: request.params });
@@ -219,6 +227,7 @@ export async function serve(argv, { supervised = false } = {}) {
           }) };
         }
         await write({ type: 'mcp', method: request.method, params: request.params, result });
+        if (start || name === 'act') live?.refresh();
         if (start && !reuse && result.isError) await finishRun('start_failed');
         if (request.method === 'tools/call' && name === 'session' && parameters.operation === 'close' && !result.isError) await finishRun('session_closed');
       } else {

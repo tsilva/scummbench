@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { McpClient, textResult } from '../src/process.js';
 import { createResultsFeed, interactiveResult } from '../src/results-feed.js';
 import { tmpdir } from 'node:os';
@@ -224,4 +224,64 @@ test('rates use per-call context bands, cache and processing tier', async () => 
   assert.equal(price({ service_tier: 'unknown' }), null);
   assert.equal(price({ model: 'unsupported' }), null);
   assert.equal(price({ model: 'gpt-5.4-nano', service_tier: 'priority' }), null);
+});
+
+test('local dashboard tracks the same MCP session during play and verifies it on close', async t => {
+  const { temp, bench, web } = await fixture(t);
+  const runsDirectory = path.join(temp, 'runs'), registryDirectory = path.join(temp, 'registry');
+  const player = { name: 'live-player', version: '1', commit_id: 'a'.repeat(40), dirty: false };
+  const client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--scummweb', web,
+    '--', '--base-url', 'http://scummweb.invalid', '--data-dir', path.join(temp, 'profile')],
+  { env: { SCUMMBENCH_RUNS_DIR: runsDirectory, SCUMMBENCH_PLAYER: JSON.stringify(player) } });
+  t.after(() => client.close());
+  await client.connect();
+  const local = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
+  const external = createResultsFeed({ runsDirectory, registryDirectory });
+  const waitFor = async predicate => {
+    for (let i = 0; i < 100; i++) {
+      const current = await local();
+      const version = current.games[0]?.benchmarks[0], row = version?.runs[0];
+      if (row && predicate(row)) {
+        assert.doesNotMatch(JSON.stringify(current), /trajectory|session_id|input_tokens|runtime\/|native_progress_source|usd_per_million/);
+        return { row, version: version.id, revision: current.revision };
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail('Timed out waiting for live update');
+  };
+  let sequence = 0;
+  const call = (name, args, calls = []) => client.request('tools/call', { name, arguments: args,
+    _meta: { 'scummbench.dev/usage': { provider: 'openai', sequence: ++sequence, calls } } });
+  await call('session', { operation: 'start', game: 'flight-of-the-amazon-queen' });
+  const info = textResult(await call('status', {})).scummbench;
+  const first = await waitFor(r => r.points.at(-1)?.progress === 0);
+  assert.equal(first.row.id, info.run_id);
+  assert.equal(first.row.outcome, 'in_progress');
+  assert.equal(first.row.api_equivalent_usd, null);
+  assert.ok(first.row.live);
+  assert.equal(first.row.finished_at, undefined);
+  const file = path.join(info.run_directory, 'live.json');
+  await utimes(file, 1, 1);
+  assert.equal((await local()).games.length, 0);
+  const calls = [{ model: 'gpt-6.3-astra', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2 }];
+  await call('act', { actions: [{ type: 'click', x: 1, y: 1 }] }, calls);
+  const next = await waitFor(r => r.points.at(-1)?.progress === 50);
+  assert.equal(next.version, first.version);
+  assert.notEqual(next.revision, first.revision);
+  assert.equal(next.row.api_equivalent_usd, 0.000652);
+  assert.equal(next.row.actions, 1);
+  await call('observe', {}, calls);
+  const later = await waitFor(r => r.api_equivalent_usd === 0.001304);
+  assert.deepEqual(later.row.points, next.row.points);
+  assert.equal((await external()).games.length, 0);
+  await call('session', { operation: 'close' }, calls);
+  const final = await waitFor(r => !r.live);
+  assert.equal(final.row.id, first.row.id);
+  assert.equal(final.version, first.version);
+  assert.equal(final.row.outcome, 'stopped');
+  assert.deepEqual(final.row.points, later.row.points);
+  assert.equal(final.row.api_equivalent_usd, 0.001956);
+  assert.equal((await local()).games[0].benchmarks[0].runs.length, 1);
+  assert.doesNotMatch(JSON.stringify(await external()), /live-player|api_equivalent_usd/);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
 });

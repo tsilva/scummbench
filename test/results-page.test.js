@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { validateResults, selectBenchmark, stepVertices, actionsToFinish } from '../web/results-model.js';
-import { chartGeometry, fullGameAttempts } from '../web/chart.js';
+import { chartGeometry, fullGameAttempts, followAttempt } from '../web/chart.js';
 import { sampleResults } from '../web/sample-data.js';
 
 const fixture = () => structuredClone(sampleResults);
@@ -137,4 +137,18 @@ test('dashboard serves the local explorer on loopback and refuses writes', async
   assert.match(snapshot.revision, /^[a-f0-9]{64}$/);
   for (const route of ['package.json', 'runs/private/result.json', '%2e%2e%2fREADME.md']) assert.equal((await fetch(`${url}${route}`)).status, 404);
   assert.equal((await fetch(url, { method: 'POST', body: 'test' })).status, 405);
+});
+
+test('live attempts sort first, follow the current run and respect pinned selections', () => {
+  const run = (id, live, date) => ({ id, live, date, category: 'full-game' });
+  const attempts = fullGameAttempts([{ id: 'one', benchmarks: [
+    { id: 'final', runs: [run('a', false, '2026-02-01')] },
+    { id: 'active', runs: [run('b', true, '2026-01-31')] },
+  ] }]);
+  assert.equal(attempts[0].run.id, 'b');
+  assert.equal(followAttempt(attempts, 'a', true).run.id, 'b');
+  assert.equal(followAttempt(attempts, 'a', false).run.id, 'a');
+  assert.equal(followAttempt(attempts, undefined, true, 'other'), undefined);
+  attempts[0].run.live = false;
+  assert.equal(followAttempt(attempts, 'b', true).version.id, 'active');
 });

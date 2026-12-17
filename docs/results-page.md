@@ -13,8 +13,9 @@ Open the printed results URL. The page reads the local `/api/results` feed and
 refreshes every five seconds while visible. Returning to the page refreshes it
 immediately. Requests have a ten-second deadline, do not overlap, and stop when
 switching to sample data. An outage keeps the last successful chart visible and
-marks it as retrying; an initial outage shows an error. The selected game and
-benchmark version stay selected when other runs arrive.
+marks it as retrying; an initial outage shows an error. By default the local dashboard follows the newest playing full-game attempt.
+Selecting a game limits that behavior to the chosen game. Selecting a version
+or inspecting a historical attempt keeps that selection when other runs arrive.
 
 The printed `?demo=1` URL uses entirely synthetic sample runs. It never mixes
 sample and recorded data. The source control beneath the version selector
@@ -23,7 +24,7 @@ uses the separately published snapshot described below.
 
 ## Local sources
 
-The reader discovers finished runs under the repository's ignored `runs/` and,
+The local reader discovers active full-game attempts and finished runs under the repository's ignored `runs/` and,
 when configured, `SCUMMBENCH_RUNS_DIR`. It also reads canonical registration
 receipts in `.internal/archive-registry/`. Alternative source directories can be
 selected explicitly:
@@ -42,6 +43,11 @@ hosting.
 - Fixed-task attempts use ScummBench's existing offline verifier. Native progress
   samples in `evaluation.jsonl` are joined to `action_submission` timestamps.
   Task success does not imply full-game completion.
+- Full-game runners and interactive gateways replace a private `live.json`
+  snapshot during play. They refresh it every two seconds, even during long
+  actions. The local feed ignores snapshots older than 20 seconds. A missing
+  native sample leaves progress unknown. Only final verification can show 100%.
+  A live snapshot never triggers publication or enters the public feed.
 - New interactive gateway processes retain a private `progress.jsonl` projection
   when a session finishes. It is copied from that session's native ScummWEB log,
   with a checksum in the final run manifest. The projection contains timestamps,
@@ -72,15 +78,21 @@ with progress evidence, total API cost, action count, outcome, date and version.
 Select an agent to switch the chart to its version and open that attempt.
 The table is a history of individual attempts. It never aggregates across versions.
 
-For finished `--game` attempts, the loopback explorer can plot progress against
+**Playing** marks provisional measurements. The table shows submitted actions
+and cost reported so far, including spending since the last progress milestone.
+An outstanding model response is counted when its usage reaches ScummBench.
+Closing the session replaces the live row with the verified result for the
+same run ID. Incomplete final usage can leave the final total unknown.
+
+For MCP and `--game` attempts, the loopback explorer can plot progress against
 cumulative API-equivalent USD. It uses reported model tokens and a saved rate
 sheet. Select **Show actions** to switch axes. When cost evidence is incomplete
 the chart stays on actions. Inspect a run for the total, including any spending
 after the last milestone. The cost display stays local. The public projection
 continues to contain only its existing display fields.
 
-External MCP attempts can report usage batches during play. When the total is
-unknown, a verified archive registered later can supply it. The local reader
+External MCP attempts can report usage batches during play. Only legacy or
+manual reports with unknown totals can use a verified archive as a fallback. The local reader
 checks the canonical manifest digest, game, native session, agent name,
 version and clean commit before linking the price. The conversation and
 benchmark have independent run IDs. The archive price covers the conversation,

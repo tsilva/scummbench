@@ -81,8 +81,11 @@ completion; unfinished attempts have no actions-to-finish value. Sample data is
 explicitly labelled and remains separate from recorded results. See
 [the results explorer](docs/results-page.md) for the display export and controls.
 
-Recorded results refresh automatically from finished local runs and registered
-archive receipts. Missing progress is reported rather than inferred. Unknown or
+Local full-game attempts refresh during play by default. Display provisional
+native progress, submitted actions and reported cumulative cost under the same
+run ID as the final result. Stale snapshots must expire. Keep live data out of
+public results and player observations. Final results still require independent
+evidence checks. Recorded results also refresh from registered archive receipts. Missing progress is reported rather than inferred. Unknown or
 dirty comparison provenance isolates a run in a legacy version. Progress samples
 stay private to evaluation and results; they are never added to player observations.
 

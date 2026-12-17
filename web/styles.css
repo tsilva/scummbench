@@ -10,3 +10,6 @@
 
 .chart-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}.chart-heading .text-button{color:var(--green)}
 #game-runs{margin:28px 0 56px}#game-runs h2{margin-bottom:0;font-size:23px}#game-runs td{font-variant-numeric:tabular-nums}#game-runs .text-button{color:var(--green)}#game-runs tbody tr:hover{background:#191b17}
+
+#game-runs .playing td:nth-child(5){color:var(--green);font-weight:600}
+#game-runs .playing td:nth-child(5)::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:currentColor;vertical-align:2px}

@@ -12,7 +12,10 @@ automatically. ScummBench records the game when the player starts it through
 MCP. You can inspect the benchmark ID in `status.scummbench.run_id` and
 the local results with `scummbench dashboard`.
 
-Recording continues while the dashboard is closed. Follow AgentSCUMM's usual
+Open the printed URL at any time. The local dashboard follows the newest
+playing attempt and refreshes every five seconds while visible. Select a
+specific version to keep inspecting it. Recording continues while the
+dashboard is closed. Follow AgentSCUMM's usual
 clean-revision checks before starting a new game.
 
 ## Choose a standalone player
@@ -63,8 +66,8 @@ Choose one file per name. Names accept letters, digits, hyphens and underscores
 and start with a letter or digit. The name `observer` is reserved for the demo.
 For AgentSCUMM, start the game in its own Codex thread. Its launcher opens
 ScummBench MCP and [reports usage automatically](agent-protocol.md#external-mcp-players).
-Close the session to see progress and cumulative API-equivalent cost in
-`scummbench dashboard`. No named executable or price sheet is needed.
+Watch progress and cumulative API-equivalent cost in
+`scummbench dashboard` during play. Close the session to finalize the result. No named executable or price sheet is needed.
 
 An executable takes no command line arguments. Use a profile to supply arguments
 or an absolute working directory. Named agents start in the ScummBench checkout

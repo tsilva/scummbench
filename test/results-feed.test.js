@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm, symlink, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, appendFile, readFile, writeFile, rm, symlink, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { createResultsFeed, progressSeries, benchmarkVersion } from '../src/results-feed.js';
-import { runtimeDescriptor, captureProgress } from '../src/results-capture.js';
+import { liveRun } from '../src/live-run.js';
+import { runtimeDescriptor, captureProgress, nativeReader } from '../src/results-capture.js';
 import { actionsToFinish, stepVertices } from '../web/results-model.js';
 import { fixtureTime as at, fixtureProgress as progress, writeInteractive } from './fixtures/results.js';
 import { sampleResults } from '../web/sample-data.js';
@@ -140,4 +141,44 @@ test('HTTP feed sees a completed artifact without restarting its server', async 
   });
   assert.equal(foreignHostStatus, 403);
   assert.equal((await fetch(`${url}api/results`, { headers: { Origin: 'https://external.invalid' } })).status, 403);
+});
+
+test('live native reader excludes incomplete lines and rejects the wrong session', async t => {
+  const root = await temporary(t), native = path.join(root, 'native');
+  await mkdir(path.join(native, 'runs'), { recursive: true });
+  const reader = nativeReader();
+  const descriptor = { session_id: 'mine', allowed_root: native, directory: native };
+  const file = path.join(native, 'runs/mine.jsonl');
+  const row = { type: 'progress', sessionId: 'mine', timestamp: at(1), progress: progress(50) };
+  await writeFile(file, JSON.stringify(row));
+  assert.deepEqual((await reader(descriptor)).samples, []);
+  await appendFile(file, '\n');
+  assert.equal((await reader(descriptor)).samples.length, 1);
+  assert.equal((await reader(descriptor)).samples.length, 1);
+  await appendFile(file, JSON.stringify({ ...row, sessionId: 'other' }) + '\n');
+  await assert.rejects(reader(descriptor), /session mismatch/);
+  await mkdir(path.join(native, 'other'));
+  await assert.rejects(reader({ ...descriptor, allowed_root: path.join(native, 'other') }), /Outside native store/);
+});
+
+test('live snapshots withhold completion, expire on shutdown and never replace the final evidence', async t => {
+  const root = await temporary(t);
+  const { directory, manifest, rows, events } = await writeInteractive(root, { active: true });
+  const reader = createResultsFeed({ runsDirectory: directory, registryDirectory: path.join(root, 'empty'), localCosts: true });
+  const live = liveRun(directory, { kind: manifest.kind, game: manifest.game_id, run_id: manifest.run_id,
+    started_at: manifest.started_at }, () => ({ samples: rows, session: manifest.mechanics_session_id }));
+  t.after(() => live.stop());
+  for (const event of events) live.record(event);
+  await live.refresh();
+  const provisional = (await reader()).games[0].benchmarks[0].runs[0];
+  assert.equal(provisional.points.at(-1).progress, 50);
+  assert.equal(provisional.completion_verified, false);
+  assert.equal(provisional.actions, 3);
+  assert.equal(provisional.outcome, 'in_progress');
+  assert.equal((await stat(path.join(directory, 'live.json'))).mode & 0o077, 0);
+  await writeFile(path.join(directory, 'run.json'), JSON.stringify({ ...manifest, status: 'stopped', finished_at: at(6) }));
+  const verified = (await reader()).games[0].benchmarks[0].runs[0];
+  assert.equal(verified.id, provisional.id);
+  assert.equal(verified.completion_verified, true);
+  assert.equal(verified.points.at(-1).progress, 100);
 });

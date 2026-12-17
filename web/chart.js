@@ -6,7 +6,16 @@ const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 export function fullGameAttempts(games) {
   return games.flatMap(game => game.benchmarks.flatMap(version =>
     version.runs.filter(run => run.category === 'full-game').map(run => ({ game, version, run }))))
-    .sort((a, b) => (b.run.finished_at ?? b.run.date).localeCompare(a.run.finished_at ?? a.run.date));
+    .sort((a, b) => Number(!!b.run.live) - Number(!!a.run.live)
+      || (b.run.finished_at ?? b.run.started_at ?? b.run.date).localeCompare(a.run.finished_at ?? a.run.started_at ?? a.run.date));
+}
+
+// Follow the attempt across its first native sample (when the map revision
+// becomes known) and final verification, even if its version ID changes.
+export function followAttempt(attempts, selectedId, followNew, gameId) {
+  const selected = selectedId && attempts.find(item => item.run.id === selectedId);
+  const playing = followNew && attempts.find(item => item.run.live && (!gameId || item.game.id === gameId));
+  return playing || selected || undefined;
 }
 
 export const usd = value => value == null ? 'Unknown' : '$' + value.toLocaleString('en-US', {
@@ -53,7 +62,8 @@ export class ProgressChart {
       const progress = run.points.at(-1).progress;
       button.textContent = `${shortDate(run.date)} · ${run.completion_verified ? `${actionsToFinish(run).toLocaleString()} actions` : `${progress}%`}`;
       if (cost) button.textContent = shortDate(run.date) + ' · ' + progress + '% · ' + usd(run.api_equivalent_usd);
-      button.setAttribute('aria-label', `${run.label}, ${run.date}, ${progress}% progress, ${run.actions} submitted actions, ${cost ? usd(run.api_equivalent_usd) + ' API cost, ' : ''}${run.completion_verified ? 'verified completion' : 'not completed'}. Inspect run.`);
+      if (run.live) button.textContent = 'Playing · ' + progress + '%' + (cost ? ' · ' + usd(run.api_equivalent_usd) : '');
+      button.setAttribute('aria-label', `${run.label}, ${run.date}, ${progress}% progress, ${run.actions} submitted actions, ${cost ? usd(run.api_equivalent_usd) + ' API cost, ' : ''}${run.live ? 'playing' : run.completion_verified ? 'verified completion' : 'not completed'}. Inspect run.`);
       button.addEventListener('click', () => this.onSelect(run));
       button.addEventListener('pointerenter', () => this.highlight({ run, point: run.points.at(-1) }));
       button.addEventListener('pointerleave', () => this.highlight(null));

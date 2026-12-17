@@ -2,7 +2,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, requireThat, validateDecision } from './contracts.js';
 import { createMeter } from './meter.js';
-import { progressSeries, validateProgress } from './progress.js';
+import { pricedSeries, validateProgress } from './progress.js';
 
 export function gameTask(game) {
   requireThat(typeof game === 'string' && game.length <= 120 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(game), 'Expected a ScummWEB game slug');
@@ -128,13 +128,9 @@ export function gradeGame(task, manifest, events, evidence) {
     && events.some(e => e.type === 'backend' && e.source_revision?.commit_id === launch.commit_id && e.source_revision.dirty === false)
     && events.some(e => e.type === 'session' && e.session_id === session && e.game === task.game), 'Invalid launch evidence');
   samples.forEach((row, i) => validateSample(row, samples[i - 1], session, task.game, start, deadline));
-  let index = 0, usd = 0;
-  const { points, progressRevision, completionActions } = progressSeries({ game: task.game, session,
+  const { points, progressRevision, completionActions } = pricedSeries({ game: task.game, session,
     started: manifest.started_at, finished: manifest.finished_at, submissions, samples, totalActions: manifest.usage.submitted_actions,
-    onMilestone(point, at, sampleIndex) {
-      while (index < charges.length && charges[index].at <= at && charges[index].after <= sampleIndex) usd = charges[index++].usd;
-      point.api_equivalent_usd = usd;
-    } });
+  }, charges, 0);
   const won = completionActions !== null;
   requireThat(won === (manifest.status === 'success') || (won && manifest.reason === 'process_cleanup_failed'
     && manifest.status === 'infrastructure_error'), 'Native ending mismatch');
