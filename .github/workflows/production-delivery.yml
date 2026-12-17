@@ -51,11 +51,9 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: tsilva/.github/.github/workflows/production-delivery.yml@68ce6c5b13e2f61a1767f9951464d0065b678126
+    uses: tsilva/.github/.github/workflows/vercel-fleet.yml@05a452b5f5ca0ad5fff9d41779aa242144094385
     with:
-      ga4_config_only: true
-    secrets:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      operation: sync
 
   deploy:
     name: Build, stage and promote the exact CI commit
@@ -75,7 +73,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: tsilva/.github/.github/workflows/production-sentry-fleet-prebuilt.yml@d1b7e580319cf6024116468bb5f06d55157cf773
+    uses: tsilva/.github/.github/workflows/broker-sentry.yml@05a452b5f5ca0ad5fff9d41779aa242144094385
     with:
       project_id: prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X
       project_name: scummbench
@@ -84,5 +82,3 @@ jobs:
       public_environment: '["PUBLIC_SENTRY_DSN","PUBLIC_GA_MEASUREMENT_ID"]'
       browser_sources: '["web/app.js","web/chart.js","web/live-results.js","web/public-results.js","web/results-model.js","web/sample-data.js"]'
       promote: true
-    secrets:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
