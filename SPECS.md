@@ -56,6 +56,10 @@ connections need one refresh to adopt this capability. Node.js 22+ remains requi
   revision or successful launch.
 - Results preserve every outcome, configuration and source provenance, budget
   use, and available usage telemetry. Unknown values remain null with reasons.
+- Identified MCP launchers can supply per-call usage automatically. ScummBench
+  must isolate accounting from game controls, replay cumulative costs against
+  the saved rates, and leave incomplete totals unknown. A closed session covers
+  its own model calls only. Whole-conversation estimates cannot replace them.
 - Short tasks and full-game completion are separate evaluation categories.
   Existing assisted playthroughs are development evidence, not controlled scores.
 - ScummBench records standalone runs and interactive sessions locally. Its

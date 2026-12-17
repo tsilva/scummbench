@@ -61,7 +61,10 @@ Put a trusted executable named `my-agent` or a [JSON agent profile](agent-protoc
 named `my-agent.json` in `local/agents/` under the ScummBench checkout.
 Choose one file per name. Names accept letters, digits, hyphens and underscores
 and start with a letter or digit. The name `observer` is reserved for the demo.
-AgentSCUMM continues to use its own launcher through ScummBench MCP.
+For AgentSCUMM, start the game in its own Codex thread. Its launcher opens
+ScummBench MCP and [reports usage automatically](agent-protocol.md#external-mcp-players).
+Close the session to see progress and cumulative API-equivalent cost in
+`scummbench dashboard`. No named executable or price sheet is needed.
 
 An executable takes no command line arguments. Use a profile to supply arguments
 or an absolute working directory. Named agents start in the ScummBench checkout

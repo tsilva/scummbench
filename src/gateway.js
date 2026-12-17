@@ -11,7 +11,8 @@ import { gitRevision } from './backend.js';
 import { resolveBackbone } from './backbone.js';
 import { runtimeDescriptor, captureProgress } from './results-capture.js';
 import { requestResultsPublication } from './results-publication.js';
-import { createMeter } from './meter.js';
+import { createMeter, validateUsage, interactiveSummary } from './meter.js';
+import { openaiPrices } from './openai-prices.js';
 import { playerPrices } from './local-run.js';
 
 // The launcher declares its own identity. The MCP host may serve many
@@ -29,11 +30,12 @@ function playerIdentity(value) {
 const usageTool = {
   name: 'benchmark_usage',
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  description: 'Optionally report newly incurred model calls for this session. Send sequential batches starting at 1.',
+  description: 'Manual reporting only. Skip when the launcher reports usage automatically. Send sequential batches starting at 1.',
   inputSchema: { type: 'object', properties: {
     run_id: { type: 'string' }, batch: { type: 'integer', minimum: 1 },
     calls: { type: 'array', maxItems: 256, items: { type: 'object', properties: {
-      model: { type: 'string' }, input_tokens: { type: 'integer' }, cached_input_tokens: { type: 'integer' }, output_tokens: { type: 'integer' },
+      model: { type: 'string' }, service_tier: { enum: ['standard', 'priority', 'unknown'] },
+      input_tokens: { type: 'integer' }, cached_input_tokens: { type: 'integer' }, output_tokens: { type: 'integer' },
     }, required: ['model', 'input_tokens', 'cached_input_tokens', 'output_tokens'], additionalProperties: false } },
   }, required: ['run_id', 'batch', 'calls'], additionalProperties: false },
 };
@@ -64,7 +66,7 @@ export async function serve(argv, { supervised = false } = {}) {
   }
   const player = playerIdentity(process.env.SCUMMBENCH_PLAYER);
   const prices = player && await playerPrices(player.label);
-  let meter, batches;
+  let meter, batches, sequence;
   const store = path.resolve(process.env.SCUMMBENCH_RUNS_DIR ?? path.join(root, 'runs/interactive'));
   const client = new McpClient(process.execPath, [backbone.server, ...args],
     { cwd: process.cwd(), env: { SCUMMBENCH_MANAGED: '1' }, detached: !supervised && process.platform !== 'win32' });
@@ -88,10 +90,28 @@ export async function serve(argv, { supervised = false } = {}) {
     });
     return tail;
   };
+  // The launcher attaches the delta to the command it funded. Consume it before
+  // dispatch, without forwarding accounting or host metadata to game controls.
+  const record = calls => {
+    const cumulative_usd = meter.add(calls ?? undefined);
+    return write({ type: 'model_usage', calls, batch: ++batches, cumulative_usd });
+  };
+  const consume = async report => {
+    const contiguous = Number.isSafeInteger(report?.sequence) && report.sequence === sequence + 1;
+    sequence = report?.sequence;
+    if (!contiguous || report?.provider !== 'openai' || !Array.isArray(report.calls)) return record(null);
+    const calls = report.calls;
+    try {
+      for (let i = 0; i < calls.length; i += 256) validateUsage(calls.slice(i, i + 256));
+    } catch { return record(null); }
+    // Queue the complete delta in order before another request can enter.
+    for (let i = 0; i < calls.length; i += 256) record(calls.slice(i, i + 256));
+    return tail;
+  };
   const finishRun = async reason => {
     if (!run) return finishingRun;
     const selected = run;
-    if (player) selected.model_usage = meter.summary(reason !== 'session_closed');
+    if (player) selected.model_usage = interactiveSummary(meter, selected, reason);
     run = undefined;
     finishingRun = (async () => {
       await tail;
@@ -130,6 +150,12 @@ export async function serve(argv, { supervised = false } = {}) {
       return;
     }
     if (request.id === undefined) return;
+    const meta = request.params?._meta;
+    const report = meta?.['scummbench.dev/usage'];
+    if (report !== undefined) {
+      delete meta['scummbench.dev/usage'];
+      if (!Object.keys(meta).length) delete request.params._meta;
+    }
     try {
       let result;
       if (request.method === 'initialize') result = { ...handshake,
@@ -141,15 +167,14 @@ export async function serve(argv, { supervised = false } = {}) {
         result.tools.push(usageTool);
       } else if (player && request.method === 'tools/call' && request.params?.name === usageTool.name) {
         const { run_id, batch, calls } = request.params.arguments;
-        requireThat(run && run_id === run.run_id && Array.isArray(calls) && batch === batches + 1, 'Expected next usage batch');
-        const cumulative_usd = meter.add(calls);
-        batches++;
-        await write({ type: 'model_usage', calls, batch, cumulative_usd });
+        requireThat(run && !run.usage_reporting && run_id === run.run_id && Array.isArray(calls) && batch === batches + 1, 'Expected next usage batch');
+        await record(calls);
         result = { content: [{ type: 'text', text: JSON.stringify({ accepted: batch }) }] };
       } else if (['tools/list', 'tools/call'].includes(request.method)) {
         await tail; // A failed evidence writer must block later game inputs.
         const { name, arguments: parameters = {} } = request.params ?? {};
         const start = request.method === 'tools/call' && name === 'session' && parameters.operation === 'start';
+        if (run?.usage_reporting && request.method === 'tools/call') await consume(report);
         const game = parameters.game ?? 'flight-of-the-amazon-queen';
         // ScummWEB reuses the active session on a repeated start. Keep its
         // original run ID, evidence and meter until an actual restart.
@@ -162,14 +187,19 @@ export async function serve(argv, { supervised = false } = {}) {
           await finishRun('new_session');
           const runId = randomUUID(), directory = path.join(store, runId);
           await mkdir(path.join(directory, 'screenshots'), { recursive: true, mode: 0o700 });
-          if (player) { meter = createMeter(prices); batches = 0; }
+          const auto = player && report?.provider === 'openai' && Number.isSafeInteger(report.sequence) && report.sequence > 0;
+          const rates = prices ?? (auto ? openaiPrices : null);
+          if (player) { meter = createMeter(rates); batches = 0; sequence = report?.sequence; }
           run = { schema_version: 1, kind: 'interactive_mcp', run_id: runId, directory,
             game_id: game, started_at: new Date().toISOString(),
             status: 'in_progress', official_eligible: false, track: 'unspecified', results_owner: 'scummbench',
             usage: { tool_calls: 0, tool_errors: 0, observations: 0, submitted_actions: 0 },
-            ...(player && { agent: player, prices, category: 'full-game', launch_mode: parameters.mode ?? 'skip_intro' }),
+            ...(auto && { usage_reporting: { mode: 'automatic', provider: 'openai',
+              prices: prices ? 'local' : 'https://developers.openai.com/api/docs/pricing', default_tier: 'standard' } }),
+            ...(player && { agent: player, prices: rates, category: 'full-game', launch_mode: parameters.mode ?? 'skip_intro' }),
             scummbench: sourceRevision, scummweb: backboneRevision };
           await writeFile(path.join(directory, 'run.json'), JSON.stringify(run, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+          if (auto && !Array.isArray(report.calls)) await record(null);
         }
         await write({ type: 'mcp_request', method: request.method, params: request.params });
         if (cancelled.has(request.id)) throw new Error('Request was cancelled before dispatch');

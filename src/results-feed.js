@@ -2,7 +2,7 @@ import { readFile, readdir, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, root } from './contracts.js';
 import { progressSeries } from './progress.js';
-import { createMeter } from './meter.js';
+import { createMeter, interactiveSummary } from './meter.js';
 import { verifyRun } from './runner.js';
 import { validateResults } from '../web/results-model.js';
 
@@ -134,10 +134,12 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
   if (named) {
     const meter = createMeter(manifest.prices);
     for (const event of events.filter(e => e.type === 'model_usage')) {
-      if (event.batch !== charges.length + 1 || !Array.isArray(event.calls) || meter.add(event.calls) !== event.cumulative_usd) throw new Error('invalid_usage');
+      const missing = manifest.usage_reporting && event.calls === null;
+      if (event.batch !== charges.length + 1 || (!missing && !Array.isArray(event.calls))
+        || meter.add(missing ? undefined : event.calls) !== event.cumulative_usd) throw new Error('invalid_usage');
       charges.push({ at: Date.parse(event.timestamp), usd: event.cumulative_usd });
     }
-    const summary = meter.summary(manifest.reason !== 'session_closed');
+    const summary = interactiveSummary(meter, manifest, manifest.reason);
     if (stable(summary) !== stable(manifest.model_usage)) throw new Error('invalid_usage');
     if (localCosts) Object.assign(extras, { api_equivalent_usd: summary.api_equivalent_usd, category: 'full-game',
       agent_version: manifest.agent.version, agent_commit: manifest.agent.commit_id });
@@ -153,6 +155,7 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
     } });
   const source = { id: manifest.run_id, game: manifest.game_id, category: 'interactive' };
   if (named && localCosts && manifest.agent.dirty === false) source.session = manifest.mechanics_session_id;
+  if (named && localCosts && manifest.usage_reporting) source.automatic = true;
   const launch = events.find(e => e.type === 'mcp_request' && e.params?.name === 'session' && e.params.arguments?.operation === 'start');
   const mode = launch?.params.arguments.mode ?? 'skip_intro';
   if (named && (!launch || (launch.params.arguments.game ?? 'flight-of-the-amazon-queen') !== manifest.game_id
@@ -239,7 +242,7 @@ export function createResultsFeed({ runsDirectory, registryDirectory = path.join
               const price = { api_equivalent_usd: Number.isFinite(usd) && usd >= 0 ? usd : null, cost_source: 'registered archive' };
               if (match && stats.game_id === match.source.game && agent.name === match.run.label
                 && agent.commit_id === match.run.agent_commit && agent.version === match.run.agent_version) {
-                if (match.run.api_equivalent_usd == null) Object.assign(match.run, price);
+                if (!match.source.automatic && match.run.api_equivalent_usd == null) Object.assign(match.run, price);
                 continue;
               }
               // A verified archive may arrive while the player keeps the game open.

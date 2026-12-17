@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { McpClient, textResult } from '../src/process.js';
 import { createResultsFeed, interactiveResult } from '../src/results-feed.js';
 import { tmpdir } from 'node:os';
@@ -162,4 +162,66 @@ test('ordinary MCP starts create independent benchmark sessions with no agent fl
     assert.equal(enriched.api_equivalent_usd, session === 'another' && agent === player ? 1.25 : null);
     assert.equal(enriched.points.at(-1).api_equivalent_usd, null);
   }
+});
+
+test('automatic launcher deltas follow the session, including restart and final close', async t => {
+  const { temp, bench, web } = await fixture(t);
+  const player = { name: 'auto', version: '1', commit_id: 'a'.repeat(40), dirty: false };
+  const client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--scummweb', web,
+    '--', '--base-url', 'http://scummweb.invalid', '--data-dir', path.join(temp, 'profile')],
+  { env: { SCUMMBENCH_RUNS_DIR: path.join(temp, 'runs'), SCUMMBENCH_PLAYER: JSON.stringify(player) } });
+  t.after(() => client.close());
+  await client.connect();
+  let sequence = 0;
+  const call = (name, args, calls = []) => client.request('tools/call', { name, arguments: args,
+    _meta: { 'scummbench.dev/usage': { provider: 'openai', sequence: ++sequence, calls } } });
+  const start = { operation: 'start', game: 'flight-of-the-amazon-queen' };
+  const status = async () => textResult(await call('status', {})).scummbench;
+  const usage = [{ model: 'gpt-6.3-astra', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2, service_tier: 'standard' }];
+  const action = { actions: [{ type: 'click', x: 1, y: 1 }] };
+  await call('session', start);
+  const first = await status();
+  assert.equal((await client.call('benchmark_usage', { batch: 1, run_id: first.run_id, calls: usage })).isError, true);
+  await call('act', action, usage);
+  // Keep the following decision in a separate millisecond from the native sample.
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await call('session', start, usage);
+  assert.equal((await status()).run_id, first.run_id);
+  await call('session', { ...start, restart: true, run_id: 'restarted' }, usage);
+  const second = await status();
+  assert.notEqual(first.run_id, second.run_id);
+  const result = async info => (await interactiveResult(info.run_directory, { localCosts: true })).run;
+  const run = await result(first);
+  assert.equal(run.points.at(-1).api_equivalent_usd, 0.000652);
+  assert.equal(run.api_equivalent_usd, 0.001956);
+  assert.doesNotMatch(JSON.stringify(await interactiveResult(first.run_directory)), /api_equivalent_usd|input_tokens/);
+  const log = await readFile(path.join(first.run_directory, 'trajectory.jsonl'), 'utf8');
+  assert.doesNotMatch(log, /scummbench.dev\/usage/);
+  await call('act', action);
+  await call('session', { operation: 'close' }, usage);
+  assert.equal((await result(second)).api_equivalent_usd, 0.000652);
+  for (const issue of ['gap', 'duplicate', 'missing', 'invalid']) {
+    await call('session', { ...start, run_id: issue });
+    const info = await status();
+    await call('act', action, usage);
+    if (issue === 'gap') sequence++;
+    if (issue === 'duplicate') sequence--;
+    await call('session', { operation: 'close' }, issue === 'missing' ? null : issue === 'invalid' ? [{}] : usage);
+    assert.equal((await result(info)).api_equivalent_usd, null, issue);
+  }
+  await writeFile(path.join(first.run_directory, 'trajectory.jsonl'), log.replace('"input_tokens":100', '"input_tokens":101'));
+  await assert.rejects(result(first), /invalid_usage/);
+});
+
+test('rates use per-call context bands, cache and processing tier', async () => {
+  const { createMeter } = await import('../src/meter.js');
+  const { openaiPrices } = await import('../src/openai-prices.js');
+  const call = { model: 'gpt-6.3-astra', input_tokens: 272000, cached_input_tokens: 2000, output_tokens: 10 };
+  const price = changes => createMeter(openaiPrices).add([{ ...call, ...changes }]);
+  assert.equal(price({}), 2.1612);
+  assert.equal(price({ input_tokens: 272001 }), 4.322216);
+  assert.equal(price({ service_tier: 'priority' }), 4.3224);
+  assert.equal(price({ service_tier: 'unknown' }), null);
+  assert.equal(price({ model: 'unsupported' }), null);
+  assert.equal(price({ model: 'gpt-5.4-nano', service_tier: 'priority' }), null);
 });

@@ -15,13 +15,41 @@ launcher declarations, not proof of identity. The gateway keeps the declaration
 out of the ScummWEB environment. Anonymous clients retain their original
 interactive tracking.
 
-Launchers that provide an identity can optionally report new model calls via
+AgentSCUMM reports Codex usage automatically. Start a game from AgentSCUMM,
+keep the thread dedicated to that game, then close the session to finalize
+the local dashboard row. No price file or extra tool call is needed.
+
+An identified launcher can opt in by attaching this field to the MCP
+`tools/call` request parameters on start and each subsequent gateway call.
+
+```json
+{"_meta":{"scummbench.dev/usage":{"provider":"openai","sequence":1,"calls":[]}}}
+```
+
+The first start establishes a baseline. Increment the sequence by one and
+send only new [model calls](#full-game-model-usage) before each action or
+observation, including a final delta on close. Use an empty array when
+unchanged and null when coverage fails. A repeated start preserves the
+meter. On restart the delta finishes the previous run. The gateway strips
+the field before dispatch and records private usage batches. Gaps, duplicates,
+invalid calls and unexpected disconnects make the total unknown. The local
+dashboard replays batches and checks the cumulative amounts. The protocol
+assumes a trusted local launcher and does not attest to provider billing.
+
+The gateway snapshots [OpenAI rates](https://developers.openai.com/api/docs/pricing)
+from `src/openai-prices.js` (2026-12-17) unless a matching local price file
+overrides them. Optional `service_tier` is `standard` by default, `priority`
+uses a model's nested priority rates, and `unknown` leaves cost unavailable.
+Each tier may specify `long_context` rates above 272,000 input tokens per call.
+Missing models or tiers remain unpriced. The estimate excludes tools and taxes.
+
+Other identified launchers can report manually via
 `benchmark_usage`. Supply the active ScummBench `run_id`, a sequential `batch`
 starting at 1 and `calls` in the [usage format](#full-game-model-usage).
 Send only newly incurred calls. ScummBench rejects repeated and skipped batch
 numbers. A matching `local/agents/NAME.prices.json` supplies rates. Close the
-session after the final batch. AgentSCUMM can instead supply pricing through
-its normal verified archive. Missing usage or rates leave cost unknown.
+session after the final batch. Manual and automatic reports cannot be mixed.
+Only legacy or manual runs can use a matching verified archive as a fallback. Missing usage or rates leave cost unknown.
 
 MCP runs use the interactive `run.json` format. Launch mode, native progress
 and submitted actions stay separate from the standalone runner's controlled
