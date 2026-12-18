@@ -4,9 +4,14 @@ permissions:
   contents: read
 jobs:
   secrets:
-    uses: tsilva/.github/.github/workflows/secret-scanning.yml@0838d117e99dd59e0b4c6cf1764ddbb949bb0415
+    uses: tsilva/.github/.github/workflows/secret-scanning.yml@3b2ee9c0021fe0c947d4c78bfaf6ab15bfd7ddaf
 
   test:
+    concurrency:
+      group: >-
+        ci-test-${{ matrix.node }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' &&
+        github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
