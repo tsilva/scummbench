@@ -65,6 +65,15 @@ Before staging and after promotion, check the following without credentials.
 - The generated Vercel deployment URL redirects to Vercel sign-in with
   `Cache-Control: no-store`. The broker tests this before promotion.
 
+If Cloudflare challenges a public request, the verifier retries the checks
+using an isolated browser. It navigates to the public pages and inspects
+the original responses, including redirects. If the browser also receives a
+challenge, the independent observer runs the checks. An HTTP 502 from the
+observer means it could not verify the release. Check the workflow logs and
+Cloudflare security events for the affected path before diagnosing an outage.
+Keep Bot Fight Mode enabled.
+
 When changing the shared workflow revision, verify the registered caller
-digest, Infisical workflow trust and the site asset publisher's exact workflow
-pin before pushing. Keep the results uploader and its permissions separate.
+digest, Infisical workflow trust and the exact workflow pins in both the
+site asset publisher and release observer before pushing. Keep the results
+uploader and its permissions separate.
