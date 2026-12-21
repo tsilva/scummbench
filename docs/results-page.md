@@ -13,7 +13,7 @@ Open the printed results URL. The page reads the local `/api/results` feed and
 refreshes every five seconds while visible. Returning to the page refreshes it
 immediately. Requests have a ten-second deadline, do not overlap, and stop when
 switching to sample data. An outage keeps the last successful chart visible and
-marks it as retrying; an initial outage shows an error. By default the local dashboard follows the newest playing full-game attempt.
+marks it as retrying; an initial outage shows an error. In the Results tab, the chart follows the newest playing full-game attempt by default.
 Selecting a game limits that behavior to the chosen game. Selecting a version
 or inspecting a historical attempt keeps that selection when other runs arrive.
 
@@ -34,8 +34,9 @@ pnpm dev -- --port auto --runs /absolute/run-store --registry /absolute/receipt-
 ```
 
 `--runs` replaces the default run-store search. The server serves static assets
-only from `web/`, plus the read-only JSON endpoint. Private trajectories, native
-logs, screenshots, paths and evaluator predicates are never served. It binds to
+only from `web/`, plus the read-only results and spectator endpoints. Private
+trajectories, native logs, saved screenshots, paths and evaluator predicates
+are never served. It binds to
 loopback, rejects unrelated Host/Origin headers, and needs no service credentials
 or third-party dependencies. It is a local results server, not public production
 hosting.
@@ -73,6 +74,30 @@ is inferred from an agent's completion claim or a conversation ending.
 ## Local full-game costs
 
 Run `scummbench dashboard` to serve the read-only explorer on a loopback port.
+When games are running, the dashboard opens on **Live runs**. Each card shows
+the current game, agent, short run ID, elapsed time, latest submitted step,
+progress, action count and cumulative API-equivalent USD. Select a card for
+a larger image, the last confirmed click, progress milestones with their
+action counts and costs, and the most recent 80 submitted actions. The time
+beside each action is its batch submission time. States change when a receipt
+arrives. A confirmed click can belong to an earlier scene. **All live runs**
+returns to the grid. **Results** opens the historical charts and attempts.
+
+Live images are sampled from ScummWEB's existing cropped frame history.
+The grid polls about once per second and the detail view up to eight times
+per second. Hidden tabs and offscreen cards pause polling. The feed can
+reconnect while metrics continue to update. No audio, replay or game
+controls are attached to a spectator. A missing feed never blocks play.
+
+The dashboard accepts only active IDs from its local results feed at
+`/api/live/<run-id>/frame` and `/api/live/<run-id>/actions`. Each running
+gateway or runner answers through a private local socket. Only the current
+JPEG and a bounded list of action types, numeric arguments, timestamps
+and receipt states cross that socket. The browser never receives a viewer
+capability or typed keys. No additional MCP observations, agent calls or
+frame recordings are made. Older runners can show metrics without a stream.
+Treat the loopback dashboard as private. It has no remote authentication.
+
 The selected game's full-game table lists recorded attempts
 with progress evidence, total API cost, action count, outcome, date and version.
 Select an agent to switch the chart to its version and open that attempt.

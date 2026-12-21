@@ -1,5 +1,6 @@
 /runs/
 /local/
+/.local/
 /.internal/
 /INBOX.md
 /node_modules/

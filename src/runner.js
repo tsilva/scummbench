@@ -128,6 +128,7 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
         live = liveRun(directory, { kind: 'full-game', run_id: runId, started_at: startedAt, game: task.game,
           label: agentConfig.label, scummbench: sourceRevision, task_sha256: taskHash },
           () => ({ samples: native.rows, session: backend.sessionId }));
+        live.setViewer(backend.readyStatus, backend.sessionId);
         const until = performance.now() + 10000;
         while (!native.rows.length) {
           try { await native.poll(); }

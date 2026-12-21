@@ -9,6 +9,7 @@ const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scummbench.tsilva.eu'
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
+let spectator;
 let loadRevision = 0, preferCost = true;
 let pendingData, feedStale = false;
 let followNew = !state.benchmark, preferredGame = state.game, followedId, inspectedId;
@@ -31,6 +32,7 @@ function markFresh(data) {
 }
 function acceptUpdate(data) {
   if (state.demo) return;
+  if (feedStale) spectator?.(data, false);
   markFresh(data);
   pendingData = null;
   if (state.data.revision === data.revision) return;
@@ -41,7 +43,8 @@ function acceptUpdate(data) {
 }
 const live = new LiveResults({ fetchResults, onData: acceptUpdate,
   onError: () => {
-    feedStale = true; $('data-source').textContent = 'Results · retrying';
+    feedStale = true;
+    spectator?.(state.data, state.demo, true); $('data-source').textContent = 'Results · retrying';
     $('data-source').title = 'Showing the last successful results. Click to retry now.';
     $('announcement').textContent = 'Results could not refresh. Showing the last successful data; retrying automatically.';
   }, visible: () => !document.hidden });
@@ -135,6 +138,7 @@ function render() {
     if (current) showRun(current);
     else $('run-dialog').close();
   }
+  spectator?.(state.data, state.demo);
   syncUrl();
 }
 async function load(demo) {
@@ -148,6 +152,9 @@ async function load(demo) {
       data = await fetchResults();
     }
     if (revision !== loadRevision) return;
+    if (isLocal && !demo && !data.publication && !spectator) {
+      spectator = (await import('./spectator.js')).mount();
+    }
     state.data = validateResults(data); state.demo = demo;
     render();
     if (!demo) live.start();

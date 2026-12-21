@@ -73,7 +73,7 @@ export async function serve(argv, { supervised = false } = {}) {
     { cwd: process.cwd(), env: { SCUMMBENCH_MANAGED: '1' }, detached: !supervised && process.platform !== 'win32' });
   const version = (await json(path.join(root, 'package.json'))).version;
   let run, live, finishingRun, tail = Promise.resolve(), closing = false;
-  const write = event => {
+  const write = (event, request) => {
     if (!run) return Promise.resolve();
     const selected = run, tracker = live;
     tail = tail.then(async () => {
@@ -81,7 +81,7 @@ export async function serve(argv, { supervised = false } = {}) {
       if (normalized.result?.content) normalized.result.content = await archiveContent(normalized.result.content, selected.directory);
       const row = { timestamp: new Date().toISOString(), ...normalized };
       await appendFile(path.join(selected.directory, 'trajectory.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
-      tracker?.record(row);
+      tracker?.record(row, request);
       if (event.type === 'mcp_request' && event.method === 'tools/call') {
         selected.usage.tool_calls++;
         if (event.params?.name === 'observe') selected.usage.observations++;
@@ -147,6 +147,7 @@ export async function serve(argv, { supervised = false } = {}) {
   client.process.closed.then(() => close('backend_closed', client.process.exitCode ?? 1));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void close(signal); });
   const handle = async request => {
+    const correlation = {};
     if (request.method === 'notifications/cancelled') {
       const id = request.params?.requestId;
       if (inFlight.has(id)) client.cancel(inFlight.get(id));
@@ -209,7 +210,7 @@ export async function serve(argv, { supervised = false } = {}) {
             () => readNative(active.native_progress_source));
           if (auto && !Array.isArray(report.calls)) await record(null);
         }
-        await write({ type: 'mcp_request', method: request.method, params: request.params });
+        await write({ type: 'mcp_request', method: request.method, params: request.params }, correlation);
         if (cancelled.has(request.id)) throw new Error('Request was cancelled before dispatch');
         result = await client.request(request.method, request.params, 60000, id => inFlight.set(request.id, id));
         if (run && request.method === 'tools/call') {
@@ -217,6 +218,9 @@ export async function serve(argv, { supervised = false } = {}) {
           if (descriptor) {
             run.native_progress_source = descriptor;
             run.mechanics_session_id = descriptor.session_id;
+            if (start || name === 'status') {
+              try { live?.setViewer(textResult(result), descriptor.session_id); } catch { /* Optional spectator. */ }
+            }
           }
         }
         if (request.method === 'tools/call') result = { isError: false, ...result };
@@ -226,7 +230,7 @@ export async function serve(argv, { supervised = false } = {}) {
             return { ...block, text: JSON.stringify({ ...JSON.parse(block.text), scummbench: metadata() }) };
           }) };
         }
-        await write({ type: 'mcp', method: request.method, params: request.params, result });
+        await write({ type: 'mcp', method: request.method, params: request.params, result }, correlation);
         if (start || name === 'act') live?.refresh();
         if (start && !reuse && result.isError) await finishRun('start_failed');
         if (request.method === 'tools/call' && name === 'session' && parameters.operation === 'close' && !result.isError) await finishRun('session_closed');
@@ -235,7 +239,7 @@ export async function serve(argv, { supervised = false } = {}) {
       }
       send({ jsonrpc: '2.0', id: request.id, result });
     } catch {
-      if (request.method === 'tools/call') await write({ type: 'mcp_error' }).catch(() => {});
+      if (request.method === 'tools/call') await write({ type: 'mcp_error' }, correlation).catch(() => {});
       send({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'ScummBench gateway failed; direct backend fallback is disabled.' } });
     } finally {
       inFlight.delete(request.id); cancelled.delete(request.id);

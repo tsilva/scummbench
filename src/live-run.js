@@ -1,6 +1,7 @@
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { spectator, actionFeed } from './spectator.js';
 import { pricedSeries } from './progress.js';
 
 // One private, replaceable snapshot per attempt. No raw tools, prompts, paths,
@@ -10,7 +11,9 @@ export function liveRun(directory, identity, readSamples) {
   const temp = path.join(directory, '.live-' + randomUUID());
   const submissions = [], charges = [];
   let actions = 0, after = 0, pending, stopped = false;
-  function record(event) {
+  const activity = actionFeed(), channel = spectator(identity, activity.recent);
+  function record(event, request) {
+    activity.finish(event, request);
     const { timestamp, type } = event;
     if (type === 'agent_request') after = event.progress_samples;
     if (type === 'model_usage' || type === 'decision') {
@@ -19,6 +22,7 @@ export function liveRun(directory, identity, readSamples) {
     const items = type === 'action_submission' ? event.actions
       : type === 'mcp_request' && event.params?.name === 'act' ? event.params.arguments?.actions : null;
     if (Array.isArray(items)) {
+      activity.submit(items, actions, timestamp, request);
       actions += items.length;
       submissions.push({ timestamp, count: items.length, after });
     }
@@ -49,9 +53,10 @@ export function liveRun(directory, identity, readSamples) {
   const timer = setInterval(refresh, 2000);
   timer.unref();
   refresh();
-  return { record, refresh, async stop() {
+  return { record, refresh, setViewer: channel.setViewer, async stop() {
     stopped = true;
     clearInterval(timer);
+    await channel.stop();
     await pending;
     await rm(file, { force: true }).catch(() => {});
   } };

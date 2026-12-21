@@ -2,14 +2,17 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { spectatorResource } from './spectator.js';
 import { createResultsFeed } from './results-feed.js';
 
 export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, registryDirectory } = {}) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Dashboard requires a loopback host.');
   const root = fileURLToPath(new URL('../web/', import.meta.url));
   const resultsFeed = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
+  let active = new Set(), refreshed = 0;
   const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
   const server = createServer(async (request, response) => {
+    response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
@@ -26,10 +29,20 @@ export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, re
       const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
       if (pathname === '/api/results') {
         try {
-          const content = JSON.stringify(await resultsFeed());
+          const data = await resultsFeed();
+          active = new Set(data.games.flatMap(game => game.benchmarks.flatMap(version =>
+            version.runs.filter(run => run.live).map(run => run.id))));
+          refreshed = Date.now();
+          const content = JSON.stringify(data);
           response.setHeader('Content-Type', 'application/json; charset=utf-8');
           response.writeHead(200); response.end(request.method === 'HEAD' ? undefined : content);
         } catch { response.writeHead(503, { 'Content-Type': 'application/json' }); response.end('{"error":"Results temporarily unavailable"}'); }
+        return;
+      }
+      const watch = /^\/api\/live\/([a-f0-9-]{36})\/(actions|frame)$/.exec(pathname);
+      if (watch && active.has(watch[1]) && Date.now() - refreshed < 15000) {
+        const { type, data } = await spectatorResource(watch[1], watch[2]);
+        response.writeHead(200, { 'Content-Type': type }).end(request.method === 'HEAD' ? undefined : data);
         return;
       }
       const file = path.resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);
@@ -45,4 +58,5 @@ export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, re
     console.log(`ScummBench results: http://${urlHost}:${address.port}/`);
     console.log(`Sample preview: http://${urlHost}:${address.port}/?demo=1`);
   });
+  return server;
 }

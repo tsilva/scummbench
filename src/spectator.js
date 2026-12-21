@@ -1,0 +1,140 @@
+import { createServer, get } from 'node:http';
+import { mkdir, rmdir, lstat } from 'node:fs/promises';
+import { once } from 'node:events';
+
+// Only the run process sees ScummWEB's viewer capability. The local dashboard
+// can ask a running attempt for two fixed resources, never a URL from disk.
+const windows = process.platform === 'win32';
+const folder = id => '/tmp/scummbench-' + process.getuid() + '-' + id;
+const socket = id => windows ? '\\\\.\\pipe\\scummbench-' + id : folder(id) + '/live.sock';
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const jpeg = 'image/jpeg', json = 'application/json';
+
+function read(options, type, timeout) {
+  return new Promise((resolve, reject) => {
+    const request = get({ ...options, agent: false, signal: AbortSignal.timeout(timeout) }, async response => {
+      try {
+        if (response.statusCode !== 200 || response.headers['content-type']?.split(';')[0] !== type) {
+          throw new Error('Unavailable');
+        }
+        let length = 0;
+        const chunks = [];
+        for await (const chunk of response) {
+          length += chunk.length;
+          if (length > (type === jpeg ? 2097152 : 131072)) throw new Error('Oversized');
+          chunks.push(chunk);
+        }
+        const data = Buffer.concat(chunks);
+        if (type === jpeg && (data.readUInt16BE() !== 0xffd8 || data.readUInt16BE(length - 2) !== 0xffd9)) {
+          throw new Error('Invalid frame');
+        }
+        resolve(data);
+      } catch (error) { response.destroy(); reject(error); }
+    });
+    request.on('error', reject);
+  });
+}
+
+async function currentFrame({ port, prefix, session, game }) {
+  const request = (route, type) => read({ hostname: '127.0.0.1', port, path: prefix + route }, type, 750);
+  const status = JSON.parse(await request('status', json));
+  const frame = status.frame;
+  if (status.phase !== 'ready' || status.game !== game || status.sessionId !== session
+    || frame?.sessionId !== session || frame.game !== game || frame.phase !== 'ready'
+    || !/^[A-Za-z0-9_-]{1,128}$/.test(frame.id ?? '') || !(Math.abs(Date.now() - Date.parse(frame.timestamp)) < 5000)) {
+    throw new Error('No current frame');
+  }
+  return request('frame/' + frame.id, jpeg);
+}
+
+export function spectator({ run_id: id, game }, actions) {
+  let viewer, pending, owned = false, stopped = false;
+  const server = createServer(async (req, res) => {
+    if (stopped || req.method !== 'GET') return res.writeHead(405).end();
+    if (req.url === '/actions') return res.writeHead(200, { 'Content-Type': json }).end(JSON.stringify(actions));
+    if (req.url !== '/frame' || !viewer) return res.writeHead(404).end();
+    try {
+      pending ??= currentFrame(viewer).finally(() => { pending = undefined; });
+      const bytes = await pending;
+      if (!stopped) res.writeHead(200, { 'Content-Type': jpeg }).end(bytes);
+    } catch { res.writeHead(503).end(); }
+  });
+  server.maxConnections = 8;
+  server.on('error', () => {}); // Spectating is optional, including on unsupported hosts.
+  const ready = (async () => {
+    if (!uuid.test(id)) return;
+    if (!windows) { await mkdir(folder(id), { mode: 0o700 }); owned = true; }
+    server.listen(socket(id));
+    server.unref();
+    await once(server, 'listening');
+  })().catch(() => {});
+  return {
+    setViewer(status, session) {
+      const match = /^http:\/\/127\.0\.0\.1:(\d{4,5})(\/[a-f0-9]{48}\/)$/.exec(status?.viewerUrl);
+      if (match && +match[1] >= 1024 && +match[1] <= 65535 && session
+        && status.sessionId === session && status.game === game) {
+        viewer = { port: +match[1], prefix: match[2], session, game };
+      }
+    },
+    async stop() {
+      stopped = true;
+      await ready;
+      if (server.listening) {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+      }
+      if (owned) await rmdir(folder(id)).catch(() => {});
+    },
+  };
+}
+
+export async function spectatorResource(id, resource) {
+  if (!uuid.test(id) || !['frame', 'actions'].includes(resource)) throw new Error('Invalid request');
+  if (!windows) {
+    const stat = await lstat(folder(id));
+    if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) throw new Error('Invalid owner');
+  }
+  const type = resource === 'frame' ? jpeg : json;
+  const data = await read({ socketPath: socket(id), path: '/' + resource }, type, 1800);
+  return { type, data };
+}
+
+// Deliberately omit keys, arbitrary strings, request IDs, errors and native
+// control receipts. Concurrent MCP batches can finish out of submission order.
+export function actionFeed() {
+  const recent = [], batches = new Map();
+  const types = new Set(['click', 'move', 'drag', 'key', 'wait', 'pause', 'resume', 'wait_ticks', 'save', 'load', 'screenshot']);
+  function submit(items, offset, timestamp, request) {
+    const rows = items.slice(-32).map((item, index) => {
+      const type = types.has(item?.type) ? item.type : 'unknown';
+      const row = { n: offset + items.length - Math.min(32, items.length) + index + 1, timestamp, type, state: 'submitted' };
+      const fields = { click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
+        wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'] };
+      for (const field of fields[type] ?? []) if (Number.isFinite(item[field])) row[field] = item[field];
+      return row;
+    });
+    recent.push(...rows);
+    if (recent.length > 80) recent.splice(0, recent.length - 80);
+    batches.set(request, rows);
+    for (const [key, batch] of batches) if (!recent.includes(batch.at(-1))) batches.delete(key);
+  }
+  function finish(event, request) {
+    const standalone = event.type === 'action_receipt';
+    if (!standalone && !(event.type === 'mcp' && event.params?.name === 'act') && event.type !== 'mcp_error') return;
+    const key = standalone ? undefined : request;
+    const batch = batches.get(key);
+    if (!batch) return;
+    batches.delete(key);
+    const result = standalone ? event : event.result;
+    let receipt;
+    try { receipt = JSON.parse(result.content.find(item => item.type === 'text').text); } catch { /* Missing receipt. */ }
+    batch.forEach((row, i) => {
+      const step = receipt?.steps?.[i];
+      if (receipt?.replayed) row.state = 'replayed';
+      else if (['failed', 'skipped', 'stopped'].includes(step?.state)) row.state = step.state;
+      else if (step && !step.state) row.state = 'done';
+      else row.state = result?.isError || result?.is_error ? 'error' : 'unknown';
+    });
+  }
+  return { recent, submit, finish };
+}

@@ -84,7 +84,12 @@ explicitly labelled and remains separate from recorded results. See
 Local full-game attempts refresh during play by default. Display provisional
 native progress, submitted actions and reported cumulative cost under the same
 run ID as the final result. Stale snapshots must expire. Keep live data out of
-public results and player observations. Final results still require independent
+public results and player observations. The loopback dashboard shows concurrent
+attempts by run ID and a read-only spectator for each active game. Use existing
+ScummWEB frames, recent sanitized actions and receipts, milestone progress and
+cumulative API-equivalent USD. Spectators must never generate game input,
+additional observations or model usage. A missing spectator cannot block
+play or grading. Final results still require independent
 evidence checks. Recorded results also refresh from registered archive receipts. Missing progress is reported rather than inferred. Unknown or
 dirty comparison provenance isolates a run in a legacy version. Progress samples
 stay private to evaluation and results; they are never added to player observations.
