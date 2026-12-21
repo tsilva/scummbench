@@ -26,7 +26,7 @@ uses the separately published snapshot described below.
 
 The local reader discovers active full-game attempts and finished runs under the repository's ignored `runs/` and,
 when configured, `SCUMMBENCH_RUNS_DIR`. It also reads canonical registration
-receipts in `.internal/archive-registry/`. Alternative source directories can be
+receipts in `.local/archive-registry/`. Alternative source directories can be
 selected explicitly:
 
 ```sh

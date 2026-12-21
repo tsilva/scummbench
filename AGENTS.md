@@ -26,7 +26,7 @@ without matching evidence. Maintain negative grading tests as well as successes.
 Run `pnpm check` and `pnpm test`. Tests use synthetic fixtures, never game assets
 or model APIs. Use unique task-owned directories and clean temporary test data.
 Private run artifacts belong in ignored runs/; working evidence belongs in
-ignored .internal/. Do not commit assets, secrets, personal trajectories, or saves.
+ignored .local/. Do not commit assets, secrets, personal trajectories, or saves.
 Do not modify or interrupt another AgentSCUMM process or profile.
 
 Keep the README focused on first use; put protocol and reproducibility details

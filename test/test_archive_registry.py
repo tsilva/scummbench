@@ -21,7 +21,7 @@ class ArchiveRegistryTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
-        (self.root / '.gitignore').write_text('/runs/\n/.internal/\n')
+        (self.root / '.gitignore').write_text('/runs/\n/.local/\n')
         self.archive = self.root / 'runs' / 'fixture'
         (self.archive / 'screenshots').mkdir(parents=True)
         trajectory = b'{"type":"session_meta","payload":{"id":"fixture"}}\n'

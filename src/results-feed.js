@@ -220,7 +220,7 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
     manifest.usage.submitted_actions, 'stopped', series, { recorded_outcome: manifest.status, ...extras }) };
 }
 
-export function createResultsFeed({ runsDirectory, registryDirectory = path.join(root, '.internal/archive-registry'),
+export function createResultsFeed({ runsDirectory, registryDirectory = path.join(root, '.local/archive-registry'),
   localCosts = false, readFixed = fixedResult, verifyArchiveManifests = false, archiveDirectory = path.join(root, 'runs/archives') } = {}) {
   const stores = runsDirectory ? [path.resolve(runsDirectory)] : [...new Set([path.join(root, 'runs'),
     ...(process.env.SCUMMBENCH_RUNS_DIR ? [path.resolve(process.env.SCUMMBENCH_RUNS_DIR)] : [])])];

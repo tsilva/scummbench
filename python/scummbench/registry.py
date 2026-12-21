@@ -76,7 +76,7 @@ def register(archive: Path, *, source_repo: Path, store: Path,
     adapter.require(stats["status"] in ("completed", "in_progress", "stopped", "blocked"), "Invalid archived status")
     adapter.require(stats["status"] != "completed" or stats.get("completion_note"), "Missing ending evidence")
     archive = retain_archive(archive, store, stats)
-    directory = adapter.private_directory(store, store / ".internal/archive-registry")
+    directory = adapter.private_directory(store, store / ".local/archive-registry")
     target = store / "BENCHMARKS.md"
     adapter.require(not target.is_symlink(), "Linked benchmark document")
     lock = directory / "update.lock"

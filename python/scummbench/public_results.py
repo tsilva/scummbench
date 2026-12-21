@@ -64,7 +64,7 @@ def project(receipts):
 
 def publish(store):
     store = Path(store).resolve()
-    directory = store / '.internal/archive-registry'
+    directory = store / '.local/archive-registry'
     if any(p.is_symlink() for p in (directory, directory.parent, store / 'web')):
         raise ValueError('Linked publication directory')
     receipts = []
@@ -91,7 +91,7 @@ def publish(store):
         if existing.get('revision') == result['revision'] and existing.get('publication', {}).get('mode') == 'snapshot':
             return existing
     result['publication'] = {'mode': 'snapshot', 'generated_at': datetime.now(timezone.utc).isoformat()}
-    scratch_dir = store / '.internal/public-export'
+    scratch_dir = store / '.local/public-export'
     if scratch_dir.is_symlink():
         raise ValueError('Linked publication scratch directory')
     scratch_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

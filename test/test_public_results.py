@@ -51,7 +51,7 @@ class PublicResultsTests(unittest.TestCase):
             archive.mkdir(parents=True)
             manifest = archive / 'run.json'
             manifest.write_text('{}\n')
-            receipts = store / '.internal/archive-registry'
+            receipts = store / '.local/archive-registry'
             receipts.mkdir(parents=True)
             (store / 'web').mkdir()
             receipt = self.receipt()
@@ -71,8 +71,8 @@ class PublicResultsTests(unittest.TestCase):
     def test_linked_receipt_directory_is_rejected(self):
         with tempfile.TemporaryDirectory(prefix='scummbench-publication-') as name:
             store = Path(name).resolve()
-            (store / '.internal').mkdir()
+            (store / '.local').mkdir()
             (store / 'other').mkdir()
-            (store / '.internal/archive-registry').symlink_to(store / 'other', target_is_directory=True)
+            (store / '.local/archive-registry').symlink_to(store / 'other', target_is_directory=True)
             with self.assertRaisesRegex(ValueError, 'Linked'):
                 publish(store)
