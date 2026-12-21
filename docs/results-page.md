@@ -1,6 +1,18 @@
 # Results explorer
 
-The page plots verified game progress against submitted actions. Each line is
+Choose **View runs** on a featured game or select its poster in **Game Library**.
+The full ScummWEB catalog appears even when a game requires an import in
+ScummWEB or has no benchmark data. The filter button opens title search,
+genre, sort and activity controls. Choose **With runs** to see only games
+with recorded evidence. **Open a replay** opens the recording browser.
+
+Each game has a shareable `?game=<slug>` page. **Runs** lists attempts with
+their versions. Selecting an agent opens its evidence and selects the matching
+version. **Replays** shows recordings for this game. The loopback dashboard
+also shows **Live** for active sessions. A missing replay catalog leaves
+the local file picker usable. It does not imply a verified count of zero.
+
+The chart plots verified game progress against submitted actions. Each line is
 one attempt, labelled with its date. Steps hold the previous verified high-water
 progress until the next observed milestone. They do not interpolate progress or
 project an unfinished attempt to completion.
@@ -13,12 +25,12 @@ Open the printed results URL. The page reads the local `/api/results` feed and
 refreshes every five seconds while visible. Returning to the page refreshes it
 immediately. Requests have a ten-second deadline, do not overlap, and stop when
 switching to sample data. An outage keeps the last successful chart visible and
-marks it as retrying; an initial outage shows an error. In the Results tab, the chart follows the newest playing full-game attempt by default.
+marks it as retrying; an initial outage shows an error. In the Runs tab, the chart follows the newest playing full-game attempt by default.
 Selecting a game limits that behavior to the chosen game. Selecting a version
 or inspecting a historical attempt keeps that selection when other runs arrive.
 
 The printed `?demo=1` URL uses entirely synthetic sample runs. It never mixes
-sample and recorded data. The source control beneath the version selector
+sample and recorded data. The source control beside the version selector
 switches between them. The local feed reads private evidence; the public website
 uses the separately published snapshot described below.
 
@@ -34,8 +46,9 @@ pnpm dev -- --port auto --runs /absolute/run-store --registry /absolute/receipt-
 ```
 
 `--runs` replaces the default run-store search. The server serves static assets
-only from `web/`, plus the read-only results and spectator endpoints. Private
-trajectories, native logs, saved screenshots, paths and evaluator predicates
+only from `web/`, plus read-only results, spectator and same-origin replay
+download endpoints. Private trajectories, native logs, saved screenshots,
+paths and evaluator predicates
 are never served. It binds to
 loopback, rejects unrelated Host/Origin headers, and needs no service credentials
 or third-party dependencies. It is a local results server, not public production
@@ -71,20 +84,30 @@ runs. Native progress changes across map revisions within a run, incompatible
 counts, mismatched sessions and unverified endings are withheld. No percentage
 is inferred from an agent's completion claim or a conversation ending.
 
+## Playthrough replays
+
+Use **Replays** to download a local recording at any point, review a portable
+file, or browse explicitly published playthroughs on the public site. Matching
+public run details link to the recording. See [recording, export and replay
+publication](replays.md) for setup, privacy and limitations.
+
 ## Local full-game costs
 
 Run `scummbench dashboard` to serve the read-only explorer on a loopback port.
-When games are running, the dashboard opens on **Live runs**. Each card shows
+During play, select **Live** in the header to see all sessions or open a
+game and select its **Live** tab for just that game. Each card shows
 the current game, agent, short run ID, elapsed time, latest submitted step,
-progress, action count and cumulative API-equivalent USD. Select a card for
-a larger image, the last confirmed click, progress milestones with their
-action counts and costs, and the most recent 80 submitted actions. The time
-beside each action is its batch submission time. States change when a receipt
-arrives. A confirmed click can belong to an earlier scene. **All live runs**
-returns to the grid. **Results** opens the historical charts and attempts.
+progress, action count and cumulative API-equivalent USD. Select a card to
+watch the larger image and the last confirmed click. The totals stay above
+the scrolling **Recent actions** list, which shows up to 80 submissions,
+newest first. Switch to **Milestones** for progress changes with their action
+counts and costs. The time beside each action is its batch submission time.
+States change when a receipt arrives. A confirmed click can belong to an
+earlier scene. **Live**
+returns to the grid. **Runs** opens the historical charts and attempts.
 
 For games started through the dashboard's MCP endpoint, watch exclusively
-in **Live runs**. The worker starts with `--no-viewer`. The HTTP `session`
+in **Live**. The worker starts with `--no-viewer`. The HTTP `session`
 tool accepts only `start` and `close`. The dashboard reports
 `status.scummbench.spectator` as `dashboard` and `viewerOpen` as false
 even while streaming. Standalone stdio still supports native windows.
@@ -92,8 +115,9 @@ even while streaming. Standalone stdio still supports native windows.
 Live images are sampled from ScummWEB's existing cropped frame history.
 The grid polls about once per second and the detail view up to eight times
 per second. Hidden tabs and offscreen cards pause polling. The feed can
-reconnect while metrics continue to update. No audio, replay or game
-controls are attached to a spectator. A missing feed never blocks play.
+reconnect while metrics continue to update. Playback controls belong to the
+separate replay viewer. Live spectators have no audio or game controls.
+A missing feed never blocks play.
 
 The dashboard accepts only active IDs from its local results feed at
 `/api/live/<run-id>/frame` and `/api/live/<run-id>/actions`. Each running
@@ -101,10 +125,10 @@ gateway or runner answers through a private local socket. Only the current
 JPEG and a bounded list of action types, numeric arguments, timestamps
 and receipt states cross that socket. The browser never receives a viewer
 capability or typed keys. No additional MCP observations, agent calls or
-frame recordings are made. Older runners can show metrics without a stream.
+frame recordings are made by opening a spectator. The independent local recorder samples existing frames. Older runners can show metrics without a stream.
 Treat the loopback dashboard as private. It has no remote authentication.
 
-The selected game's full-game table lists recorded attempts
+The selected game's Runs table lists recorded attempts
 with progress evidence, total API cost, action count, outcome, date and version.
 Select an agent to switch the chart to its version and open that attempt.
 The table is a history of individual attempts. It never aggregates across versions.
@@ -119,8 +143,8 @@ For MCP and `--game` attempts, the loopback explorer can plot progress against
 cumulative API-equivalent USD. It uses reported model tokens and a saved rate
 sheet. Select **Show actions** to switch axes. When cost evidence is incomplete
 the chart stays on actions. Inspect a run for the total, including any spending
-after the last milestone. The cost display stays local. The public projection
-continues to contain only its existing display fields.
+after the last milestone. Automatic results publication excludes costs.
+An explicitly shared replay includes available costs on its timeline.
 
 External MCP attempts can report usage batches during play. Only legacy or
 manual reports with unknown totals can use a verified archive as a fallback. The local reader
@@ -189,7 +213,7 @@ was not recorded. An unfinished curve extends its last verified high-water plate
 to its known action total. Completed curves stop at their native ending.
 
 Point at a milestone to inspect its action count and progress. Click a milestone
-or dated endpoint to inspect the run and version contract. Endpoint buttons are
+or dated legend entry to inspect the run and version contract. Legend buttons are
 keyboard-accessible. A collapsible chart-data table provides every plotted sample.
 The page supports narrow viewports and reduced motion. Native records and local
 checksums support auditing; they are not cryptographic attestation against a

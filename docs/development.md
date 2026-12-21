@@ -1,6 +1,8 @@
 # Development
 
-ScummBench uses Node.js 22+ with no third-party runtime or test dependencies.
+ScummBench uses Node.js 22+ without third-party Node packages.
+[Video recording and export](replays.md) use an optional system FFmpeg with
+libx264. The video integration test skips when the encoder is unavailable.
 Its Python 3.11+ launcher supports global editable installation through uv.
 The pnpm lockfile and release-age settings are checked in. No package lifecycle
 scripts are needed.
@@ -150,3 +152,18 @@ inviting third-party reuse. Game data and saves are excluded and retain separate
 rights. Do not infer distribution permission from free downloads or a public
 ScummWEB deployment. Do not publish raw private trajectories or existing assets
 without review.
+
+## Refresh the game library
+
+Run `node scripts/sync-scummweb.js ../scummweb` against a reviewed ScummWEB
+checkout with its development dependencies installed. This regenerates
+`web/catalog.js` from the recognized library, version grouping, featured order
+and optimized artwork helpers. Review the diff for unexpected slug changes.
+Only presentation data and immutable image references belong in the catalog.
+ScummBench does not need the checkout to build or serve the gallery.
+
+The hero and grid styles in `web/library.css` are adapted from ScummWEB's
+`app/styles/home-shell.css` and `app/styles/game-hero-scene.css`. Check them
+against the current site when refreshing the catalog. The static build folds
+the library into the existing CDN entry files. Keep the public module graph
+test in sync with the approved deployment policy.

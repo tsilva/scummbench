@@ -24,6 +24,25 @@ test('public build preserves unknown metrics and rejects extra output or linked 
     assert.deepEqual(published, source);
     const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
     assert.match(html, /<script type="module" src="\.\/app\.js">/);
+    assert.match(html, /href=".\/replays.html"/);
+    // The CDN serves these ES modules from one immutable directory. A missing
+    // dependency here would work on loopback but fail on the public homepage.
+    const modules = new Set(['app.js', 'chart.js', 'results-model.js', 'live-results.js', 'sample-data.js']);
+    for (const name of modules) {
+      const file = path.join(root, 'dist', name);
+      execFileSync(process.execPath, ['--check', file]);
+      const code = await readFile(file, 'utf8');
+      for (const [, dependency] of code.matchAll(/(?:from\s*|import\s*\(?\s*)["']\.\/([^"'?]+)["']/g)) {
+        assert.ok(modules.has(dependency), name + ' imports unpublished ' + dependency);
+      }
+    }
+    assert.doesNotMatch(html, /href="\.\/library.css"/);
+    assert.match(await readFile(path.join(root, 'dist/styles.css'), 'utf8'), /\.game-hero-scene/);
+    assert.match(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /function mountLibrary/);
+    for (const file of ['watch.css', 'watch.js', 'replay-model.js', 'replays.html', 'replays.js', 'replays.css']) {
+      const content = await readFile(path.join(root, 'dist', file), 'utf8');
+      assert.doesNotMatch(content, /api\/live|viewerUrl|SCUMMBENCH_REPLAY_ENDPOINT|recording.jsonl/);
+    }
     assert.doesNotMatch(html, /spectator\.(js|css)/);
     assert.doesNotMatch(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /spectator\.(js|css)/);
     for (const name of ['spectator.js', 'spectator.css']) {

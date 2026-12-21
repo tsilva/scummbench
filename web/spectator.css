@@ -1,54 +1,6 @@
-.watch-nav{display:flex;gap:26px;border-bottom:1px solid var(--line);margin-bottom:24px}
-.watch-nav button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 0 14px;color:var(--muted);font-weight:600}
-.watch-nav [aria-pressed=true]{color:var(--green);border-color:currentColor}
 .watch-panel{padding-bottom:48px;font-variant-numeric:tabular-nums}
 .watch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:22px}
 .watch-grid.focused{display:block}
-.watch-card,.watch-detail{min-width:0;text-align:left;overflow-wrap:anywhere}
 .watch-card{max-width:640px;display:flex;flex-direction:column;padding:0;border:1px solid var(--line);border-radius:14px;background:#191b18;overflow:hidden}
 .watch-card:hover{border-color:var(--green)}
 .watch-card>*{width:100%}
-.watch-title,.watch-activity,.watch-log li,.watch-milestones li{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.watch-title{padding:18px}
-.watch-id{display:grid;gap:6px}
-.watch-id strong{letter-spacing:-.03em;font-size:18px}
-.watch-id span,.watch-clock,.watch-activity,.watch-metrics small,.watch-state{font-size:13px;color:var(--muted)}
-.watch-clock{font-family:ui-monospace,monospace}
-.watch-screen{background:#070807;position:relative;overflow:hidden;aspect-ratio:4/3;align-self:start}
-.watch-video{display:block;width:100%;height:100%;image-rendering:pixelated}
-.watch-state{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:6px;background:#101210e8;font-size:11px;text-transform:uppercase;letter-spacing:.07em;font-weight:700;color:white}
-.watch-state:before{content:'';width:7px;height:7px;border-radius:50%;background:#ffbf69}
-.watch-state.connected:before{background:var(--green)}
-.watch-click{position:absolute;width:18px;height:18px;border:2px solid #fff;box-shadow:0 0 0 2px #151515b3,inset 0 0 0 2px #151515b3;border-radius:50%;transform:translate(-50%,-50%)}
-.watch-metrics{display:grid;grid-template-columns:1fr .9fr 1.65fr;gap:8px;padding:18px}
-.watch-metrics span{display:grid;gap:5px;align-content:space-between}
-.watch-metrics b{font-size:20px;letter-spacing:-.04em;color:var(--text)}
-.watch-metrics span:first-child b,.watch-activity>b,.watch-milestones b,.watch-panel>.text-button{color:var(--green)}
-.watch-card .watch-progress{width:calc(100% - 36px);margin:0 auto}
-.watch-progress{height:4px;background:var(--line);border-radius:2px}
-.watch-progress div{height:100%;background:var(--green);border-radius:2px}
-.watch-card .watch-activity{margin-top:auto;padding:17px 18px;font-size:13px}
-.watch-activity b{white-space:nowrap}
-.watch-detail .watch-title{padding:18px 0 22px}
-.watch-detail .watch-id strong{font-size:clamp(21px,2.4vw,32px)}
-.watch-detail .watch-id span,.watch-detail .watch-clock{font-size:15px}
-.watch-main{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(355px,1fr);gap:24px}
-.watch-detail .watch-screen{border-radius:10px;width:100%;border:1px solid var(--line)}
-@media(min-width:901px){.watch-detail .watch-screen{max-width:max(490px,calc((100vh - 316px) * 1.33))}.watch-main{grid-template-columns:minmax(0,min(65%,max(490px,calc((100vh - 316px) * 1.33)))) minmax(355px,1fr)}}
-.watch-detail .watch-activity{display:block;min-width:0}
-.watch-detail .watch-metrics{padding:0 0 16px}
-.watch-detail .watch-metrics b{font-size:clamp(20px,2vw,26px)}
-.watch-detail h2{color:var(--text);margin:23px 0 8px;font-size:17px;letter-spacing:-.02em}
-.watch-activity ol{list-style:none;padding:0;margin:0;overflow:auto;max-height:122px}
-.watch-activity .watch-log{max-height:clamp(240px,32vh,460px)}
-.watch-activity li{padding:10px 0;border-bottom:1px solid #2b2e29;font-size:14px}
-.watch-log li span{flex:1;color:var(--text)}
-.watch-log .watch-time{margin-right:4px}
-.watch-log small:first-child{min-width:38px}
-.watch-log .done{color:var(--green)}
-.watch-log .error,.watch-log .failed,.watch-signal{color:#ffa488}
-.watch-log .submitted{color:#ffca89}
-.watch-warning{color:#ffca89}
-.watch-message{padding:35px 0;color:var(--muted)}
-@media(max-width:900px){.watch-main{grid-template-columns:100%}.watch-detail .watch-screen{max-width:640px;margin:auto}.watch-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}}
-@media(max-width:500px){.watch-title{padding:13px}.watch-nav{margin-bottom:15px}.watch-metrics{padding:14px}.watch-metrics small{font-size:12px}.watch-id strong{font-size:16px}.watch-detail .watch-clock{font-size:12px}.watch-detail .watch-title{align-items:flex-start}}

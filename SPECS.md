@@ -77,6 +77,12 @@ use a separate native win rule. Full-game results remain provisional pending
 live validation. Checkpoint tasks, deterministic stepping, enforced isolation
 and statistically powered model comparisons require later validation.
 
+The homepage shows the full ScummWEB recognized catalog independently of
+playability, local ownership or available results. A hero or library card opens
+that game's Runs page. Preserve distinct catalog and benchmark identities,
+including empty games. Replays and local Live views stay scoped to the game.
+The catalog contains display metadata and references to ScummWEB artwork only.
+
 The results page presents one chart with stepped lines
 at verified milestones and dated individual runs. The local explorer supports
 cumulative API cost when available and preserves the actions view. Results from different games
@@ -90,7 +96,7 @@ native progress, submitted actions and reported cumulative cost under the same
 run ID as the final result. Stale snapshots must expire. Keep live data out of
 public results and player observations. The loopback dashboard shows concurrent
 attempts by run ID and a read-only spectator for each active game. For games
-managed by dashboard MCP, **Live runs** is the only viewing interface. Suppress
+managed by dashboard MCP, **Live** is the only viewing interface. Suppress
 native windows on launch, restart and resume. Keep the frame source private
 and exclude native window controls from HTTP discovery and execution.
 Standalone stdio clients retain their viewer options. Use existing
@@ -101,6 +107,14 @@ play or grading. Final results still require independent
 evidence checks. Recorded results also refresh from registered archive receipts. Missing progress is reported rather than inferred. Unknown or
 dirty comparison provenance isolates a run in a legacy version. Progress samples
 stay private to evaluation and results; they are never added to player observations.
+
+Players can record a playthrough locally and export a portable, seekable
+snapshot during play or after it ends. Explicitly published snapshots appear
+on the public dashboard under a stable run link. Playback synchronizes recorded
+game frames, sanitized actions, receipts and available progress and cost totals.
+Keep replay publication separate from verified results. Replay availability
+confers no official status. Live broadcasting is out of scope. See
+[playthrough replays](docs/replays.md).
 
 Verified action and native-progress measurements can be recovered from unfinished
 legacy archives even when screenshots are invalid. Image gaps remain explicit;

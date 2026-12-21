@@ -24,7 +24,7 @@ const json = async file => JSON.parse(await read(file));
 const lines = async file => (await read(file)).split('\n').filter(Boolean).map(JSON.parse);
 
 // Stop at a run boundary: never walk browser profiles, screenshots or symlinks.
-async function discover(directory, local, depth = 0) {
+export async function discover(directory, local, depth = 0) {
   let entries;
   try { if ((await lstat(directory)).isSymbolicLink()) return []; entries = await readdir(directory, { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }

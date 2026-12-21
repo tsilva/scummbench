@@ -1,6 +1,6 @@
 import { stepVertices, shortDate, actionsToFinish } from './results-model.js';
 
-const palette = ['#83c652', '#e5e2e1', '#a6b595', '#899caa', '#c2b597', '#9b91ad'];
+const palette = ['#82de62', '#70bcf5', '#ffca45', '#899caa', '#c2b597', '#9b91ad'];
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
 export function fullGameAttempts(games) {
@@ -29,7 +29,7 @@ const position = (point, cost) => cost ? point.api_equivalent_usd : point.action
 
 export function chartGeometry(width, height, runs, cost = false) {
   const mobile = width < 600;
-  const plot = { left: mobile ? 58 : 94, right: width - (mobile ? 18 : 52), top: mobile ? 88 : 38, bottom: height - 74 };
+  const plot = { left: mobile ? 58 : 94, right: width - (mobile ? 18 : 52), top: 22, bottom: height - 74 };
   const maximum = Math.max(...runs.map(run => endValue(run, cost))) || 1;
   const rough = maximum / 3, magnitude = 10 ** Math.floor(Math.log10(rough));
   const unit = Math.max(cost ? 1e-12 : 1, [1, 2, 2.5, 5, 10].find(step => step * magnitude >= rough) * magnitude);
@@ -60,9 +60,7 @@ export class ProgressChart {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'run-label'; button.style.color = palette[index % palette.length];
       const progress = run.points.at(-1).progress;
-      button.textContent = `${shortDate(run.date)} · ${run.completion_verified ? `${actionsToFinish(run).toLocaleString()} actions` : `${progress}%`}`;
-      if (cost) button.textContent = shortDate(run.date) + ' · ' + progress + '% · ' + usd(run.api_equivalent_usd);
-      if (run.live) button.textContent = 'Playing · ' + progress + '%' + (cost ? ' · ' + usd(run.api_equivalent_usd) : '');
+      button.textContent = run.label + ' · ' + shortDate(run.date);
       button.setAttribute('aria-label', `${run.label}, ${run.date}, ${progress}% progress, ${run.actions} submitted actions, ${cost ? usd(run.api_equivalent_usd) + ' API cost, ' : ''}${run.live ? 'playing' : run.completion_verified ? 'verified completion' : 'not completed'}. Inspect run.`);
       button.addEventListener('click', () => this.onSelect(run));
       button.addEventListener('pointerenter', () => this.highlight({ run, point: run.points.at(-1) }));
@@ -84,7 +82,7 @@ export class ProgressChart {
     this.geometry = geometry;
     const { mobile, plot, xMax, unit, x, y } = geometry;
     const font = getComputedStyle(this.canvas).fontFamily;
-    ctx.font = `${mobile ? 13 : 18}px ${font}`;
+    ctx.font = `${mobile ? 12 : 14}px ${font}`;
     ctx.lineWidth = 1; ctx.strokeStyle = '#3b3e37'; ctx.fillStyle = '#e5e2e1';
     ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
     for (const progress of [0, 50, 100]) {
@@ -102,10 +100,9 @@ export class ProgressChart {
       ctx.fillText(tick, left, plot.bottom + 25, Math.min((plot.right - plot.left) * unit / xMax - 3, 100));
     }
     ctx.strokeStyle = '#b7bcb2'; ctx.beginPath(); ctx.moveTo(plot.left, plot.top); ctx.lineTo(plot.left, plot.bottom); ctx.lineTo(plot.right, plot.bottom); ctx.stroke();
-    ctx.fillStyle = '#b6c0ad'; ctx.font = `${mobile ? 13 : 17}px ${font}`;
+    ctx.fillStyle = '#b6c0ad'; ctx.font = `${mobile ? 12 : 14}px ${font}`;
     ctx.fillText(this.cost ? 'Cumulative API cost (USD)' : 'Actions taken', (plot.left + plot.right) / 2, height - 15);
     ctx.save(); ctx.translate(mobile ? 5 : 18, (plot.top + plot.bottom) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText('Game progress', 0, 0); ctx.restore();
-    const labelBoxes = [];
     // Older paths first: the latest run stays visible at shared milestones.
     for (let index = this.runs.length - 1; index >= 0; index--) {
       const run = this.runs[index], color = palette[index % palette.length];
@@ -123,21 +120,7 @@ export class ProgressChart {
         ctx.beginPath(); ctx.arc(x(position(point, this.cost)), y(point.progress), 4.5, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
       }
-      const label = this.labels.children[index];
-      if (label) {
-        const box = label.getBoundingClientRect(), half = box.width / 2;
-        const left = clamp(x(end.actions), half + 1, width - half - 1);
-        let top = y(end.progress) - 10;
-        // Stagger crowded ending labels without shrinking the plot or text.
-        for (const previous of labelBoxes) {
-          if (Math.abs(previous.left - left) < (previous.width + box.width) / 2 + 8
-            && Math.abs(previous.top - top) < box.height + 6) top = previous.top - box.height - 6;
-        }
-        top = Math.max(6, top);
-        label.style.left = `${left}px`; label.style.top = `${top}px`;
-        label.style.opacity = this.active && this.active.run !== run ? '.45' : '1';
-        labelBoxes.push({ left, top, width: box.width });
-      }
+      this.labels.children[index].style.opacity = this.active && this.active.run !== run ? '.45' : '1';
     }
     ctx.globalAlpha = 1;
   }

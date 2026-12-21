@@ -1,0 +1,37 @@
+[aria-current=page]{color:var(--green)}
+.watch-detail .watch-state{color:var(--muted)}
+.watch-detail .watch-state:before{display:none}
+.library-heading,.replay-row,.controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.library-heading{justify-content:space-between;margin-top:22px}
+.library-heading h1{margin:0}
+.recording{display:flex;align-items:center;gap:16px;border-top:1px solid var(--line)}
+.recording a.download:hover{color:var(--green)}
+.replay-row{padding:18px 0;flex:1;text-decoration:none;font-size:15px}
+.replay-row strong{flex:1 1 270px}
+.replay-row:hover strong,.replay-row b{color:var(--green)}
+#message{color:var(--muted)}
+.watch-detail{font-variant-numeric:tabular-nums;padding-bottom:14px}
+.watch-screen{background:#070807}
+.watch-detail .watch-video{cursor:pointer;object-fit:contain}
+.watch-click{pointer-events:none}
+.watch-log li,.watch-milestones li{padding:0}
+.watch-activity li button{display:flex;width:100%;align-items:center;gap:10px;justify-content:space-between;padding:10px 6px;background:none;border:0;text-align:left}
+.watch-activity li button:hover,.watch-activity li button:focus-visible{background:#23281f;outline-offset:-2px}
+.watch-activity .watch-empty{padding:14px 0}
+.watch-milestones button.future b{color:var(--muted)}
+.controls{padding:12px 0 2px;font-size:14px}
+.controls button,.controls select{border:1px solid var(--line);background:#191b18;border-radius:6px;min-height:36px;padding:6px 12px}
+.controls button:hover{border-color:var(--green)}
+.controls .play{color:#121610;background:var(--green);font-weight:650;min-width:76px}
+.controls input[type=range]{accent-color:var(--green);cursor:pointer;flex:1 1 140px;min-width:0;height:28px}
+.controls label{display:flex;align-items:center;gap:5px;color:var(--muted)}
+.controls input{accent-color:var(--green)}
+.controls output{font-family:ui-monospace,monospace}
+.gap{position:absolute;inset:0;display:grid;place-items:center;background:#111b;color:white}
+@media(max-width:860px){
+  .controls{gap:7px;font-size:13px;border-top:1px solid var(--line);margin-top:8px;position:sticky;bottom:0;background:var(--bg);z-index:1}
+  .controls input[type=range]{flex-basis:100%;order:-1}
+  .controls button,.controls select{padding:4px 8px}
+  .controls .play{min-width:56px}
+  .watch-activity li button{gap:6px;padding:10px 2px}
+}

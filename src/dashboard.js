@@ -3,19 +3,21 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { spectatorResource } from './spectator.js';
+import { replayDownloads } from './replay-download.js';
 import { createResultsFeed } from './results-feed.js';
 
 export function startDashboard({ host = '127.0.0.1', port = 0, mcp, runsDirectory, registryDirectory } = {}) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Dashboard requires a loopback host.');
   const root = fileURLToPath(new URL('../web/', import.meta.url));
   const resultsFeed = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
+  const downloads = replayDownloads(runsDirectory);
   let active = new Set(), refreshed = 0;
   const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
   const server = createServer(async (request, response) => {
     response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://games.scummweb.tsilva.eu; media-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     // The live feed contains local run metadata. A loopback bind alone does not
     // prevent DNS rebinding or cross-origin requests from unrelated websites.
     try {
@@ -32,6 +34,10 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, runsDirector
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405); response.end(); return; }
     try {
       const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      if (pathname === '/api/replays' || pathname.startsWith('/api/replays/')) {
+        await downloads(request, response, pathname);
+        return;
+      }
       if (pathname === '/api/results') {
         try {
           const data = await resultsFeed();
@@ -59,7 +65,7 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, runsDirector
         : await readFile(file);
       response.setHeader('Content-Type', mime[path.extname(file)]);
       response.writeHead(200); response.end(request.method === 'HEAD' ? undefined : content);
-    } catch { response.writeHead(404); response.end('Not found'); }
+    } catch { if (!response.headersSent) response.writeHead(404).end('Not found'); }
   });
   server.on('error', error => { console.error(`Preview could not start: ${error.code ?? 'unknown error'}.`); process.exitCode = 1; });
   server.listen(port, host, () => {

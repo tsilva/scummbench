@@ -22,6 +22,7 @@ const help = `ScummBench development runner (Node.js 22+)
   scummbench tasks
   scummbench init-config --scummweb /absolute/scummweb --base-url URL --out local/backend.json
   scummbench run --game NAME --agent NAME|PATH [--backend PATH] [--out DIR] [--prices PATH]
+  scummbench replay --run DIR --out FILE.scummreplay
   scummbench verify --run runs/attempt-001
   scummbench aggregate --run runs/attempt-001 --run runs/attempt-002
   scummbench mcp [--player-dir /absolute/player] [--scummweb /absolute/scummweb] -- [backend arguments]
@@ -86,7 +87,7 @@ async function main() {
   if (values.help || !command) { process.stdout.write(help); return; }
   const allowed = {
     games: ['backend'], agents: [], dashboard: ['port'], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
-    run: ['backend', 'agent', 'task', 'game', 'prices', 'out'], verify: ['run'], aggregate: ['run'],
+    run: ['backend', 'agent', 'task', 'game', 'prices', 'out'], replay: ['run', 'out'], verify: ['run'], aggregate: ['run'],
   };
   requireThat(Object.hasOwn(allowed, command), 'Unknown command');
   requireThat(Object.keys(values).every(key => allowed[command].includes(key)), 'Unexpected command option');
@@ -146,6 +147,16 @@ async function main() {
         agentConfig: agent.agentConfig, prices: agent.prices, output });
       result = { directory: attempt.directory, ...attempt.result };
       if (result.status !== 'success') process.exitCode = result.status === 'infrastructure_error' ? 2 : 1;
+    }
+  } else if (command === 'replay') {
+    if (values.run?.length !== 1 || !values.out?.endsWith('.scummreplay')) {
+      throw new SetupError('Use replay --run DIR --out FILE.scummreplay');
+    }
+    const { exportReplay } = await import('./replay.js');
+    try { result = await exportReplay(path.resolve(values.run[0]), path.resolve(values.out)); }
+    catch (error) {
+      throw new SetupError(error.code === 'EEXIST' ? 'Choose a new replay filename.'
+        : 'Replay export failed. Check the recording, available frames, output directory and FFmpeg installation.');
     }
   } else if (command === 'verify') {
     requireThat(values.run?.length === 1, 'verify requires one run');

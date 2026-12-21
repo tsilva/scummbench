@@ -1,3 +1,4 @@
+import { artwork, games } from '../web/catalog.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -132,7 +133,9 @@ test('dashboard serves the local explorer on loopback and refuses writes', async
   const localModule = await (await fetch(url + 'spectator.js')).text();
   assert.match(localModule, /from '\.\/app\.js'/);
   assert.match(html, /Progress vs actions/);
-  assert.match(html, /Full-game attempts/);
+  assert.match(html, /Game Library/);
+  assert.match(html, /id="game-runs"/);
+  assert.match(html, /id="live-panel"/);
   assert.match(html, /Total API cost/);
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   const snapshot = validateResults(await (await fetch(`${url}results.json`)).json());
@@ -154,4 +157,19 @@ test('live attempts sort first, follow the current run and respect pinned select
   assert.equal(followAttempt(attempts, undefined, true, 'other'), undefined);
   attempts[0].run.live = false;
   assert.equal(followAttempt(attempts, 'b', true).version.id, 'active');
+});
+
+test('the library includes recognized games beyond the playable collection and keeps edition identities', () => {
+  const ids = new Set(games.map(game => game.id));
+  assert.equal(ids.size, games.length);
+  assert.ok(ids.size >= 341);
+  assert.ok(ids.has('3-skulls-of-the-toltecs'));
+  assert.ok(ids.has('indiana-jones-and-the-last-crusade'));
+  assert.ok(ids.has('flight-of-the-amazon-queen'));
+  assert.equal(artwork, 'https://games.scummweb.tsilva.eu/artwork/');
+  for (const game of games) {
+    assert.ok(game.title && game.summary);
+    assert.doesNotMatch(game.tags, /Import your copy/);
+    for (const path of [game.hero, game.poster]) assert.match(path, /^([a-f0-9]{64})\/[\w.-]+\.webp(?:\?v=\1)?$/);
+  }
 });

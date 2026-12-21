@@ -224,7 +224,8 @@ export async function serve(argv, { supervised = false } = {}) {
             scummbench: sourceRevision, scummweb: backboneRevision };
           await writeFile(path.join(directory, 'run.json'), JSON.stringify(run, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
           const active = run, readNative = nativeReader();
-          live = liveRun(directory, { kind: 'interactive_mcp', run_id: runId, game, started_at: run.started_at },
+          live = liveRun(directory, { kind: 'interactive_mcp', run_id: runId, game, started_at: run.started_at,
+            label: player?.label, agent_version: player?.version },
             () => readNative(active.native_progress_source));
           if (auto && !Array.isArray(report.calls)) await record(null);
         }

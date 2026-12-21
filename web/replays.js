@@ -1,0 +1,208 @@
+import { usd } from './chart.js';
+import { watchView, element, actionIcon, description } from './watch.js';
+import { runId, maxIndex, openPublished, hex, parseIndex, position, through } from './replay-model.js';
+
+import { local, gameHeader, gameTitle, gameUrl, recordings } from './library.js';
+const $ = id => document.getElementById(id);
+const requestedGame = new URLSearchParams(location.search).get('game');
+$('about-button').onclick = () => $('about-dialog').showModal();
+gameHeader(requestedGame, 'replays');
+const selected = new URLSearchParams(location.search).get('run');
+const clock = ms => {
+  const s = Math.floor(ms / 1000);
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':');
+};
+const game = r => gameTitle(r.game);
+function player(r, src) {
+  const { root, screen, video, status, time, values, fill, log, milestones, marker, signal } =
+    watchView({ label: game(r) }, { id: r.id, label: r.agent, agent_version: r.version }, { detail: true, replay: true });
+  document.body.classList.add('watching-run');
+  document.title = game(r) + ' · Replay · ScummBench';
+  $('recording-library').hidden = $('message').hidden = true;
+  if (!selected) {
+    $('game-title').textContent = game(r);
+    $('banner').querySelector('img')?.remove();
+    $('runs-link').href = gameUrl(r.game);
+    $('live-link').href = gameUrl(r.game, 'live');
+    $('replays-link').textContent = 'All replays';
+    $('replays-link').href = './replays.html';
+    $('recordings').hidden = true;
+  }
+  $('playback').replaceChildren(root);
+  status.textContent = r.finished ? 'Unverified replay' : 'Unverified snapshot';
+  status.title = 'Recorded on the player’s machine. Replay data does not establish an official score.';
+  const gap = element('div', 'gap', 'Frame unavailable');
+  gap.hidden = true;
+  screen.append(gap);
+  video.crossOrigin = 'anonymous';
+  video.muted = video.playsInline = true;
+  video.preload = 'metadata';
+  const controls = element('div', 'controls');
+  const play = element('button', 'play', 'Play'), prev = element('button', '', '◀'), next = element('button', '', '▶');
+  const slider = element('input', ''), speed = element('select', '');
+  const idle = element('input', ''), label = element('label', '');
+  for (const [node, title] of [[prev, 'Previous action time'], [next, 'Next action time'],
+    [slider, 'Playback position'], [speed, 'Playback speed']]) {
+    node.title = title;
+    node.setAttribute('aria-label', title);
+  }
+  idle.type = 'checkbox';
+  label.append(idle, 'Skip idle');
+  label.title = 'Skip unchanged scenes longer than five seconds';
+  label.hidden = !r.idle.length;
+  Object.assign(slider, { type: 'range', min: r.offset, max: r.duration, step: 1, value: r.offset });
+  for (const rate of [.5, 1, 2, 4, 8, 16]) speed.add(new Option(rate + '×', rate, rate === 1, rate === 1));
+  controls.append(play, prev, next, slider, speed, label);
+  root.append(controls);
+  const seek = ms => {
+    video.currentTime = (Math.max(r.offset, Math.min(ms, r.duration)) - r.offset) / 1000;
+    render();
+  };
+  const button = row => {
+    const li = element('li', ''), jump = element('button', '');
+    jump.onclick = () => seek(row.at);
+    jump.title = 'Jump to ' + clock(row.at);
+    li.append(jump);
+    return { li, jump };
+  };
+  const steps = r.points.map(point => {
+    const { li, jump } = button(point);
+    jump.append(element('b', '', point.progress + '%'), element('small', '', clock(point.at)),
+      element('span', '', '#' + point.actions), element('span', '', usd(point.cost)));
+    milestones.append(li);
+    return jump;
+  });
+  if (!steps.length) milestones.append(element('li', 'watch-empty', 'No progress recorded'));
+  let lastRows, at = r.offset;
+  function render() {
+    at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
+    const state = position(r, at);
+    slider.value = at;
+    time.textContent = clock(at) + ' / ' + clock(r.duration);
+    slider.setAttribute('aria-valuetext', time.textContent);
+    values[0].textContent = state.progress == null ? 'Unknown' : state.progress + '%';
+    values[1].textContent = state.count.toLocaleString();
+    values[2].textContent = usd(state.cost);
+    fill.style.width = (state.progress ?? 0) + '%';
+    prev.disabled = !through(r.actions, at - 1) || at <= r.offset;
+    next.disabled = state.count === r.actions.length;
+    steps.forEach((step, i) => step.classList.toggle('future', r.points[i].at > at));
+    gap.hidden = !r.gaps.some(([start, end]) => at >= start && at < end);
+    const click = state.recent.find(row => row.type === 'click' && row.state === 'done');
+    marker.hidden = !click || !(click.x >= 0 && click.y >= 0 && click.x < video.videoWidth && click.y < video.videoHeight);
+    if (!marker.hidden) {
+      marker.style.left = 100 * click.x / video.videoWidth + '%';
+      marker.style.top = 100 * click.y / video.videoHeight + '%';
+    }
+    const key = state.count + ':' + state.recent.map(row => row.state).join(',');
+    if (key === lastRows) return;
+    lastRows = key;
+    log.replaceChildren(...state.recent.map(row => {
+      const { li, jump } = button(row);
+      jump.append(element('small', '', '#' + row.n), element('small', 'watch-time', clock(row.at)),
+        actionIcon(row.type), element('span', '', description(row)), element('small', row.state, row.state));
+      return li;
+    }));
+    if (!state.count) log.append(element('li', 'watch-empty', 'No actions yet'));
+  }
+  play.onclick = video.onclick = () => {
+    if (!video.paused) return video.pause();
+    if (video.ended) seek(r.offset);
+    video.play().catch(() => { signal.textContent = 'Could not play this video.'; });
+  };
+  prev.onclick = () => seek(r.actions[through(r.actions, at - 1) - 1]?.at ?? r.offset);
+  next.onclick = () => seek(r.actions[through(r.actions, at)]?.at ?? r.duration);
+  slider.oninput = () => seek(Number(slider.value));
+  speed.onchange = () => { video.playbackRate = Number(speed.value); };
+  video.onplay = () => { play.textContent = 'Pause'; };
+  video.onpause = () => { play.textContent = 'Play'; };
+  video.ontimeupdate = () => {
+    render();
+    if (idle.checked && !video.paused && !video.seeking) {
+      const skip = r.idle.find(([start, end]) => start + 1000 < at && at < end - 500);
+      if (skip) seek(skip[1] - 500);
+    }
+  };
+  video.onloadedmetadata = () => {
+    screen.style.setProperty('--frame-ratio', video.videoWidth / video.videoHeight);
+    render();
+  };
+  video.onended = video.onseeked = render;
+  video.onerror = () => {
+    gap.hidden = false;
+    gap.textContent = 'Replay video unavailable';
+    play.disabled = true;
+  };
+  video.src = src;
+  render();
+}
+
+$('open').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  try {
+    await openFile(file);
+  } catch { $('message').textContent = 'Invalid or incomplete replay file.'; }
+};
+
+async function openFile(file, item) {
+  const header = new DataView(await file.slice(0, 44).arrayBuffer());
+  const length = header.getUint32(8);
+  if (new TextDecoder().decode(header.buffer.slice(0, 8)) !== 'SCUMMR01' || length > maxIndex) throw new Error();
+  const expected = hex(header.buffer.slice(12));
+  const replay = await parseIndex(await file.slice(44, 44 + length).arrayBuffer(), expected);
+  const video = file.slice(44 + length, undefined, 'video/mp4');
+  if (video.size !== replay.size) throw new Error();
+  if (item && (item.id !== replay.id || item.game !== replay.game)) throw new Error('Changed recording');
+  player(replay, URL.createObjectURL(video));
+}
+
+async function load() {
+  const rows = await recordings();
+  if (document.body.classList.contains('watching-run')) return;
+  const item = selected && runId.test(selected) && rows.find(row => row.id === selected);
+  const id = requestedGame || item?.game;
+  const list = rows.filter(row => !id || row.game === id).sort((a, b) => b.started.localeCompare(a.started));
+  gameHeader(id, 'replays', { count: list.length });
+  const selector = $('recordings');
+  selector.hidden = !list.length;
+  selector.add(new Option('All replays', ''));
+  selector.onchange = () => location.assign(gameUrl(id, 'replays', selector.value));
+  $('message').textContent = list.length ? '' : local ? 'No recordings yet.' : 'No replays published yet.';
+  for (const row of list) {
+    const label = (row.agent || '#' + row.id.slice(0, 8)) + ' · ' + row.started.slice(0, 10);
+    selector.add(new Option(label, row.id));
+    const group = element('div', 'recording');
+    const link = element('a', 'replay-row');
+    link.href = gameUrl(row.game, 'replays', row.id);
+    link.append(element('strong', '', game(row)), element('span', 'muted', label));
+    if (row.duration) link.append(element('span', '', clock(row.duration)));
+    link.append(element('b', '', row.finished === false ? 'Watch snapshot ↗' : 'Watch replay ↗'));
+    group.append(link);
+    if (local) {
+      const download = element('a', 'download', 'Download ↓');
+      download.href = './api/replays/' + row.id + '.scummreplay';
+      group.append(download);
+    }
+    $('list').append(group);
+  }
+  if (!selected) return;
+  if (!item || item.game !== id) throw new Error('Replay unavailable');
+  selector.value = selected;
+  $('recording-library').hidden = true;
+  if (local) {
+    $('message').textContent = 'Preparing replay…';
+    const response = await fetch('./api/replays/' + selected + '.scummreplay', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Recording unavailable');
+    await openFile(await response.blob(), item);
+  } else {
+    $('message').textContent = 'Loading replay…';
+    const { replay, src } = await openPublished(item);
+    player(replay, src);
+  }
+}
+load().catch(() => {
+  $('recording-library').hidden = false;
+  $('message').textContent = selected ? 'This replay is unavailable.' : local ? 'Local recordings are unavailable.' : 'Published replays are unavailable.';
+});

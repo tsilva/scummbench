@@ -47,15 +47,18 @@ async function currentFrame({ port, prefix, session, game }) {
   return request('frame/' + frame.id, jpeg);
 }
 
-export function spectator({ run_id: id, game }, actions) {
+export function spectator({ run_id: id, game }, actions, recorder) {
   let viewer, pending, owned = false, stopped = false;
+  function readFrame() {
+    pending ??= currentFrame(viewer).finally(() => { pending = undefined; });
+    return pending;
+  }
   const server = createServer(async (req, res) => {
     if (stopped || req.method !== 'GET') return res.writeHead(405).end();
     if (req.url === '/actions') return res.writeHead(200, { 'Content-Type': json }).end(JSON.stringify(actions));
     if (req.url !== '/frame' || !viewer) return res.writeHead(404).end();
     try {
-      pending ??= currentFrame(viewer).finally(() => { pending = undefined; });
-      const bytes = await pending;
+      const bytes = await readFrame();
       if (!stopped) res.writeHead(200, { 'Content-Type': jpeg }).end(bytes);
     } catch { res.writeHead(503).end(); }
   });
@@ -74,6 +77,7 @@ export function spectator({ run_id: id, game }, actions) {
       if (match && +match[1] >= 1024 && +match[1] <= 65535 && session
         && status.sessionId === session && status.game === game) {
         viewer = { port: +match[1], prefix: match[2], session, game };
+        recorder?.start(readFrame);
       }
     },
     async stop() {
@@ -101,22 +105,23 @@ export async function spectatorResource(id, resource) {
 
 // Deliberately omit keys, arbitrary strings, request IDs, errors and native
 // control receipts. Concurrent MCP batches can finish out of submission order.
-export function actionFeed() {
+export function actionFeed(recorder) {
   const recent = [], batches = new Map();
   const types = new Set(['click', 'move', 'drag', 'key', 'wait', 'pause', 'resume', 'wait_ticks', 'save', 'load', 'screenshot']);
   function submit(items, offset, timestamp, request) {
-    const rows = items.slice(-32).map((item, index) => {
+    const rows = items.map((item, index) => {
       const type = types.has(item?.type) ? item.type : 'unknown';
-      const row = { n: offset + items.length - Math.min(32, items.length) + index + 1, timestamp, type, state: 'submitted' };
+      const row = { n: offset + index + 1, timestamp, type, state: 'submitted' };
       const fields = { click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
         wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'] };
       for (const field of fields[type] ?? []) if (Number.isFinite(item[field])) row[field] = item[field];
       return row;
     });
-    recent.push(...rows);
+    recorder?.submit(rows);
+    recent.push(...rows.slice(-32));
     if (recent.length > 80) recent.splice(0, recent.length - 80);
     batches.set(request, rows);
-    for (const [key, batch] of batches) if (!recent.includes(batch.at(-1))) batches.delete(key);
+    if (batches.size > 256) batches.delete(batches.keys().next().value);
   }
   function finish(event, request) {
     const standalone = event.type === 'action_receipt';
@@ -135,6 +140,7 @@ export function actionFeed() {
       else if (step && !step.state) row.state = 'done';
       else row.state = result?.isError || result?.is_error ? 'error' : 'unknown';
     });
+    recorder?.finish(batch, event.timestamp);
   }
   return { recent, submit, finish };
 }

@@ -1,0 +1,120 @@
+# Playthrough replays
+
+## Record and review
+
+Install FFmpeg with the libx264 encoder on the game host and make it available
+on the worker's PATH. Check with `ffmpeg -hide_banner -encoders`. New ScummBench
+interactive MCP and standalone full-game runs record automatically when the
+ScummWEB viewer feed is available. The dashboard tab can stay closed.
+Existing workers retain their loaded code. Old runs with only sparse agent
+observations cannot be converted into continuous recordings.
+
+1. Select a game and open **Replays** in the local dashboard. Select a recording
+   to watch it directly or use **Download** beside
+   the run ID to take a snapshot during play or save a finished recording.
+2. Select **Open replay file** to review a `.scummreplay` package locally in
+   your browser. This works on the public viewer too. Selecting a file never
+   sends it to the server.
+3. Scrub, change playback speed, or click a recent action or milestone to
+   jump to its time. Previous and next move between submission times.
+   **Skip idle** appears when there are unchanged scenes over five seconds.
+   An idle scene can still contain action or usage events.
+
+For a run outside the dashboard stores, use the same exporter from the CLI.
+Choose a new output name for each snapshot.
+
+```sh
+scummbench replay --run runs/interactive/RUN_ID --out runs/first.scummreplay
+scummbench replay --run runs/interactive/RUN_ID --out runs/later.scummreplay
+```
+
+Set `SCUMMBENCH_RECORD=0` before starting the dashboard or standalone process
+to disable recording. Capture failure never changes the grade. If export
+fails, check for `recording-error.txt`, FFmpeg support, a working spectator
+feed, a writable destination, and free space for the video and the package.
+Wait for the first complete video frames before exporting. A partial recording
+can trail gameplay by a few frames. A finished recording means the session
+closed, including stopped and unsuccessful attempts. Only independent
+verification can supply the 100% milestone.
+
+## What travels with a replay
+
+The recorder samples ScummWEB's private cropped frame history at up to 8 fps.
+It makes no MCP observations. The private run holds a fragmented H.264 video
+and a separate display journal. Repeated frames are encoded using inter-frame
+compression. The encoder uses CRF 18, a three-second maximum keyframe interval,
+and padding to even dimensions for 4:2:0 compatibility. No audio is recorded.
+During a short outage the player marks missing footage. A prolonged interruption
+can end the recording early, leaving an exportable snapshot.
+
+Export reads a fixed prefix of complete video fragments. It remuxes video
+without another lossy encode and includes the matching timeline. The package
+starts with ASCII `SCUMMR01`, a four-byte big-endian JSON length, the 32-byte
+SHA-256 of that JSON, the UTF-8 JSON index (up to 32 MiB), and a fast-start MP4.
+The index includes the media size and SHA-256, run ID, start time, game, agent
+identity when available, first-frame offset, duration, gaps, idle spans,
+sanitized actions and receipt times, milestones, token counts and estimated
+USD. Times are milliseconds from run start. Playback begins at the first
+available frame. Actions in a batch share a submission time. Unknown metrics
+stay unknown. Checksums support integrity checks, not participant attestation.
+
+The public display schema excludes typed key values, raw messages, prompts,
+native variable banks, evaluator predicates, saves, viewer URLs and machine
+paths. **Review the entire recording before sharing it.** Any text or private
+content visible inside the game image will also be visible in the video.
+Publish only recordings you are entitled to share. Use packages from your own
+trusted recorder. The uploader checks package structure and digests, but it
+cannot assess the contents of arbitrary video supplied by someone else.
+
+## Publish an approved snapshot
+
+Publishing is an explicit owner operation, separate from automatic benchmark
+publication. The public website has no write endpoint. It never streams active
+games. The release needs the separate replay storage and signing route below.
+The existing results-only grant cannot publish replays.
+
+The uploader entrypoint is `node scripts/replay-upload.js FILE.scummreplay`
+inside the approved publishing environment. Its `--check` option probes the
+catalog using HEAD only. Success returns a stable dashboard URL of the form
+`https://scummbench.tsilva.eu/replays.html?run=RUN_ID`. A later snapshot of the
+same run extends that link. Publishing a finished replay seals it. A duplicate
+is safe to retry. Older snapshots and identity changes are rejected.
+A failed upload leaves the local package intact. Reuse it for a retry.
+
+The publisher checks the timeline and hashes the entire video before writing.
+It uploads the MP4 and timeline separately so the viewer can seek without
+downloading the entire movie. A new snapshot is a complete new video object.
+Unchanged objects are reused. Older objects remain available to existing
+viewers and count toward storage. Monitor capacity before publishing frequent
+snapshots. No automated deletion is performed.
+
+### Operator setup
+
+1. Provision the dedicated private-write R2 bucket `scummbench-replays` and
+   attach the proxied read hostname `scummbench-replays.tsilva.eu`. Allow
+   credential-free GET and HEAD from `https://scummbench.tsilva.eu` with
+   Range support. Expose Content-Length, Accept-Ranges and Content-Range.
+   Disable writes and listing on the public hostname. Keep error responses
+   uncached. Serve only immutable hash-named media and indexes with long-lived
+   caching. Bypass caching for `replays/catalog.json`. Check shared account
+   capacity against [R2 limits](https://developers.cloudflare.com/r2/platform/limits/)
+   and [included usage](https://developers.cloudflare.com/r2/pricing/).
+2. Provision bucket-specific signing material through the trusted secret
+   workflow. Enroll a dedicated scoped R2 publisher and restricted client
+   with the `scummbench_replays_access_placeholder` selector. Bind the
+   loopback signing endpoint as `SCUMMBENCH_REPLAY_ENDPOINT` and the session
+   proxy through HTTP_PROXY and HTTPS_PROXY. Do not copy source keys into the
+   environment or use the results publisher. Restrict the client to the
+   approved package and reviewed uploader code. Require matching runtime,
+   route and signer approvals before running a real upload.
+3. Scope access under `replays/` to catalog GET, HEAD and conditional JSON PUT,
+   plus HEAD and create-only PUT for SHA-256-named JSON and MP4 objects.
+   Support 16 MiB multipart video transfers and abort of the specific pending
+   upload. Preserve content type, cache policy, SHA-256 metadata, ETag and
+   [conditional writes](https://developers.cloudflare.com/r2/api/s3/api/).
+   Only update the catalog after verifying both objects. Check readback after
+   the conditional update.
+4. Verify a separately authorized synthetic upload, browser CORS, byte-range
+   seeks, a snapshot replacement, playback on the public hostname, and cache
+   freshness after the normal site release. Keep private recordings outside
+   the site build. Recording and local review need no publisher credentials.

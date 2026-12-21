@@ -1,11 +1,59 @@
 import { validateResults, selectBenchmark, actionsToFinish, shortDate } from './results-model.js';
 import { ProgressChart, fullGameAttempts, followAttempt, hasCost, usd } from './chart.js';
+import { local as isLocal, gameHeader, gameUrl, mountLibrary, recordings } from './library.js';
 import { LiveResults } from './live-results.js';
 
 const $ = id => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);
 const snapshotUrl = './results.json';
-const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const watching = isLocal && parameters.has('watch') && parameters.get('demo') !== '1';
+const home = !watching && !parameters.get('game') && !parameters.has('benchmark') && parameters.get('demo') !== '1';
+const library = home ? mountLibrary() : null;
+$('details').hidden = home;
+if (!home) gameHeader(parameters.get('game'), watching ? 'live' : 'runs');
+if (watching) {
+  $('results').hidden = $('game-runs').hidden = $('context').hidden = true;
+  document.querySelector('.version-control').hidden = true;
+  $('live-panel').hidden = false;
+}
+let replayRows, loadingRecordings = false;
+async function refreshRecordings() {
+  if (state.demo || loadingRecordings) return;
+  loadingRecordings = true;
+  try {
+    const rows = await recordings();
+    if (state.demo) return;
+    replayRows = rows;
+    if (home) library(state.data, rows);
+    else {
+      const count = rows.filter(row => !state.game || row.game === state.game).length;
+      $('replays-link').textContent = 'Replays (' + count + ')';
+      for (const cell of document.querySelectorAll('[data-recording]')) replayLink(cell, cell.dataset.recording);
+      if (inspectedId) dialogReplay(inspectedId);
+    }
+  } catch { /* The recording service is independent of benchmark results. */ }
+  finally { loadingRecordings = false; }
+}
+function replayFor(id) {
+  return !state.demo && replayRows?.find(row => row.game === state.game && row.id === id);
+}
+function replayLink(cell, id) {
+  const match = replayFor(id);
+  cell.dataset.recording = id;
+  cell.textContent = '–';
+  if (!match) return;
+  cell.replaceChildren(Object.assign(document.createElement('a'), {
+    href: gameUrl(state.game, 'replays', id), textContent: match.finished === false ? '▶ Snapshot' : '▶ Replay',
+  }));
+}
+function dialogReplay(id) {
+  const watch = $('watch-replay'), match = replayFor(id);
+  watch.hidden = !match;
+  if (match) {
+    watch.textContent = match.finished === false ? 'Watch snapshot ↗' : 'Watch replay ↗';
+    watch.href = gameUrl(state.game, 'replays', id);
+  }
+}
 const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scummbench.tsilva.eu'
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
@@ -13,7 +61,7 @@ let spectator;
 // The loopback entry point attaches after the first results load. Keep the
 // public module graph independent of private dashboard assets.
 export function attachSpectator(mount) {
-  if (!isLocal || state.data.publication) return;
+  if (!watching || state.data.publication) return;
   spectator = mount(parameters);
   spectator(state.data, state.demo, feedStale);
 }
@@ -46,7 +94,8 @@ function acceptUpdate(data) {
   // A closed picker can retain keyboard focus indefinitely after selection.
   if (document.activeElement?.matches('select') && (!CSS.supports('selector(:open)') || document.activeElement.matches(':open'))) { pendingData = data; return; }
   const open = $('accessible-data').open;
-  state.data = data; render(); $('accessible-data').open = open;
+  state.data = data; render();
+  if (isLocal) refreshRecordings(); $('accessible-data').open = open;
 }
 const live = new LiveResults({ fetchResults, onData: acceptUpdate,
   onError: () => {
@@ -69,7 +118,11 @@ function syncUrl() {
   }
   history.replaceState(null, '', url);
 }
-function renderAttempts(attempts) {
+function renderAttempts(attempts, charted) {
+  const prices = isLocal && attempts.some(({ run }) => Object.hasOwn(run, 'api_equivalent_usd'));
+  const versions = new Set(attempts.map(({ version }) => version.id)).size > 1;
+  $('price-heading').hidden = !prices;
+  $('version-heading').hidden = !versions;
   const rows = $('attempt-rows');
   rows.replaceChildren();
   $('game-runs').hidden = !attempts.length;
@@ -84,33 +137,55 @@ function renderAttempts(attempts) {
       if (state.benchmark !== version.id) { state.benchmark = version.id; render(); }
       showRun(run);
     };
+    const index = charted.indexOf(run);
+    if (index >= 0) {
+      button.classList.add('charted');
+      button.style.setProperty('--dot', $('run-labels').children[index].style.color);
+    }
     cell.append(button); row.append(cell);
     const progress = run.points.at(-1)?.progress ?? run.progress_percent;
-    for (const value of [progress == null ? 'Unknown' : progress + '%', usd(run.api_equivalent_usd),
-      run.actions?.toLocaleString() ?? 'Unknown', outcome(run), run.date, version.label]) {
+    for (const value of [run.date, progress == null ? 'Unknown' : progress + '%',
+      run.actions?.toLocaleString() ?? 'Unknown', outcome(run), ...(prices ? [usd(run.api_equivalent_usd)] : []),
+      ...(versions ? [version.label] : [])]) {
       row.append(Object.assign(document.createElement('td'), { textContent: value }));
     }
+    const replay = row.insertCell();
+    if (run.live && isLocal) {
+      replay.append(Object.assign(document.createElement('a'), { href: gameUrl(state.game, 'live', run.id), textContent: 'Watch live' }));
+    } else replayLink(replay, run.id);
+    row.classList.toggle('completed', run.completion_verified);
     if (run.live) row.classList.add('playing');
     rows.append(row);
   }
 }
 
 function render() {
-  const attempts = isLocal && !state.demo ? fullGameAttempts(state.data.games) : [];
+  if (home) { library(state.data, replayRows); return; }
+  const available = state.data.games;
+  const scoped = state.game ? available.filter(game => game.id === state.game) : available;
+  const active = scoped.flatMap(game => game.benchmarks.flatMap(version => version.runs.filter(run => run.live)));
+  const count = state.demo ? undefined : replayRows?.filter(row => !state.game || row.game === state.game).length;
+  if (watching) {
+    gameHeader(state.game, 'live', { label: scoped[0]?.label, count, live: active.length });
+    spectator?.(state.data, state.demo, feedStale);
+    return;
+  }
+  const attempts = isLocal && !state.demo ? fullGameAttempts(scoped) : [];
   const target = followAttempt(attempts, followedId, followNew && !$('run-dialog').open, preferredGame)
     ?? (!state.benchmark && attempts.find(item => !state.game || item.game.id === state.game));
   if (target) { state.game = target.game.id; state.benchmark = target.version.id; }
-  const { game, benchmark, runs } = selectBenchmark(state.data, state.game, state.benchmark);
-  state.game = game?.id; state.benchmark = benchmark?.id;
+  const { game, benchmark, runs } = selectBenchmark({ games: scoped }, state.game, state.benchmark);
+  state.game = game?.id ?? state.game; state.benchmark = benchmark?.id;
   followedId = runs.find(run => run.live)?.id;
   const playing = !!followedId;
-  setOptions($('game'), state.data.games, game?.id, 'Game results');
-  $('game').title = game?.label ?? 'Game results';
+  gameHeader(state.game, 'runs', { label: game?.label, count, live: active.length, demo: state.demo });
   setOptions($('benchmark'), game?.benchmarks ?? [], benchmark?.id, 'No benchmark versions');
-  $('context').textContent = benchmark?.context ?? 'Adventure-game agent evaluation';
+  $('context').textContent = benchmark?.context ?? '';
+  $('benchmark').hidden = !game?.benchmarks.length;
   $('data-source').textContent = state.demo ? 'Sample data' : feedStale ? 'Results · retrying' : sourceLabel(state.data);
   $('data-source').title = state.demo ? 'Switch to recorded results' : sourceHelp(state.data);
   const charted = runs.filter(run => run.points.length);
+  document.querySelector('.chart-heading').hidden = !charted.length;
   $('chart-wrap').hidden = !charted.length; $('empty').hidden = !!charted.length;
   $('accessible-data').hidden = !runs.length;
   $('accessible-data').open = !!runs.length && !charted.length;
@@ -119,7 +194,7 @@ function render() {
   $('sample-button').hidden = state.demo || !!runs.length;
   $('sample-button').textContent = 'Explore sample runs';
   $('sample-button').onclick = () => load(true);
-  $('announcement').textContent = `${state.demo ? 'Sample data. ' : ''}${game?.label ?? 'No games'}, ${benchmark?.label ?? 'no versions'}, ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}.`;
+  $('announcement').textContent = `${state.demo ? 'Sample data. ' : ''}${game?.label ?? $('game-title').textContent}, ${benchmark?.label ?? 'no versions'}, ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}.`;
   $('results').setAttribute('aria-busy', 'false');
   const showPrices = isLocal && runs.some(run => Object.hasOwn(run, 'api_equivalent_usd'));
   $('cost-column').hidden = !showPrices;
@@ -139,7 +214,12 @@ function render() {
   $('chart-title').textContent = cost ? 'Progress vs API cost' : 'Progress vs actions';
   $('chart').setAttribute('aria-label', 'Game progress against ' + (cost ? 'cumulative API cost in USD' : 'submitted actions') + '. Select a run for details.');
   chart.update(charted, cost);
-  renderAttempts(attempts.filter(item => item.game === game));
+  // A row outside the chart switches to its own benchmark before opening.
+  const rows = (state.demo ? [benchmark] : game?.benchmarks ?? []).flatMap(version =>
+    (version?.runs ?? []).map(run => ({ run, version })));
+  rows.sort((a, b) => Number(!!b.run.live) - Number(!!a.run.live)
+    || (b.run.finished_at ?? b.run.started_at ?? b.run.date).localeCompare(a.run.finished_at ?? a.run.started_at ?? a.run.date));
+  renderAttempts(rows, charted);
   if ($('run-dialog').open) {
     const current = runs.find(run => run.id === inspectedId);
     if (current) showRun(current);
@@ -150,6 +230,7 @@ function render() {
 }
 async function load(demo) {
   live.stop(); pendingData = null; feedStale = false;
+  if (!demo && !state.demo) refreshRecordings();
   const revision = ++loadRevision;
   $('results').setAttribute('aria-busy', 'true');
   try {
@@ -159,7 +240,14 @@ async function load(demo) {
       data = await fetchResults();
     }
     if (revision !== loadRevision) return;
+    const previousDemo = state.demo;
     state.data = validateResults(data); state.demo = demo;
+    if (!demo && previousDemo) refreshRecordings();
+    if (demo && !state.data.games.some(game => game.id === state.game)) {
+      preferredGame = state.game = state.data.games[0]?.id;
+      state.benchmark = null;
+    }
+
     render();
     if (!demo) live.start();
   } catch {
@@ -179,6 +267,7 @@ function showRun(run) {
   inspectedId = run.id;
   const { game, benchmark } = selectBenchmark(state.data, state.game, state.benchmark);
   $('run-title').textContent = run.label;
+  dialogReplay(run.id);
   $('run-subtitle').textContent = `${game.label} · ${shortDate(run.date)} ${run.date.slice(0, 4)}${state.demo ? ' · Sample run' : ''}`;
   $('run-facts').replaceChildren();
   const facts = [
@@ -210,7 +299,6 @@ function showRun(run) {
   if (!$('run-dialog').open) $('run-dialog').showModal();
 }
 $('metric').addEventListener('click', () => { preferCost = !preferCost; render(); });
-$('game').addEventListener('change', () => { followNew = true; followedId = undefined; preferredGame = state.game = $('game').value; state.benchmark = null; render(); });
 $('benchmark').addEventListener('change', () => { followNew = false; followedId = undefined; state.benchmark = $('benchmark').value; render(); });
 $('data-source').addEventListener('click', () => load(feedStale ? false : !state.demo));
 $('about-button').addEventListener('click', () => {
@@ -221,9 +309,10 @@ $('about-button').addEventListener('click', () => {
     : state.data.publication?.mode === 'automatic' ? `Verified results publish automatically. Last publication: ${new Date(state.data.publication.generated_at).toLocaleString()}. The page refreshes every 5 seconds; storage caches can take up to a minute to update.` : 'Live results refresh every 5 seconds.';
   $('feed-diagnostics').textContent = state.demo ? 'Sample data is illustrative and does not refresh.'
     : `${diagnostics?.plotted ?? 0} charted ${diagnostics?.plotted === 1 ? 'run' : 'runs'}. ${diagnostics?.counts_only ?? 0} legacy runs without an aligned trajectory.${counts.length ? ` Not charted: ${counts.join('; ')}.` : ''} ${freshness} Legacy versions isolate runs whose comparison provenance is incomplete.`;
+  $('recorded-button').hidden = !state.demo;
   $('about-dialog').showModal();
 });
-$('recorded-button').addEventListener('click', () => { $('about-dialog').close(); load(false); });
+$('recorded-button').addEventListener('click', () => { $('about-dialog').close(); if (state.demo) load(false); });
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('click', event => { if (event.target === dialog) { const box = dialog.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close(); } });
 await load(state.demo);

@@ -1,68 +1,21 @@
 import { attachSpectator } from './app.js';
+import { gameUrl } from './library.js';
 import { LiveResults } from './live-results.js';
 import { usd } from './chart.js';
 
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
-}
+import { watchView, element, actionIcon, description } from './watch.js';
+
 function elapsed(start) {
   const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(start)) / 1000));
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(n => String(n).padStart(2, '0')).join(':');
 }
-function description(row) {
-  const title = row.type[0].toUpperCase() + row.type.slice(1).replace('_', ' ');
-  if (row.x != null) return title + ' (' + row.x + ', ' + row.y + ')';
-  if (row.ms != null) return 'Wait ' + row.ms / 1000 + 's';
-  if (row.ticks != null) return 'Wait ' + row.ticks + ' ticks';
-  if (row.id != null) return title + ' slot ' + row.id;
-  return title;
-}
-
 function watch(item, detail, select) {
   const { game, run } = item;
-  const root = element(detail ? 'article' : 'button', detail ? 'watch-detail' : 'watch-card');
+  const { root, screen, video, status, marker, time, values, fill, log, milestones, signal, summary } =
+    watchView(game, run, { detail });
+  time.textContent = elapsed(run.started_at);
   if (!detail) root.onclick = () => select(run.id);
-  const title = element('div', 'watch-title');
-  const identity = element('div', 'watch-id');
-  identity.append(element('strong', '', game.label),
-    element('span', '', [run.label, run.agent_version, '#' + run.id.slice(0, 8)].filter(Boolean).join(' · ')));
-  const time = element('span', 'watch-clock', elapsed(run.started_at));
-  title.append(identity, time);
-  const screen = element('div', 'watch-screen');
-  const video = element('canvas', 'watch-video');
-  video.setAttribute('aria-label', 'Live gameplay for ' + game.label);
-  const status = element('span', 'watch-state', 'Connecting');
-  const marker = element('span', 'watch-click');
-  marker.hidden = true;
-  screen.append(video, status, marker);
-  const main = element('div', 'watch-main');
-  const metrics = element('div', 'watch-metrics');
-  const values = ['Progress', 'Actions', 'Cumulative API cost'].map(label => {
-    const field = element('span', ''), value = element('b', '');
-    field.append(element('small', '', label), value);
-    metrics.append(field);
-    return value;
-  });
-  const bar = element('div', 'watch-progress'), fill = element('div', '');
-  bar.append(fill);
-  const log = element('ol', 'watch-log'), milestones = element('ol', 'watch-milestones');
-  const activity = element('div', 'watch-activity');
-  const summary = element('span', '', 'Waiting for first action');
-  const signal = element('small', 'watch-signal');
-  if (detail) {
-    activity.append(metrics, bar, element('h2', '', 'Progress milestones'), milestones,
-      element('h2', '', 'Recent actions'), signal, log);
-    main.append(screen, activity);
-    root.append(title, main);
-  } else {
-    activity.append(summary, element('b', '', 'Watch ↗'));
-    root.append(title, screen, metrics, bar, activity);
-  }
-
   let rows = [], visible = detail, submitted = run.actions;
   // A focused stream follows the tab. Only grid thumbnails need viewport
   // gating. A single callback may contain both exit and re-entry events.
@@ -108,7 +61,8 @@ function watch(item, detail, select) {
         if (video.width !== frame.width || video.height !== frame.height) {
           video.width = frame.width;
           video.height = frame.height;
-          screen.style.aspectRatio = frame.width + '/' + frame.height;
+          screen.style.setProperty('--frame-ratio', frame.width / frame.height);
+          if (hasFrame) placeMarker();
         }
         video.getContext('2d').drawImage(frame, 0, 0);
         if (!hasFrame) { hasFrame = true; placeMarker(); }
@@ -129,11 +83,12 @@ function watch(item, detail, select) {
     log.replaceChildren(...recent.map(row => {
       const li = element('li', '');
       const submitted = new Date(row.timestamp).toLocaleTimeString([], { hour12: false });
-      li.append(element('small', '', '#' + row.n), element('small', 'watch-time', submitted), element('span', '', description(row)),
+      li.append(element('small', '', '#' + row.n), element('small', 'watch-time', submitted),
+        actionIcon(row.type), element('span', '', description(row)),
         element('small', 'receipt ' + row.state, row.state));
       return li;
     }));
-    if (!rows.length) log.append(element('li', '', 'Waiting for first action'));
+    if (!rows.length) log.append(element('li', 'watch-empty', 'Waiting for first action'));
     placeMarker();
   }, () => { summary.textContent = signal.textContent = 'Action feed unavailable'; });
   function refresh() {
@@ -168,66 +123,48 @@ function watch(item, detail, select) {
     if (!detail) return;
     milestones.replaceChildren(...data.points.slice().reverse().map(point => {
       const li = element('li', '');
-      li.append(element('b', '', point.progress + '%'), element('span', '', point.actions + ' actions'),
+      li.append(element('b', '', point.progress + '%'), element('span', '', point.actions + (point.actions === 1 ? ' action' : ' actions')),
         element('span', '', usd(point.api_equivalent_usd)));
       return li;
     }));
-    if (!data.points.length) milestones.append(element('li', '', 'Waiting for native progress'));
+    if (!data.points.length) milestones.append(element('li', 'watch-empty', 'Waiting for native progress'));
   }
   return { root, stop, update };
 }
 
 function mount(params) {
-  const style = document.createElement('link');
-  style.rel = 'stylesheet'; style.href = './spectator.css';
-  document.head.append(style);
-  const main = document.querySelector('main');
-  const results = element('div', 'results-panel');
-  results.append(...main.children);
-  const nav = element('nav', 'watch-nav');
-  const live = element('button', '', 'Live runs'), history = element('button', '', 'Results');
-  nav.append(live, history);
-  const panel = element('section', 'watch-panel');
-  const back = element('button', 'text-button', '← All live runs');
+  for (const href of ['./spectator.css', './watch.css']) {
+    const style = document.createElement('link');
+    style.rel = 'stylesheet'; style.href = href;
+    document.head.append(style);
+  }
+  const panel = document.getElementById('live-panel');
+  panel.className = 'watch-panel';
   const message = element('p', 'watch-message');
   const grid = element('div', 'watch-grid');
-  panel.append(back, message, grid);
-  main.append(nav, panel, results);
-  let page = params.has('watch') ? 'live' : params.has('game') || params.has('benchmark') ? 'results' : null;
-  let active = [], selected = params.get('watch') || undefined, all = [], lastMode, demo;
+  panel.append(message, grid);
+  const selected = params.get('watch'), gameId = params.get('game');
+  let active = [], all = [];
   const screens = new Map();
-  function show(view, id) { page = view; selected = id; draw(); }
-  back.onclick = live.onclick = () => show('live');
-  history.onclick = () => show('results');
   function draw() {
-    const watching = !demo && (page === 'live' || (!page && active.length > 0));
-    const url = new URL(location.href);
-    if (watching) url.searchParams.set('watch', selected ?? '');
-    else url.searchParams.delete('watch');
-    if (url.href !== location.href) window.history.replaceState(null, '', url);
-    nav.hidden = demo;
-    live.textContent = 'Live runs (' + active.length + ')';
-    live.setAttribute('aria-pressed', watching);
-    history.setAttribute('aria-pressed', !watching);
-    panel.hidden = !watching; results.hidden = watching;
-    back.hidden = !selected;
-    grid.classList.toggle('focused', !!selected);
-    const list = watching ? active.filter(item => !selected || item.run.id === selected) : [];
+    const focused = !!selected;
+    document.body.classList.toggle('watching-run', focused);
+    grid.classList.toggle('focused', focused);
+    const list = active.filter(item => !selected || item.run.id === selected);
     const ended = selected && !list.length;
     const final = ended && all.find(item => item.run.id === selected);
-    message.textContent = ended ? 'Live feed ended. ' + (final ? 'Final measurements are available in Results.' : 'Waiting for final evidence.')
+    message.textContent = ended ? 'Live feed ended. ' + (final ? 'Final measurements are available in Runs.' : 'Waiting for final evidence.')
       : !active.length ? 'No live runs. Start a game through ScummBench to watch it here.' : '';
     message.hidden = !message.textContent;
     for (const [id, screen] of screens) {
-      if (lastMode !== selected || !list.some(item => item.run.id === id)) {
+      if (!list.some(item => item.run.id === id)) {
         screen.stop(); screen.root.remove(); screens.delete(id);
       }
     }
-    lastMode = selected;
     for (const item of list) {
       const id = item.run.id;
       if (!screens.has(id)) {
-        const screen = watch(item, !!selected, id => show('live', id));
+        const screen = watch(item, !!selected, id => location.assign(gameUrl(item.game.id, 'live', id)));
         screens.set(id, screen); grid.append(screen.root);
       }
       screens.get(id).update(item.run);
@@ -238,8 +175,7 @@ function mount(params) {
   panel.prepend(warning);
   return (data, sample, stale = false) => {
     warning.hidden = !stale;
-    demo = sample;
-    all = data.games.flatMap(game => game.benchmarks.flatMap(version => version.runs.map(run => ({ game, run }))));
+    all = data.games.filter(game => !sample && (!gameId || game.id === gameId)).flatMap(game => game.benchmarks.flatMap(version => version.runs.map(run => ({ game, run }))));
     active = all.filter(item => item.run.live);
     draw();
   };

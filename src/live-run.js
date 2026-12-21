@@ -2,6 +2,7 @@ import { rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spectator, actionFeed } from './spectator.js';
+import { recording } from './recording.js';
 import { pricedSeries } from './progress.js';
 
 // One private, replaceable snapshot per attempt. No raw tools, prompts, paths,
@@ -11,12 +12,14 @@ export function liveRun(directory, identity, readSamples) {
   const temp = path.join(directory, '.live-' + randomUUID());
   const submissions = [], charges = [];
   let actions = 0, after = 0, pending, stopped = false;
-  const activity = actionFeed(), channel = spectator(identity, activity.recent);
+  const recorder = process.env.SCUMMBENCH_RECORD === '0' ? null : recording(directory, identity);
+  const activity = actionFeed(recorder), channel = spectator(identity, activity.recent, recorder);
   function record(event, request) {
     activity.finish(event, request);
     const { timestamp, type } = event;
     if (type === 'agent_request') after = event.progress_samples;
     if (type === 'model_usage' || type === 'decision') {
+      recorder?.usage(event);
       charges.push({ at: Date.parse(timestamp), usd: event.cumulative_usd, after });
     }
     const items = type === 'action_submission' ? event.actions
@@ -29,10 +32,13 @@ export function liveRun(directory, identity, readSamples) {
   }
   async function publish() {
     let series;
+    const points = [];
     try {
       const { samples, session } = await readSamples();
       series = pricedSeries({ game: identity.game, session, started: identity.started_at,
-        finished: new Date().toISOString(), submissions, samples, totalActions: actions }, charges);
+        finished: new Date().toISOString(), submissions, samples, totalActions: actions,
+        onMilestone: (point, at) => points.push({ ...point, at }) }, charges);
+      recorder?.milestones(points);
     } catch { /* Missing or inconsistent native evidence cannot establish progress. */ }
     if (stopped) return;
     const snapshot = { ...identity, actions, api_equivalent_usd: charges.at(-1)?.usd ?? null,
@@ -56,8 +62,9 @@ export function liveRun(directory, identity, readSamples) {
   return { record, refresh, setViewer: channel.setViewer, async stop() {
     stopped = true;
     clearInterval(timer);
-    await channel.stop();
     await pending;
+    await publish().catch(() => {});
+    await Promise.all([channel.stop(), recorder?.stop()]);
     await rm(file, { force: true }).catch(() => {});
   } };
 }

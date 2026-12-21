@@ -10,7 +10,7 @@ function requireThat(condition, message) { if (!condition) throw new RuntimeErro
 
 export function gatewayEnvironment(env = process.env) {
   const names = ['SCUMMBENCH_PLAYER', 'SCUMMWEB_DIR', 'SCUMMBENCH_RUNS_DIR',
-    'SCUMMBENCH_RESULTS_UPLOADER_COMMAND'];
+    'SCUMMBENCH_RECORD', 'SCUMMBENCH_RESULTS_UPLOADER_COMMAND'];
   return Object.fromEntries(names.filter(key => env[key] !== undefined).map(key => [key, env[key]]));
 }
 
