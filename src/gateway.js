@@ -18,20 +18,20 @@ import { playerPrices } from './local-run.js';
 
 // The launcher declares its own identity. The MCP host may serve many
 // different agents, so its clientInfo is not a reliable player identity.
-function playerIdentity(value) {
+function playerIdentity(value, provenance = 'launcher-declared') {
   if (value === undefined) return null;
-  const { name, version, commit_id, dirty } = JSON.parse(value);
+  const { name, version, commit_id, dirty } = value;
   requireThat(typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)
     && typeof version === 'string' && /^[a-zA-Z0-9._+-]{1,64}$/.test(version)
     && (commit_id === null || typeof commit_id === 'string' && /^[a-f0-9]{40}$/.test(commit_id))
     && (dirty === null || typeof dirty === 'boolean'), 'Invalid player identity');
-  return { label: name, version, commit_id, dirty, provenance: 'launcher-declared' };
+  return { label: name, version, commit_id, dirty, provenance };
 }
 
 const usageTool = {
   name: 'benchmark_usage',
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  description: 'Manual reporting only. Skip when the launcher reports usage automatically. Send sequential batches starting at 1.',
+  description: 'Manual reporting only. Skip when usage is collected automatically. Send sequential batches starting at 1.',
   inputSchema: { type: 'object', properties: {
     run_id: { type: 'string' }, batch: { type: 'integer', minimum: 1 },
     calls: { type: 'array', maxItems: 256, items: { type: 'object', properties: {
@@ -46,15 +46,17 @@ const usageTool = {
 export async function prepareGateway(argv) {
   const separator = argv.indexOf('--');
   const { values } = parseArgs({ args: separator < 0 ? argv : argv.slice(0, separator), options: {
-    scummweb: { type: 'string' },
+    scummweb: { type: 'string' }, 'player-dir': { type: 'string' },
   } });
   const backbone = await resolveBackbone(values.scummweb);
   const args = separator < 0 ? [] : argv.slice(separator + 1);
-  return { backbone, args };
+  const playerDir = values['player-dir'];
+  if (playerDir !== undefined) requireThat(path.isAbsolute(playerDir), 'Absolute player checkout required');
+  return { backbone, args, playerDir };
 }
 
 export async function serve(argv, { supervised = false } = {}) {
-  const { backbone, args } = await prepareGateway(argv);
+  const { backbone, args, playerDir } = await prepareGateway(argv);
   const sourceRevision = gitRevision(root), backboneRevision = gitRevision(backbone.directory);
   const dataDirectoryIndex = args.indexOf('--data-dir');
   const nativeStore = dataDirectoryIndex >= 0 ? path.resolve(args[dataDirectoryIndex + 1])
@@ -65,8 +67,16 @@ export async function serve(argv, { supervised = false } = {}) {
     process.exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', code => resolve(code ?? 1)); });
     return;
   }
-  const player = playerIdentity(process.env.SCUMMBENCH_PLAYER);
-  const prices = player && await playerPrices(player.label);
+  const declared = playerDir || !process.env.SCUMMBENCH_PLAYER ? null : playerIdentity(JSON.parse(process.env.SCUMMBENCH_PLAYER));
+  let player = declared;
+  const checkoutPlayer = async () => {
+    const revision = gitRevision(playerDir);
+    const { name, version } = await json(path.join(playerDir, 'package.json'));
+    const after = gitRevision(playerDir);
+    requireThat(revision.commit_id && !revision.dirty && revision.commit_id === after.commit_id && !after.dirty,
+      'Player checkout must be stable and clean');
+    return playerIdentity({ name, version, ...revision }, 'session-checkout');
+  };
   let meter, batches, sequence;
   const store = path.resolve(process.env.SCUMMBENCH_RUNS_DIR ?? path.join(root, 'runs/interactive'));
   const client = new McpClient(process.execPath, [backbone.server, ...args],
@@ -129,7 +139,7 @@ export async function serve(argv, { supervised = false } = {}) {
     return finishingRun;
   };
   const metadata = () => ({ mediated: true, version, source_revision: sourceRevision,
-    backbone_directory: backbone.directory, ...(player && { agent: player }),
+    backbone_directory: backbone.directory, ...(player && (!playerDir || run) && { agent: player }),
     run_id: run?.run_id ?? null, run_directory: run?.directory ?? null, results_owner: 'scummbench' });
   const send = value => process.stdout.write(JSON.stringify(value) + '\n');
   const close = async (reason, code = 0) => {
@@ -167,11 +177,11 @@ export async function serve(argv, { supervised = false } = {}) {
       if (request.method === 'initialize') result = { ...handshake,
         instructions: `${handshake.instructions ?? ''} All gameplay is mediated and recorded by ScummBench. Require status.scummbench.mediated=true.` };
       else if (request.method === 'ping') result = {};
-      else if (player && request.method === 'tools/list') {
+      else if ((playerDir || player) && request.method === 'tools/list') {
         result = await client.request(request.method, request.params);
         requireThat(!result.tools.some(tool => tool.name === usageTool.name), 'Conflicting usage tool');
         result.tools.push(usageTool);
-      } else if (player && request.method === 'tools/call' && request.params?.name === usageTool.name) {
+      } else if ((playerDir || player) && request.method === 'tools/call' && request.params?.name === usageTool.name) {
         const { run_id, batch, calls } = request.params.arguments;
         requireThat(run && !run.usage_reporting && run_id === run.run_id && Array.isArray(calls) && batch === batches + 1, 'Expected next usage batch');
         await record(calls);
@@ -190,7 +200,15 @@ export async function serve(argv, { supervised = false } = {}) {
           reuse = ['loading', 'ready'].includes(status.phase) && status.sessionId === run.mechanics_session_id;
         }
         if (start && !reuse) {
+          const nextPlayer = playerDir ? await checkoutPlayer().catch(() => null) : declared;
+          if (playerDir && !nextPlayer) {
+            send({ jsonrpc: '2.0', id: request.id, result: { isError: true, content: [{ type: 'text',
+              text: 'Check the configured player directory. Starting requires a stable, clean Git checkout and package version.' }] } });
+            return;
+          }
+          const prices = nextPlayer && await playerPrices(nextPlayer.label);
           await finishRun('new_session');
+          player = nextPlayer;
           const runId = randomUUID(), directory = path.join(store, runId);
           await mkdir(path.join(directory, 'screenshots'), { recursive: true, mode: 0o700 });
           const auto = player && report?.provider === 'openai' && Number.isSafeInteger(report.sequence) && report.sequence > 0;

@@ -49,7 +49,7 @@ Hatchling is a pinned build dependency, and uv enforces the 24-hour release-age
 policy. `uv.lock` records the Python project; Node dependencies remain governed by
 the separate pnpm lockfile. Keep both version declarations aligned.
 
-AgentSCUMM's public `src/index.js` delegates to `scummbench mcp`. ScummBench
+The dashboard starts an isolated `scummbench mcp` supervisor per active client. ScummBench
 launches ScummWEB's `agent-backbone/src/server.js` for both interactive MCP and
 fixed-task attempts. It never loads AgentSCUMM code. The backbone uses ScummWEB's
 existing locked `playwright-core` and `zod` dependencies; ScummBench stays
@@ -58,8 +58,7 @@ dependency-free. See [ScummWEB's backbone guide](../../scummweb/docs/agent-backb
 For editable sibling checkouts, the ScummWEB directory resolves automatically.
 Other layouts set `SCUMMWEB_DIR` to an absolute checkout, or use
 `scummbench mcp --scummweb /absolute/scummweb -- [backbone arguments]`.
-The `--scummweb` option belongs before `--`; AgentSCUMM forwards only backbone
-arguments after `--`. Missing ScummWEB fails closed. Existing live connections
+The `--scummweb` option belongs before `--`; put backbone arguments after `--`. Missing ScummWEB fails closed. Existing live connections
 keep their loaded code until their sessions finish; replacement connections
 report `status.sourceRevision.repository: "scummweb"` and
 `status.scummbench.mediated: true`.

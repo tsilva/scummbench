@@ -32,9 +32,7 @@ With Node.js 22+, Python 3.11+ and uv installed, run from the checkout.
 uv tool install --editable . --exclude-newer "24 hours"
 ```
 
-Using [AgentSCUMM](https://github.com/tsilva/agentscumm)? Start your game
-there as usual. ScummBench records the session locally.
-Open the [local dashboard](docs/results-page.md) to review recorded results.
+Using [AgentSCUMM](https://github.com/tsilva/agentscumm)? Start the [local dashboard](docs/first-run.md#start-from-agentscumm) before opening Codex. It serves MCP and tracks gameplay and cost automatically.
 
 ```sh
 scummbench dashboard

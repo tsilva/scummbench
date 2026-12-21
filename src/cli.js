@@ -15,7 +15,7 @@ const taskFile = path.join(root, 'tasks/queen/hotel-laundry.v1.json');
 const help = `ScummBench development runner (Node.js 22+)
 
   scummbench run --game queen --agent observer
-  scummbench dashboard
+  scummbench dashboard [--port PORT]
   scummbench games
   scummbench agents
   scummbench doctor [--backend PATH]
@@ -24,7 +24,7 @@ const help = `ScummBench development runner (Node.js 22+)
   scummbench run --game NAME --agent NAME|PATH [--backend PATH] [--out DIR] [--prices PATH]
   scummbench verify --run runs/attempt-001
   scummbench aggregate --run runs/attempt-001 --run runs/attempt-002
-  scummbench mcp [--scummweb /absolute/scummweb] -- [backend arguments]
+  scummbench mcp [--player-dir /absolute/player] [--scummweb /absolute/scummweb] -- [backend arguments]
   scummbench register-archive --archive PATH --source-repo /absolute/source-repo
   scummbench paths
 
@@ -64,9 +64,9 @@ async function main() {
     } else {
       // Validate the backbone before the supervisor reads host messages.
       const { prepareGateway } = await import('./gateway.js');
-      await prepareGateway(args);
+      const { playerDir } = await prepareGateway(args);
       const { supervise } = await import('./mcp-runtime.js');
-      await supervise(args);
+      await supervise(args, { playerDir });
     }
     return;
   }
@@ -74,7 +74,7 @@ async function main() {
     game: { type: 'string' }, prices: { type: 'string' },
     backend: { type: 'string' }, agent: { type: 'string' }, task: { type: 'string' }, out: { type: 'string' },
     scummweb: { type: 'string' }, 'base-url': { type: 'string' }, run: { type: 'string', multiple: true },
-    help: { type: 'boolean' }, version: { type: 'boolean' },
+    port: { type: 'string' }, help: { type: 'boolean' }, version: { type: 'boolean' },
   } });
   const [command] = positionals;
   requireThat(positionals.length <= 1, 'Unexpected positional arguments');
@@ -85,7 +85,7 @@ async function main() {
   }
   if (values.help || !command) { process.stdout.write(help); return; }
   const allowed = {
-    games: ['backend'], agents: [], dashboard: [], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
+    games: ['backend'], agents: [], dashboard: ['port'], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
     run: ['backend', 'agent', 'task', 'game', 'prices', 'out'], verify: ['run'], aggregate: ['run'],
   };
   requireThat(Object.hasOwn(allowed, command), 'Unknown command');
@@ -93,7 +93,14 @@ async function main() {
   let result;
   if (command === 'dashboard') {
     const { startDashboard } = await import('./dashboard.js');
-    startDashboard();
+    const { dashboardMcp, dashboardOptions } = await import('./dashboard-mcp.js');
+    const port = Number(values.port ?? 47833);
+    requireThat(Number.isInteger(port) && port >= 0 && port <= 65535, 'Invalid dashboard port');
+    const mcp = dashboardMcp(await dashboardOptions());
+    const server = startDashboard({ port, mcp });
+    const stop = () => { server.close(); void mcp.close(); };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
     return;
   }
   if (command === 'agents') {

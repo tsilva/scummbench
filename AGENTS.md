@@ -7,8 +7,8 @@ an agent-side consumer of ScummBench MCP; ScummBench must never launch or import
 AgentSCUMM for gameplay or result registration.
 Agents own puzzle solving and memory. AgentBench is not a dependency.
 
-All new AgentSCUMM gameplay must use ScummBench. Its public launcher delegates
-to the MCP gateway, which uses ScummWEB's agent backbone directly. Require mediation
+All new AgentSCUMM gameplay must use ScummBench. The dashboard serves MCP over
+loopback HTTP. Standalone stdio remains available. The gateway uses ScummWEB's agent backbone directly. Require mediation
 provenance for ordinary gameplay and never add a direct-control fallback.
 ScummBench owns future benchmark registration and BENCHMARKS.md. Keep historical AgentSCUMM rows in this repository and retain verified private
 archive copies. Preserve original source conversation archives.

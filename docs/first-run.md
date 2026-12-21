@@ -7,16 +7,32 @@ runtime and native progress map. Use only a trusted agent on the local host.
 
 ## Start from AgentSCUMM
 
-Start the game in AgentSCUMM as usual. Its launcher supplies agent metadata
-automatically. ScummBench records the game when the player starts it through
-MCP. You can inspect the benchmark ID in `status.scummbench.run_id` and
-the local results with `scummbench dashboard`.
+Run `scummbench dashboard`. It serves the local results page and a Streamable
+HTTP MCP endpoint. Register once with `codex mcp add agentscumm --url http://127.0.0.1:47833/mcp`.
+Connect Codex after startup. Keep the process running while playing. Closing
+the browser tab is safe. Use `--port 0` for a disposable port and register
+the printed endpoint if you use a different port.
 
-Open the printed URL at any time. The local dashboard follows the newest
-playing attempt and refreshes every five seconds while visible. Select a
-specific version to keep inspecting it. Recording continues while the
-dashboard is closed. Follow AgentSCUMM's usual
-clean-revision checks before starting a new game.
+By default the dashboard uses sibling AgentSCUMM and ScummWEB checkouts and
+`https://scummweb.tsilva.eu`. For separate installations set the local
+ScummBench checkout's ignored `.local/dashboard.json` before startup.
+
+```json
+{
+  "playerDir": "/absolute/agentscumm",
+  "scummweb": "/absolute/installed/scummweb",
+  "baseUrl": "https://scummweb.tsilva.eu"
+}
+```
+
+Use one local client per game on a trusted machine. The dashboard rejects
+browser-originated MCP calls. No remote access or public gameplay API is provided.
+Each HTTP session owns an isolated worker and a browser profile. Supply the
+prepared scope UUID as `run_id` and verify `status.scummbench.agent` after
+start. Reuse that scope with Continue after disconnecting. Preserve
+`.local/mcp-profiles/`, including scope mappings, across dashboard restarts.
+To recover older profiles or run headless, use
+`scummbench mcp --player-dir /absolute/agentscumm -- --data-dir /absolute/profile`.
 
 ## Choose a standalone player
 
@@ -64,8 +80,7 @@ Put a trusted executable named `my-agent` or a [JSON agent profile](agent-protoc
 named `my-agent.json` in `local/agents/` under the ScummBench checkout.
 Choose one file per name. Names accept letters, digits, hyphens and underscores
 and start with a letter or digit. The name `observer` is reserved for the demo.
-For AgentSCUMM, start the game in its own Codex thread. Its launcher opens
-ScummBench MCP and [reports usage automatically](agent-protocol.md#external-mcp-players).
+For AgentSCUMM, start the game in its own Codex thread. The dashboard serves MCP and [reports usage automatically](agent-protocol.md#external-mcp-players).
 Watch progress and cumulative API-equivalent cost in
 `scummbench dashboard` during play. Close the session to finalize the result. No named executable or price sheet is needed.
 

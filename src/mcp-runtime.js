@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { McpClient, textResult } from './process.js';
 import { root } from './contracts.js';
+import { usageReporter } from './codex-usage.js';
 import { gitRevision } from './backend.js';
 
 export class RuntimeError extends Error {}
@@ -48,12 +49,17 @@ function pinDirectory(argv, directory) {
 
 // The host-facing process survives child exits. All gameplay still goes through
 // a fresh ScummBench gateway; no controls or puzzle logic live in this wrapper.
-export async function supervise(argv, { input = process.stdin, output = process.stdout,
+export async function supervise(argv, { playerDir, input = process.stdin, output = process.stdout,
   checkReload = committedRevisions,
   makeClient = args => new McpClient(process.execPath, [path.join(root, 'src/cli.js'), 'mcp-worker', ...args], {
     cwd: process.cwd(), env: gatewayEnvironment(),
   }),
 } = {}) {
+  // The trusted host selects the player checkout. HTTP callers cannot supply
+  // a rollout, environment, filesystem path or accounting metadata.
+  const collector = () => usageReporter({ directory: path.join(playerDir, '.local/usage-scopes') });
+  let report = playerDir && collector();
+  let accounting = Promise.resolve();
   let client, handshake, catalog, lastStatus, profile, generation = 0, reloading = false, closing = false, initialized = false;
   const pending = new Map();
   const operations = new Set();
@@ -116,6 +122,7 @@ export async function supervise(argv, { input = process.stdin, output = process.
       const previous = client;
       client = undefined;
       await stop(previous);
+      if (playerDir) report = collector();
       const replacement = await start(expected);
       return { ...replacement, mcp_runtime: { ...snapshot(), reloading: false } };
     } finally { reloading = false; }
@@ -149,6 +156,11 @@ export async function supervise(argv, { input = process.stdin, output = process.
           requireThat(client && !client.failure, 'Gateway unavailable. Use mcp_runtime status or reload; do not replay uncertain actions.');
           pending.set(request.id, undefined);
           try {
+            if (report && request.method === 'tools/call') {
+              // Serialize cursor updates, while still allowing concurrent status and cancellation.
+              accounting = accounting.then(() => report(request));
+              await accounting;
+            }
             result = await client.request(request.method, request.params, 60000, id => pending.set(request.id, id));
             if (request.method === 'tools/call' && name === 'status' && !result.isError) {
               const status = textResult(result);

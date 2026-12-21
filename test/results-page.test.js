@@ -112,7 +112,7 @@ test('chart domain fits zero-action and long runs without mixing progress and ac
 });
 
 test('dashboard serves the local explorer on loopback and refuses writes', async t => {
-  const child = spawn(process.execPath, ['src/cli.js', 'dashboard'], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['src/cli.js', 'dashboard', '--port', '0'], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'exit'); } });
   const url = await new Promise((resolve, reject) => {
     let output = '';

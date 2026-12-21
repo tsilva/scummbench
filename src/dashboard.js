@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spectatorResource } from './spectator.js';
 import { createResultsFeed } from './results-feed.js';
 
-export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, registryDirectory } = {}) {
+export function startDashboard({ host = '127.0.0.1', port = 0, mcp, runsDirectory, registryDirectory } = {}) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Dashboard requires a loopback host.');
   const root = fileURLToPath(new URL('../web/', import.meta.url));
   const resultsFeed = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
@@ -24,6 +24,11 @@ export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, re
       if (!['127.0.0.1', 'localhost', '[::1]'].includes(authority.hostname)
         || (origin && (origin.protocol !== 'http:' || origin.host !== authority.host))) throw new Error('Untrusted origin');
     } catch { response.writeHead(403); response.end('Forbidden'); return; }
+    if (mcp && request.url === '/mcp') {
+      try { await mcp.handle(request, response); }
+      catch { if (!response.headersSent) response.writeHead(503); response.end(); }
+      return;
+    }
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405); response.end(); return; }
     try {
       const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
@@ -60,6 +65,7 @@ export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, re
   server.listen(port, host, () => {
     const address = server.address(), urlHost = host.includes(':') ? `[${host}]` : host;
     console.log(`ScummBench results: http://${urlHost}:${address.port}/`);
+    if (mcp) console.log(`ScummBench MCP: http://${urlHost}:${address.port}/mcp`);
     console.log(`Sample preview: http://${urlHost}:${address.port}/?demo=1`);
   });
   return server;

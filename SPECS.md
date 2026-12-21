@@ -10,8 +10,12 @@ funding either. Local consistency checks alone never establish official eligibil
 
 An MCP player initiates play. Starting a game creates a benchmark session
 automatically. Reusing an active game preserves the session and its accounting.
-The launcher identifies the player without requiring a registry, a pending
-request or a user-supplied agent name. The standalone line-protocol runner
+Starting the local dashboard also serves MCP over loopback HTTP. Each connection
+isolates the worker, profile, history and accounting. AgentSCUMM needs no launcher.
+ScummBench records the current clean player version and Git commit on every new
+game and keeps the original identity on reuse. A local collector binds Codex
+usage to the prepared save scope and forwards only model, tier and token counts.
+Missing telemetry stays unknown. Standalone stdio remains available. The standalone line-protocol runner
 still selects a local player and game by name and accepts manual overrides.
 
 The benchmark compares agents one game at a time. Each attempt
@@ -21,8 +25,8 @@ count, including spending after the last milestone. Only a verified ending
 earns 100%. Missing progress or cost stays unknown. Separate puzzle and chapter
 suites and a combined score across games are out of scope for now.
 
-All new AgentSCUMM gameplay uses ScummBench exclusively. The public AgentSCUMM
-launcher delegates to the ScummBench MCP gateway, with no direct backend fallback.
+All new AgentSCUMM gameplay uses ScummBench exclusively. The dashboard and
+standalone clients use the same gateway with no direct backend fallback.
 The dependency direction is AgentSCUMM → ScummBench MCP → ScummWEB backbone.
 ScummBench never launches or imports AgentSCUMM code, including for archive
 registration. ScummWEB owns controls, captures and mechanical telemetry;
@@ -63,8 +67,8 @@ connections need one refresh to adopt this capability. Node.js 22+ remains requi
 - Short tasks and full-game completion are separate evaluation categories.
   Existing assisted playthroughs are development evidence, not controlled scores.
 - ScummBench records standalone runs and interactive sessions locally. Its
-  dashboard reads this evidence without credentials. A running dashboard is
-  optional. Interactive play remains ungraded. The separate results publisher
+  dashboard reads this evidence without credentials. Only HTTP clients require
+  the dashboard process. Interactive play remains ungraded. The separate results publisher
   can send verified display data on configured installations.
 
 The initial release is a development implementation. Its included task reaches

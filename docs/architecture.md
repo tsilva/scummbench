@@ -4,13 +4,13 @@ ScummBench is the benchmark owner. It does not implement an adventure-game
 engine, puzzle solver, or general agent framework.
 
 The dependency direction is **AgentSCUMM → ScummBench MCP → ScummWEB backbone**.
-AgentSCUMM supplies gameplay procedures, planning and memory. Its launcher calls
-`scummbench mcp`; ScummBench never starts or imports AgentSCUMM code.
+AgentSCUMM supplies gameplay procedures, planning and memory. The local dashboard serves MCP over HTTP.
+ScummBench reads the player checkout as data and never imports AgentSCUMM code.
 ScummBench's gateway records interactive evidence and mediation provenance.
 Fixed-task runs use the same ScummWEB mechanical backbone under the runner.
 
-For [MCP players](agent-protocol.md#external-mcp-players), the launcher supplies
-its own identity. The gateway opens a benchmark session on a game start
+For [MCP players](agent-protocol.md#external-mcp-players), the gateway records
+the selected checkout at game start or accepts a standalone declaration. The gateway opens a benchmark session on a game start
 and records the ScummWEB session ID independently of the benchmark ID and
 conversation ID. The player retains control of when to start and stop.
 A repeated start that reuses a game keeps the same run and meter. Restarting,

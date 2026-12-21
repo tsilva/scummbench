@@ -7,18 +7,18 @@ The gateway automatically creates the run and exposes its ID, directory and
 player metadata through `status.scummbench`. Check mediation and source
 revisions before gameplay. Use normal status, observation and action tools.
 
-AgentSCUMM's launcher sets `SCUMMBENCH_PLAYER` for the gateway process.
-Other launchers may supply the same JSON object with `name`, `version`,
-`commit_id` and `dirty`. Names use letters, digits, underscores and hyphens
-and start with a letter or digit. Unknown Git fields are null. These are
-launcher declarations, not proof of identity. The gateway keeps the declaration
-out of the ScummWEB environment. Anonymous clients retain their original
-interactive tracking.
-
-AgentSCUMM reports Codex usage automatically. Start a game from AgentSCUMM,
-keep the thread dedicated to that game and watch the local dashboard during
-play. New charges appear as the launcher reports them with MCP calls. Close
-the session to finalize the same row. No price file or extra tool call is needed.
+The [dashboard](first-run.md#start-from-agentscumm) selects a local checkout.
+The gateway reads its package name, version and clean Git revision at each
+new start. The supervisor uses the prepared `run_id` to resolve the exact
+thread under the player's ignored `.local/usage-scopes/`. It reads only
+that thread's Codex rollout, takes a baseline on start, checks response
+identities and cumulative counts, and sends new model usage with each call.
+Keep one thread per game. Close the session to finalize the meter.
+HTTP clients cannot supply accounting metadata or select a checkout path.
+The game receives neither identity nor usage. The standalone command supports
+`--player-dir` for this mode, or a `SCUMMBENCH_PLAYER` JSON declaration with
+`name`, `version`, `commit_id` and `dirty` for other launchers. Anonymous
+standalone clients retain interactive tracking.
 
 An identified launcher can opt in by attaching this field to the MCP
 `tools/call` request parameters on start and each subsequent gateway call.

@@ -285,3 +285,100 @@ test('local dashboard tracks the same MCP session during play and verifies it on
   assert.doesNotMatch(JSON.stringify(await external()), /live-player|api_equivalent_usd/);
   await assert.rejects(readFile(file), { code: 'ENOENT' });
 });
+
+test('dashboard MCP isolates HTTP clients, pins player per run and meters only the bound rollout', async t => {
+  const { temp, web, bench } = await fixture(t);
+  const { randomUUID } = await import('node:crypto');
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const player = path.join(temp, 'player');
+  const bindings = path.join(player, '.local/usage-scopes');
+  const sessions = path.join(temp, 'sessions/2026/01/01');
+  await mkdir(bindings, { recursive: true });
+  await mkdir(sessions, { recursive: true });
+  await mkdir(path.join(bench, '.local'));
+  await writeFile(path.join(bench, '.local/dashboard.json'), JSON.stringify({ playerDir: player, scummweb: web,
+    baseUrl: 'http://scummweb.invalid' }));
+  await writeFile(path.join(player, '.gitignore'), '/.local/\n');
+  const git = (...args) => execFileSync('git', args, { cwd: player, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  async function commit(version) {
+    await writeFile(path.join(player, 'package.json'), JSON.stringify({ name: 'agentscumm', version }));
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', version);
+    return git('rev-parse', 'HEAD');
+  }
+  const first = await commit('1.0.0');
+  const scope = randomUUID(), thread = randomUUID();
+  await writeFile(path.join(bindings, scope), thread + '\n');
+  const rollout = path.join(sessions, 'rollout-date-' + thread + '.jsonl');
+  const line = (type, payload) => JSON.stringify({ type, payload }) + '\n';
+  const tokens = n => ({ input_tokens: 100*n, cached_input_tokens: 10*n, output_tokens: 5*n, total_tokens: 105*n });
+  const usage = n => line('token_usage_record', { thread_id: thread, response_id: 'private-response-' + n,
+    turn_id: 't', usage: tokens(1), thread_token_usage: tokens(n) });
+  await writeFile(rollout, line('session_meta', { id: thread, model_provider: 'openai' })
+    + line('turn_context', { turn_id: 't', model: 'gpt-5.4', prompt: 'private-prompt' }) + usage(1));
+  const child = spawn(process.execPath, ['src/cli.js', 'dashboard', '--port', '0'], { cwd: bench,
+    env: { PATH: process.env.PATH, HOME: temp, CODEX_HOME: temp, CODEX_THREAD_ID: randomUUID() } });
+  t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'close'); } });
+  const url = (await once(child.stdout, 'data'))[0].toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0] + 'mcp';
+  const request = (body, id, extra = {}) => fetch(url, { method: 'POST', headers: {
+    'content-type': 'application/json', ...(id && { 'mcp-session-id': id }), ...extra }, body: JSON.stringify(body) });
+  const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } };
+  assert.equal((await request(init, null, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await request(init, 'unknown')).status, 404);
+  assert.equal((await fetch(url)).status, 405);
+  const initialize = async () => {
+    const response = await request(init);
+    assert.equal(response.status, 200);
+    const id = response.headers.get('mcp-session-id');
+    assert.ok(id);
+    assert.equal((await response.json()).result.protocolVersion, init.params.protocolVersion);
+    const rpc = async (method, params) => (await (await request({ jsonrpc: '2.0', id: 2, method, params }, id)).json()).result;
+    assert.ok((await rpc('tools/list')).tools.some(tool => tool.name === 'session'));
+    const call = (name, args) => rpc('tools/call', { name, arguments: args, _meta: { 'scummbench.dev/usage': { calls: ['forged'] } } });
+    return { id, call, status: async () => textResult(await call('status')),
+      end: () => fetch(url, { method: 'DELETE', headers: { 'mcp-session-id': id } }) };
+  };
+  const a = await initialize(), b = await initialize();
+  const start = { operation: 'start', game: 'flight-of-the-amazon-queen', run_id: scope };
+  assert.equal((await a.call('session', { ...start, run_id: '../outside' })).isError, true);
+  assert.equal((await a.call('session', start)).isError, false);
+  const current = await a.status();
+  assert.equal(current.scummbench.agent.commit_id, first);
+  assert.equal(current.scummbench.agent.dirty, false);
+  assert.equal((await b.status()).scummbench.run_id, null);
+  await writeFile(path.join(player, 'package.json'), JSON.stringify({ name: 'agentscumm', version: 'uncommitted' }));
+  const rejected = await b.call('session', { ...start, run_id: randomUUID() });
+  assert.equal(rejected.isError, true);
+  assert.match(rejected.content[0].text, /clean Git checkout/);
+  assert.equal((await b.status()).scummbench.run_id, null);
+  const second = await commit('1.0.1');
+  await writeFile(rollout, usage(2) + usage(2), { flag: 'a' });
+  await a.call('act', { actions: [] });
+  await a.call('session', start);
+  assert.deepEqual((await a.status()).scummbench, current.scummbench);
+  await b.call('session', { ...start, run_id: randomUUID() });
+  const other = await b.status();
+  assert.notEqual(current.dataDir, other.dataDir);
+  assert.equal(other.scummbench.agent.commit_id, second);
+  await b.call('session', { operation: 'close' });
+  const manifest = s => json(path.join(s.scummbench.run_directory, 'run.json'));
+  assert.equal((await manifest(other)).model_usage.api_equivalent_usd, null);
+  await a.call('session', { operation: 'close' });
+  const finished = await manifest(current);
+  assert.equal(finished.model_usage.input_tokens, 100);
+  assert.equal(finished.model_usage.cached_input_tokens, 10);
+  assert.equal(finished.model_usage.output_tokens, 5);
+  assert.equal(finished.model_usage.api_equivalent_usd, 0.0003025);
+  const evidence = await readFile(path.join(current.scummbench.run_directory, 'trajectory.jsonl'), 'utf8');
+  for (const secret of [thread, 'private-response', 'private-prompt', 'forged']) assert.ok(!evidence.includes(secret));
+  assert.equal((await a.end()).status, 204);
+  assert.equal((await request(init, a.id)).status, 404);
+  await b.call('session', { ...start, mode: 'continue' });
+  const resumed = await b.status();
+  assert.equal(resumed.dataDir, current.dataDir);
+  assert.equal(resumed.scummbench.agent.version, '1.0.1');
+  await b.end();
+  assert.equal((await manifest(resumed)).model_usage.api_equivalent_usd, null);
+});
