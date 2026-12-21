@@ -10,11 +10,11 @@ same current commit.
 The trusted Config sync verifies the pinned Vercel team, project and linked
 GitHub repository. It reads only `PUBLIC_GA_MEASUREMENT_ID` from the isolated
 Production vault root through GitHub OIDC and writes it as public Vercel Config.
-The protected GitHub Production environment supplies the project-scoped
-Vercel deployment token. The browser reads the public Cloudflare R2 feed
+The pinned broker reads the project-scoped Vercel deployment token from
+Infisical using GitHub OIDC. The browser reads the public Cloudflare R2 feed
 directly. Results publication retains its separate credential and delivery path.
 
-The shared `production-sentry-fleet-prebuilt.yml` entry point calls the reviewed,
+The shared `broker-sentry.yml` entry point calls the reviewed,
 pinned workflow to build with Node.js 26 on GitHub Actions. It checks
 the project runtime setting, verifies the exact commit and Actions run on the
 staged READY prebuilt deployment, and rechecks the tip of `main` before
@@ -34,26 +34,37 @@ The Production build supplies `PUBLIC_GA_MEASUREMENT_ID` to the browser on
 `scummbench.tsilva.eu`. GA4 loads only after a visitor opts in and records a page
 view for the site root.
 
-## Protected delivery through Cloudflare
+## Public results and private gameplay
 
-Keep Vercel Authentication enabled on `scummbench.tsilva.eu`.
-The repository is public, but the deployed app requires Vercel sign-in.
-Set both `Cloudflare-CDN-Cache-Control` and `CDN-Cache-Control` to
-`no-store` on every path in `vercel.json`, including static files.
+Anyone can open [ScummBench](https://scummbench.tsilva.eu/) without signing
+in. The page reads the published display projection via the fixed
+`/api/results` redirect and uses the bundled `/results.json` as a fallback.
+The local dashboard, live frames, action logs, saves and run directories
+stay on the player's machine. Never proxy the loopback dashboard or include
+its files in a deployment.
 
-After deployment or rollback, request `/` and a same-origin path twice without
-cookies or redirect following. Both must redirect to Vercel SSO with
-`Cache-Control: no-store`. Reject a cache hit, a challenge or public content.
-The separate public results feed retains its own caching policy.
+Keep Vercel Authentication on generated deployment URLs. The production
+hostname is the only public custom domain. Review any new domain before
+attaching it because the access setting exempts custom domains.
 
-## Public assets behind a protected application
+## Release and rollback checks
 
-Keep Vercel Authentication enabled on all deployments. The shared release
-workflow publishes the following files to `assets-scummbench.tsilva.eu`
-using immutable release URLs. Browser modules, styles and the Inter font are public.
-The separately published results feed retains its own delivery policy.
+The shared workflow verifies immutable browser modules, styles and fonts on
+`assets-scummbench.tsilva.eu` against the build manifest before staging.
+Keep prior versions for rollback. The app host uses shared-cache `no-store`
+for immediate build and fallback revalidation. The published feed updates
+independently of releases and has its own cache policy.
 
-Require matching asset hashes, CORS and cache headers before promotion.
-After deployment or rollback, verify signed-in rendering and CDN cache hits.
-Signed-out visits to the app must still redirect to Vercel SSO with
-`no-store` and no shared cache hit. Retain prior assets for rollback.
+Before staging and after promotion, check the following without credentials.
+
+- The production root serves the results page. After promotion or rollback,
+  `/build-info.json` must identify the intended commit.
+- The redirect points to the public R2 feed. Its CORS policy allows the
+  production origin. Both results files contain only display data.
+- Spectator files, live frame and action endpoints, and raw run paths return 404.
+- The generated Vercel deployment URL redirects to Vercel sign-in with
+  `Cache-Control: no-store`. The broker tests this before promotion.
+
+When changing the shared workflow revision, verify the registered caller
+digest, Infisical workflow trust and the site asset publisher's exact workflow
+pin before pushing. Keep the results uploader and its permissions separate.
