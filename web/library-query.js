@@ -88,6 +88,27 @@ export function displayName(game) {
   return edition ? game.title + ' (' + edition + ')' : game.title;
 }
 
+// Each card represents a game. Never mix progress from different attempts.
+export function recentlyPlayed(results) {
+  const recent = [];
+  for (const { id, benchmarks } of results) {
+    let latest, timestamp, count = 0;
+    for (const { runs } of benchmarks) {
+      for (const run of runs) {
+        count++;
+        const time = Date.parse(run.finished_at ?? run.date);
+        if (!latest || time > timestamp) {
+          timestamp = time;
+          latest = run;
+        }
+      }
+    }
+    if (latest) recent.push({ id, count, timestamp, date: latest.date,
+      progress: latest.points.at(-1)?.progress ?? latest.progress_percent });
+  }
+  return recent.sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id));
+}
+
 export function queryLibrary(items, { search = '', genre, activity, sort = 'featured' }, counts) {
   const term = search.trim().toLowerCase();
   const result = items.filter(game => (!genre || game.genre === genre)

@@ -90,8 +90,8 @@ html { scrollbar-gutter: stable; scrollbar-color: #55aa55 #0e0e0e; scrollbar-wid
 body { color: var(--cream); }
 a { text-decoration: none; }
 body:has(#home:not([hidden])) {
-  background: radial-gradient(circle at 30% -10%, rgba(85, 170, 85, 0.1), transparent 26%),
-    linear-gradient(180deg, #181818, #131313 38%, #101010);
+  /* Keep the tint independent of the number of library rows. */
+  background: linear-gradient(180deg, #181818, #161616 100svh, #101010);
   color: var(--ink);
   font-family: var(--font-body), sans-serif;
   font-synthesis: initial;

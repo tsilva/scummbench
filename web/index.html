@@ -52,7 +52,7 @@
         </a>
       </div>
       <nav class="nav-links" aria-label="Browse">
-        <a href="./#library">Library</a>
+        <a id="library-link" href="./#library">Library</a>
         <a href="https://scummweb.tsilva.eu/" rel="noreferrer" target="_blank">ScummWEB ↗</a>
       </nav>
     </div>
@@ -80,6 +80,7 @@
                   <div class="hero-actions">
                     <a class="launch-button" id="view-runs"><svg width="26" height="22" viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m2 18 8-9 5 5 9-11m-7 0h7v7"/></svg>View runs</a>
                     <a class="secondary-button browse-games-button" id="view-replays"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><span id="replay-label">Replays</span></a>
+                    <a class="hero-license" id="license" target="_blank" rel="noreferrer" hidden>Readme / License</a>
                     <a id="view-live" hidden></a>
                   </div>
                 </div>
@@ -87,7 +88,7 @@
             </div>
           </div>
           <div class="hero-footer" data-library>
-            <a class="hero-scroll-cue" href="#library"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m6 9 6 6 6-6"/></svg>Browse game library</a>
+            <a class="hero-scroll-cue" href="#game-screenshots"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m6 9 6 6 6-6"/></svg><span>Scroll for screenshots &amp; more games</span></a>
             <div class="hero-carousel-controls" role="group" aria-label="Slideshow controls">
               <button id="prev" aria-label="Previous game"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m15 18-6-6 6-6"/></svg></button>
               <span class="hero-carousel-count" aria-live="off" aria-atomic="true">
@@ -107,7 +108,50 @@
           </div>
         </div>
       </section>
+      <section id="game-screenshots" class="game-screenshots content-band" aria-labelledby="game-screenshots-heading" hidden>
+        <div class="section-header">
+          <h2 id="game-screenshots-heading"><span class="section-mark"></span><span id="screenshot-heading">Screenshots</span></h2>
+          <span class="game-screenshot-hint">Click to enlarge</span>
+        </div>
+        <div class="game-screenshot-strip"></div>
+        <div id="game-screenshot-viewer" class="game-screenshot-viewer" role="region" aria-label="Screenshot viewer" tabindex="-1" hidden>
+          <div class="game-screenshot-viewer-image"></div>
+          <div class="game-screenshot-toolbar">
+            <button type="button" id="shot-prev" aria-label="Previous screenshot" aria-controls="game-screenshot-viewer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+            <span id="shot-count" aria-live="polite"></span>
+            <button type="button" id="shot-next" aria-label="Next screenshot" aria-controls="game-screenshot-viewer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+            <button type="button" id="shot-close" class="game-screenshot-collapse"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>Close screenshot</button>
+          </div>
+        </div>
+      </section>
       <div class="section-stack">
+        <section id="recent-games" class="content-band" aria-labelledby="recently-played-heading" hidden>
+          <div class="section-header recent-games-header">
+            <h2 id="recently-played-heading"><span class="section-mark"></span>Recently Played</h2>
+            <div class="recent-rail-controls" hidden>
+              <button type="button" id="recent-prev" aria-label="Previous recently played games" aria-controls="recently-played-rail"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+              <button type="button" id="recent-next" aria-label="Next recently played games" aria-controls="recently-played-rail"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+            </div>
+          </div>
+          <div class="landscape-rail recent-games-rail" id="recently-played-rail"></div>
+          <template id="recent-card">
+            <article class="recent-game-card">
+              <div class="recent-game-details">
+                <div class="recent-game-summary">
+                  <a class="recent-game-title"><h3></h3></a>
+                  <div class="recent-game-progress">
+                    <span class="recent-progress-value"><progress class="recent-story-progress" aria-label="Progress on latest run" max="100"></progress><span></span></span>
+                  </div>
+                  <dl class="recent-game-stats">
+                    <div><dt>Runs</dt><dd class="recent-count"></dd></div>
+                    <div><dt>Last played</dt><dd><time></time></dd></div>
+                  </dl>
+                </div>
+              </div>
+              <div class="recent-game-actions"><a class="launch-button">View runs</a></div>
+            </article>
+          </template>
+        </section>
         <section class="content-band" id="library" tabindex="-1" aria-labelledby="game-library-heading">
           <div class="section-header library-header">
             <h2 id="game-library-heading"><span class="section-mark"></span>Game Library</h2>

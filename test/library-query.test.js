@@ -1,7 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { games } from '../web/catalog.js';
-import { displayName, editionLabel, queryLibrary } from '../web/library-query.js';
+import { games, posterSizes } from '../web/catalog.js';
+import { displayName, editionLabel, queryLibrary, recentlyPlayed } from '../web/library-query.js';
+
+test('recent games use the latest run across versions, preserving unknown and zero progress', () => {
+  const date = '2026-01-02';
+  const run = (time, progress) => ({ date, finished_at: date + 'T' + time + ':00Z', points: [], progress_percent: progress });
+  const results = [
+    { id: 'empty', benchmarks: [{ runs: [] }] },
+    { id: 'first', benchmarks: [{ runs: [run('11:00', 90)] }, { runs: [run('15:00', null)] }] },
+    { id: 'second', benchmarks: [{ runs: [run('12:00', 0), run('10:00', 100)] }] },
+    { id: 'third', benchmarks: [{ runs: [{ date, points: [{ progress: 5 }] }] }] },
+  ];
+  assert.deepEqual(recentlyPlayed(results).map(({ id, count, progress }) => [id, count, progress]),
+    [['first', 2, null], ['second', 2, 0], ['third', 1, 5]]);
+  assert.deepEqual(recentlyPlayed([]), []);
+});
+
+test('gallery references use published artwork and complete AVIF width sets', () => {
+  const widths = set => set.split(', ').map(entry => entry.split(' ')[1]);
+  for (const game of games) {
+    if (game.notice) assert.match(game.notice, /^\/launcher\/notices\/[\w.-]+\.txt$/);
+    assert.ok(posterSizes[game.posterSize ?? 0]);
+    for (const type of ['hero', 'poster']) {
+      if (!game[type + 'Avif']) continue;
+      const available = widths(game[type + 'Avif']);
+      assert.ok(widths(game[type + 'Set']).every(width => available.includes(width)));
+    }
+    for (const shot of game.screenshots ?? []) {
+      assert.match(shot.src, /^[a-f0-9]{64}\//);
+      assert.ok(shot.width > 0 && shot.height > 0);
+    }
+  }
+});
 
 test('remakes stay independently searchable and all catalog labels are distinct', () => {
   assert.equal(new Set(games.map(displayName)).size, games.length);

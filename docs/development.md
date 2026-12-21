@@ -174,6 +174,19 @@ comes from ScummWEB's `lib/game-title-sort.mjs`. Compare the first hero,
 a manually selected slide, the mobile layout and the expanded filters
 with the deployed ScummWEB site when refreshing those components.
 
+For a navigation check, filter for `VGA remake`, focus its poster and press
+Enter. Verify that the hero scrolls into view, has focus on its title and
+stays paused on the VGA edition. Back should restore the filtered grid.
+Open the poster in a new tab and check that the title, **View runs** and
+**Replays** target the same edition. Repeat a poster selection at mobile width.
+
+The catalog sync uses ScummWEB's image helpers for responsive posters, heroes
+and screenshot URLs. It preserves complete AVIF source sets with WebP fallbacks
+and links to published game notices. The screenshot viewer and recent games
+rail adapt `app/home-shell/game-screenshots.js` and `app/recent-games-rail.js`.
+Check screenshot navigation, the return to the grid after the results load,
+and full-color covers on touch screens. No artwork or save data is copied.
+
 `pnpm build` downloads the three public WOFF2 subsets pinned in
 `scripts/site-fonts.js` and checks their SHA-256 digests. The build requires
 access to fonts.gstatic.com and fails on missing or changed bytes. The

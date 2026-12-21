@@ -78,8 +78,12 @@ live validation. Checkpoint tasks, deterministic stepping, enforced isolation
 and statistically powered model comparisons require later validation.
 
 The homepage shows the full ScummWEB recognized catalog independently of
-playability, local ownership or available results. A hero or library card opens
-that game's Runs page. Preserve distinct catalog and benchmark identities,
+playability, local ownership or available results. Selecting a library poster
+scrolls to that game's paused hero and preserves library filters. The hero
+title and View runs open the game's Runs page. Where ScummWEB provides them,
+show the game's screenshots and a link to its readme or license. Recently
+Played orders games by latest recorded run and keeps missing progress unknown.
+Preserve distinct catalog and benchmark identities,
 including empty games. Replays and local Live views stay scoped to the game.
 The catalog contains display metadata and references to ScummWEB artwork only.
 Match ScummWEB's hero, carousel, gallery and sort controls. Keep title search,

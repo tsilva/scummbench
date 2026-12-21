@@ -1,12 +1,13 @@
-import { displayName, editionLabel, queryLibrary } from './library-query.js';
-import { artwork, games } from './catalog.js';
+import { displayName, editionLabel, queryLibrary, recentlyPlayed } from './library-query.js';
+import { artwork, games, posterSizes } from './catalog.js';
 import { publishedReplays, runId } from './replay-model.js';
 
 export const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const $ = id => document.getElementById(id);
 const find = selector => document.querySelector(selector);
 const gamesById = new Map(games.map(game => [game.id, game]));
-const params = new URLSearchParams(location.search);
+const slideId = () => new URLSearchParams(location.search).get('slide');
+const slideUrl = id => './?slide=' + encodeURIComponent(id);
 
 export function gameTitle(id, label) {
   const game = gamesById.get(id);
@@ -25,16 +26,28 @@ export async function recordings() {
   if (!response.ok) throw new Error('Recordings unavailable');
   return (await response.json()).filter(row => runId.test(row.id));
 }
-function picture(game, type) {
+const sources = set => set.split(', ').map(path => artwork + path).join(', ');
+function picture(game, type, recent = false) {
   const hero = type === 'hero';
   const img = new Image();
-  img.className = hero ? 'game-hero-image' : 'poster-media-image';
+  img.className = hero ? 'game-hero-image' : recent ? 'recent-game-cover' : 'poster-media-image';
   img.alt = '';
   img.referrerPolicy = 'no-referrer';
   img.fetchPriority = hero ? 'high' : 'auto';
   img.loading = hero ? 'eager' : 'lazy';
-  img.sizes = hero ? (game.heroSizes || 'max(103vw, 172svh)') : '(min-width: 94rem) 267px, (min-width: 64rem) 19vw, (min-width: 40rem) 28vw, 48vw';
-  if (game[type + 'Set']) img.srcset = game[type + 'Set'].split(', ').map(path => artwork + path).join(', ');
+  img.sizes = hero ? (game.heroSizes || 'max(103vw, 172svh)')
+    : recent ? 'calc((min(25rem, 100vw - 3rem) - 1.5rem - 2px) * 0.42)' : posterSizes[game.posterSize ?? 0];
+  // ScummWEB offers AVIF only when it covers every WebP resolution.
+  const avif = game[type + 'Avif'];
+  const wrapper = avif ? document.createElement('picture') : img;
+  if (avif) {
+    const source = document.createElement('source');
+    source.type = 'image/avif';
+    source.sizes = img.sizes;
+    source.srcset = sources(avif);
+    wrapper.append(source, img);
+  }
+  if (game[type + 'Set']) img.srcset = sources(game[type + 'Set']);
   if (hero) {
     if (game.heroImagePosition) img.style.setProperty('--hero-image-position', game.heroImagePosition);
     if (game.heroImageMobilePosition) img.style.setProperty('--hero-image-mobile-position', game.heroImageMobilePosition);
@@ -43,11 +56,15 @@ function picture(game, type) {
       img.style.setProperty('--artwork-fit', 'cover');
       img.style.setProperty('--artwork-position', game.posterImagePosition);
     }
-    img.onload = () => { img.style.backgroundImage = 'url("' + img.currentSrc + '")'; };
+    if (!recent) img.onload = () => { img.style.backgroundImage = 'url("' + img.currentSrc + '")'; };
   }
-  img.onerror = () => img.remove();
+  img.onerror = () => {
+    const source = wrapper.querySelector('source');
+    if (source) source.remove();
+    else wrapper.remove();
+  };
   img.src = artwork + game[type];
-  return img;
+  return wrapper;
 }
 export function gameHeader(id, tab, { label, count, live, demo = false } = {}) {
   const title = id ? gameTitle(id, label) : tab === 'live' ? 'Live runs' : 'Replays';
@@ -55,7 +72,7 @@ export function gameHeader(id, tab, { label, count, live, demo = false } = {}) {
   $('game-title').textContent = title;
   const game = gamesById.get(id);
   if ($('banner').dataset.game !== id) {
-    $('banner').querySelector('img')?.remove();
+    $('banner').querySelector('picture, img')?.remove();
     if (game) $('banner').prepend(picture(game, 'hero'));
     $('banner').dataset.game = id || '';
   }
@@ -70,12 +87,22 @@ export function gameHeader(id, tab, { label, count, live, demo = false } = {}) {
   }
 }
 
-function poster(game) {
+function linkToHero(link, game, select) {
+  link.href = slideUrl(game.id);
+  link.onclick = event => {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.pushState(null, '', link.href);
+    select(game);
+  };
+}
+
+function poster(game, select) {
   const entry = document.createElement('div');
   entry.className = 'poster-entry';
   const link = document.createElement('a');
-  link.href = gameUrl(game.id);
-  link.className = 'poster-card ' + (game.id === 'dreamweb' ? 'tone-dreamweb' : 'tone-default');
+  linkToHero(link, game, select);
+  link.className = 'poster-card ' + (game.tone ?? 'tone-default');
   const media = document.createElement('span');
   media.className = 'poster-media';
   if (game.poster) media.append(picture(game, 'poster'));
@@ -97,6 +124,153 @@ function poster(game) {
   return entry;
 }
 
+// Adapted from ScummWEB's GameScreenshots. Load the strip only near the viewport.
+function mountScreenshots() {
+  const section = $('game-screenshots'), strip = find('.game-screenshot-strip');
+  const viewer = $('game-screenshot-viewer'), frame = find('.game-screenshot-viewer-image');
+  const cue = find('.hero-scroll-cue');
+  let shots, title, current;
+  function imageAt(index, full) {
+    const shot = shots[index];
+    const img = new Image(shot.width, shot.height);
+    img.alt = title + ' screenshot ' + (index + 1);
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    if (!full) {
+      img.loading = 'lazy';
+      img.sizes = '(max-width: 48rem) 9rem, calc((min(100vw, 100rem) - 8.5rem) / 3)';
+      if (shot.srcSet) img.srcset = sources(shot.srcSet);
+    }
+    img.src = artwork + shot.src;
+    return img;
+  }
+  function loadStrip() {
+    observer?.disconnect();
+    Array.from(strip.children).forEach((button, index) => {
+      if (!button.firstChild) button.append(imageAt(index, false));
+    });
+  }
+  const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) loadStrip();
+  }, { rootMargin: '0px 0px 32px' }) : null;
+  function display(index) {
+    strip.children[current]?.setAttribute('aria-expanded', 'false');
+    current = (index + shots.length) % shots.length;
+    strip.children[current].setAttribute('aria-expanded', 'true');
+    const shot = shots[current];
+    frame.style.setProperty('--gallery-aspect', shot.width + ' / ' + shot.height);
+    frame.replaceChildren(imageAt(current, true));
+    $('shot-count').textContent = (current + 1) + ' / ' + shots.length;
+    viewer.hidden = false;
+  }
+  function close() {
+    viewer.hidden = true;
+    frame.replaceChildren();
+    strip.children[current].setAttribute('aria-expanded', 'false');
+    strip.children[current].focus();
+  }
+  $('shot-prev').onclick = () => display(current - 1);
+  $('shot-next').onclick = () => display(current + 1);
+  $('shot-close').onclick = close;
+  viewer.onkeydown = event => {
+    if (event.key === 'Escape') close();
+    else if (event.key === 'ArrowLeft') display(current - 1);
+    else if (event.key === 'ArrowRight') display(current + 1);
+    else return;
+    event.preventDefault();
+  };
+  return game => {
+    observer?.disconnect();
+    viewer.hidden = true;
+    frame.replaceChildren();
+    current = undefined;
+    shots = game.screenshots ?? [];
+    title = game.screenshotSourceTitle || displayName(game);
+    section.hidden = !shots.length;
+    cue.href = shots.length ? '#game-screenshots' : '#library';
+    cue.querySelector('span').textContent = shots.length ? 'Scroll for screenshots & more games' : 'Browse game library';
+    $('screenshot-heading').textContent = game.screenshotSourceTitle ? 'Screenshots from the full game' : 'Screenshots';
+    viewer.setAttribute('aria-label', title + ' screenshot viewer');
+    strip.replaceChildren(...shots.map((shot, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'game-screenshot-thumb';
+      button.setAttribute('aria-label', 'View ' + title + ' screenshot ' + (index + 1));
+      button.setAttribute('aria-controls', viewer.id);
+      button.setAttribute('aria-expanded', 'false');
+      button.onclick = () => {
+        display(index);
+        viewer.scrollIntoView({ behavior: 'instant', block: 'start' });
+        viewer.focus({ preventScroll: true });
+      };
+      return button;
+    }));
+    strip.scrollLeft = 0;
+    if (shots.length && observer) observer.observe(strip);
+    else loadStrip();
+  };
+}
+
+// ScummWEB's Recently Played rail, backed by the dashboard results feed.
+function mountRecent(select, motion) {
+  const rail = $('recently-played-rail');
+  const previous = $('recent-prev'), next = $('recent-next');
+  const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+  function update() {
+    previous.disabled = rail.scrollLeft <= 1;
+    next.disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1;
+    previous.parentElement.hidden = previous.disabled && next.disabled;
+  }
+  const observer = new ResizeObserver(update);
+  observer.observe(rail);
+  rail.addEventListener('scroll', update, { passive: true });
+  function move(direction) {
+    const step = rail.firstElementChild.getBoundingClientRect().width + parseFloat(getComputedStyle(rail).columnGap);
+    rail.scrollBy({ left: direction * step, behavior: motion.matches ? 'instant' : 'smooth' });
+  }
+  previous.onclick = () => move(-1);
+  next.onclick = () => move(1);
+  let signature;
+  return (results, library) => {
+    const recent = recentlyPlayed(results);
+    const key = JSON.stringify(recent);
+    if (key === signature) return;
+    signature = key;
+    // A deep link can reach the grid before the first results arrive.
+    const grid = $('library');
+    const before = grid.getBoundingClientRect().top;
+    const readingLibrary = before <= parseFloat(getComputedStyle(grid).scrollMarginTop) + 1;
+    $('recent-games').hidden = !recent.length;
+    rail.replaceChildren(...recent.map(({ id, count, progress, date: day }) => {
+      const game = library.get(id);
+      const card = $('recent-card').content.firstElementChild.cloneNode(true);
+      const get = selector => card.querySelector(selector);
+      const name = displayName(game);
+      card.setAttribute('aria-label', name);
+      if (game.poster) get('.recent-game-details').prepend(picture(game, 'poster', true));
+      else get('.recent-game-details').style.gridTemplateColumns = '1fr';
+      get('h3').textContent = name;
+      linkToHero(get('.recent-game-title'), game, select);
+      get('.recent-count').textContent = count;
+      get('time').dateTime = day;
+      get('time').textContent = date.format(new Date(day));
+      if (progress == null) get('.recent-progress-value').hidden = true;
+      else {
+        get('progress').value = progress;
+        get('.recent-progress-value span').textContent = progress + '% reached';
+      }
+      get('.launch-button').href = gameUrl(id);
+      get('.launch-button').setAttribute('aria-label', 'View runs for ' + name);
+      return card;
+    }));
+    update();
+    if (readingLibrary) {
+      const shift = grid.getBoundingClientRect().top - before;
+      if (shift) window.scrollBy({ top: shift, behavior: 'instant' });
+    }
+  };
+}
+
 export function mountLibrary() {
   $('home').hidden = false;
   const nav = find('.dashboard-nav');
@@ -107,15 +281,16 @@ export function mountLibrary() {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = matchMedia('(max-width: 48rem)');
   const footer = find('.hero-footer');
-  const requested = games.findIndex(game => game.id === params.get('slide'));
-  let index = Math.max(0, requested);
-  let paused = motion.matches || requested >= 0, pointer = false, focus = false, replayRows;
+  const screenshots = mountScreenshots();
+  const recent = mountRecent(selectPoster, motion);
+  let selected = gamesById.get(slideId()) ?? games[0];
+  let paused = motion.matches, pointer = false, focus = false, replayRows;
   let progress = find('.hero-carousel-ring-progress');
   let titles = games;
   const cards = new Map();
   const byGame = new Map();
   function counts() {
-    const id = games[index].id;
+    const id = selected.id;
     const { live, replays } = byGame.get(id) ?? {};
     $('replay-label').textContent = replayRows ? 'Replays (' + replays + ')' : 'Replays';
     $('view-live').hidden = !live;
@@ -131,12 +306,30 @@ export function mountLibrary() {
     find('.hero-carousel-count').setAttribute('aria-live', paused ? 'polite' : 'off');
   }
   function slide(step, manual = false) {
-    index = (index + step + games.length) % games.length;
-    const game = games[index];
+    const index = games.indexOf(selected);
+    const start = index < 0 && step < 0 ? 0 : index;
+    const game = games[(start + step + games.length) % games.length];
+    if (manual || slideId()) history.replaceState(null, '', slideUrl(game.id));
+    showHero(game, manual);
+    if (manual) window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  function selectPoster(game) {
+    showHero(game, true);
+    $('hero-title').focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: motion.matches ? 'instant' : 'smooth' });
+  }
+  function showHero(game, manual) {
+    cards.get(selected.id)?.firstElementChild.removeAttribute('aria-current');
+    selected = game;
+    if (manual) cards.get(game.id)?.firstElementChild.setAttribute('aria-current', 'page');
+    $('license').hidden = !game.notice;
+    if (game.notice) $('license').href = 'https://scummweb.tsilva.eu' + game.notice;
+    else $('license').removeAttribute('href');
+    screenshots(game);
+    const index = games.indexOf(game);
     if (manual) {
       paused = true;
       footer.removeAttribute('data-library');
-      window.scrollTo({ top: 0, behavior: 'instant' });
     }
     const next = progress.cloneNode();
     progress.replaceWith(next);
@@ -144,19 +337,22 @@ export function mountLibrary() {
     progress.onanimationend = () => slide(1);
     const name = displayName(game);
     scene.classList.toggle('has-long-title', name.length > 38);
-    find('.game-hero-artwork').replaceChildren(picture(game, 'hero'));
+    const art = find('.game-hero-artwork');
+    if (game.hero) art.replaceChildren(picture(game, 'hero'));
+    else art.replaceChildren();
     $('hero-title').textContent = name;
     $('hero-title').href = $('view-runs').href = gameUrl(game.id);
     $('view-replays').href = gameUrl(game.id, 'replays');
-    const parts = game.tags.split(' · ');
+    const parts = game.tags?.split(' · ') ?? [];
     const edition = parts.splice(game.year ? 2 : 1).join(' · ');
     const meta = find('.game-hero-meta');
     meta.replaceChildren(...parts.map(textContent => Object.assign(document.createElement('li'), { textContent })));
     if (edition) meta.append(Object.assign(document.createElement('li'),
       { className: 'hero-edition', title: edition, textContent: edition }));
-    find('.game-hero-summary').textContent = game.summary;
-    $('slide-count').textContent = (index + 1) + '/' + games.length;
-    find('.hero-carousel-announcement').textContent = name + ', slide ' + (index + 1) + ' of ' + games.length;
+    find('.game-hero-summary').textContent = game.summary ?? '';
+    // Results and replay feeds can contain titles outside the artwork catalog.
+    $('slide-count').textContent = index < 0 ? '' : (index + 1) + '/' + games.length;
+    find('.hero-carousel-announcement').textContent = index < 0 ? name : name + ', slide ' + (index + 1) + ' of ' + games.length;
     counts();
     schedule();
   }
@@ -171,7 +367,7 @@ export function mountLibrary() {
     find('.library-empty').hidden = !!list.length;
     $('open-tile').hidden = filtered;
     const nodes = list.map(game => {
-      if (!cards.has(game.id)) cards.set(game.id, poster(game));
+      if (!cards.has(game.id)) cards.set(game.id, poster(game, selectPoster));
       return cards.get(game.id);
     });
     if (grid.children.length !== nodes.length + 1 || nodes.some((node, i) => node !== grid.children[i + 1])) {
@@ -214,8 +410,16 @@ export function mountLibrary() {
   scene.addEventListener('focusout', () => { focus = false; schedule(); });
   document.addEventListener('visibilitychange', schedule);
   window.addEventListener('scroll', scroll, { passive: true });
-  slide(0, requested >= 0);
+  $('library-link').href = '#library';
+  window.addEventListener('popstate', () => {
+    const id = slideId();
+    // In-page anchors must not reset an automatically advanced slideshow.
+    if (!id) return;
+    const game = titles.find(item => item.id === id);
+    if (game && game.id !== selected.id) showHero(game, true);
+  });
   filter();
+  showHero(selected, gamesById.has(slideId()));
   if (location.hash === '#library') $('library').scrollIntoView({ behavior: 'instant' });
   scroll();
   return (data, rows) => {
@@ -236,7 +440,10 @@ export function mountLibrary() {
       byGame.set(id, { live: local ? runs.filter(run => run.live).length : 0,
         runs: runs.length, replays: rows?.filter(row => row.game === id).length ?? 0 });
     }
-    counts();
+    recent(results, library);
+    const requested = library.get(slideId());
+    if (requested && requested.id !== selected.id) showHero(requested, true);
+    else counts();
     filter();
   };
 }

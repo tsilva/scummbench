@@ -1,6 +1,16 @@
 # Results explorer
 
-Choose **View runs** on a featured game or select its poster in **Game Library**.
+Select a poster in **Game Library** to scroll to the game's hero and pause
+the slideshow. The link `?slide=<slug>` opens the same hero. Choose the title
+or **View runs** for results, or **Replays** for recordings. **Library** returns
+to the grid with your filters intact.
+
+**Readme / License** opens the selected game's notice on ScummWEB when
+available. Select a screenshot to enlarge it, use the left and right arrow
+keys to browse, and press Escape to return to the strip. **Recently Played**
+shows games from the results feed, ordered by most recent run. Each card
+counts runs across versions and shows the latest attempt's progress when known.
+
 The full ScummWEB catalog appears even when a game requires an import in
 ScummWEB or has no benchmark data. The filter button opens title search,
 genre, sort and activity controls. The count shows how many games match.
