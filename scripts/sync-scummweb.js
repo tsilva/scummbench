@@ -19,11 +19,13 @@ function asset(url) {
 }
 function project({ game, title }) {
   const { slug, year, summary, studio, heroImage, posterImage, heroImagePosition, heroImageMobilePosition, posterImagePosition } = game;
+  const hero = getHeroImageProps(game, undefined, 'hero');
   return { id: slug, title: title || game.displayTitle, year, summary, studio, genre: libraryGenre(game),
     tags: [year, getBundledLaunchTags(game)?.[1] || game.genre,
       game.importRequired || game.badge === 'Import your copy' ? studio : formatVersionLabel({ ...game, ...getVersionMetadata(game) }, { showRevision: false }) || game.badge].filter(Boolean).join(' · '),
     hero: asset(heroImage), poster: asset(posterImage), heroImagePosition, heroImageMobilePosition, posterImagePosition,
-    heroSet: getHeroImageProps(game).srcSet?.replaceAll(artwork, ''),
+    heroSet: hero.srcSet?.replaceAll(artwork, ''),
+    heroSizes: hero.srcSet && hero.sizes !== 'max(103vw, 172svh)' ? hero.sizes : undefined,
     posterSet: getPosterImageProps(posterImage).srcSet?.replaceAll(artwork, '') };
 }
 const games = queryLibrary(groupGameVersions(catalogGameEntries(getRecognizedGameLibrary())), defaultLibraryQuery);

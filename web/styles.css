@@ -1,4 +1,21 @@
-@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url('./fonts/inter-variable.woff2') format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:optional;src:url('./fonts/inter-variable.woff2') format('woff2')}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local(Arial);
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
+}
+@font-face {
+  font-family: "Space Grotesk Fallback";
+  src: local(Arial);
+  ascent-override: 89.71%;
+  descent-override: 26.62%;
+  line-gap-override: 0%;
+  size-adjust: 109.69%;
+}
 
 :root{color-scheme:dark;--bg:#111;--text:#e5e2e1;--muted:#b6c0ad;--green:#81dc62;--line:#393d36;font-family:Inter,Arial,Helvetica,sans-serif;font-synthesis:none;background:var(--bg);color:var(--text)}
 
@@ -64,19 +81,22 @@ noscript{display:block;max-width:600px;margin:30px auto;padding:24px}
 
 
 :root {
-  --font-display: Inter;
-  --font-body: Inter;
+  --font-display: "Space Grotesk", "Space Grotesk Fallback";
+  --font-body: Inter, "Inter Fallback";
   --gutter: clamp(1.25rem, 3.5vw, 4rem);
   --cream: #f8f2d8;
 }
-html { scrollbar-color: #55aa55 #0e0e0e; scrollbar-width: thin; }
+html { scrollbar-gutter: stable; scrollbar-color: #55aa55 #0e0e0e; scrollbar-width: thin; }
 body { color: var(--cream); }
 a { text-decoration: none; }
-.brand { font-size: clamp(21px, 1.8vw, 30px); letter-spacing: -.05em; font-weight: 800; }
-.brand span { color: var(--green); }
-body:has(#home:not([hidden])) { background: linear-gradient(180deg, #181818, #131313 38%, #101010); }
+body:has(#home:not([hidden])) {
+  background: radial-gradient(circle at 30% -10%, rgba(85, 170, 85, 0.1), transparent 26%),
+    linear-gradient(180deg, #181818, #131313 38%, #101010);
+  color: var(--ink);
+  font-family: var(--font-body), sans-serif;
+  font-synthesis: initial;
+}
 body:has(#details:not([hidden])), body:has(#recording-library) { padding-top: 4.25rem; }
-body .dashboard-nav-home[data-scrolled] { background: #111; }
 .nav-links a { white-space: nowrap; }
 .banner {
   position: relative;

@@ -101,6 +101,42 @@ button.nav-icon-link {
   outline-offset: -1px;
 }
 
+.hero-carousel-rotation {
+  position: relative;
+  /* Align the visible ring with Settings while keeping the larger hit area. */
+  margin-inline-end: -0.25rem;
+}
+
+.hero-carousel-ring {
+  position: absolute;
+  inset: -0.125rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  pointer-events: none;
+  fill: none;
+  stroke-width: 2;
+  transform: rotate(-90deg);
+}
+
+.hero-carousel-ring-track {
+  stroke: rgba(229, 226, 225, 0.2);
+}
+
+.hero-carousel-ring-progress {
+  stroke: var(--accent-strong);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation-name: hero-carousel-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes hero-carousel-countdown {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 .hero-carousel-count {
   min-width: 4.5ch;
   text-align: center;
@@ -108,6 +144,15 @@ button.nav-icon-link {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px #000;
+}
+
+.hero-carousel-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .section-mark {
@@ -249,12 +294,27 @@ button.nav-icon-link {
   font-weight: 600;
 }
 
+.library-select {
+  position: relative;
+  display: block;
+}
+
+.library-select > svg {
+  position: absolute;
+  top: 50%;
+  right: 1rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--ink);
+}
+
 .library-controls input,
 .library-controls select {
+  appearance: none;
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
-  padding: 0.6rem 0.75rem;
+  padding: 0.6rem 3rem 0.6rem 1rem;
   border: 1px solid var(--ghost-border);
   border-radius: 0.2rem;
   background: var(--surface-lowest);
@@ -262,6 +322,7 @@ button.nav-icon-link {
   font: inherit;
 }
 
+.library-controls input:focus-visible,
 .library-controls select:focus-visible,
 .library-toggle:focus-visible {
   outline: 2px solid var(--accent-strong);
@@ -628,7 +689,6 @@ button.nav-icon-link {
   width: 100%;
   line-height: inherit;
   overflow-wrap: normal;
-  max-width: 6.35em;
 }
 
 .game-hero-scene.has-long-title .game-hero-copy .game-hero-title {
@@ -651,6 +711,21 @@ button.nav-icon-link {
 .game-hero-meta li + li::before {
   content: "·";
   padding-inline: 0.65em;
+}
+
+.hero-edition {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.game-hero-meta .hero-edition {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
 }
 
 .game-hero-summary {
@@ -721,6 +796,15 @@ button.nav-icon-link {
   padding-block-end: var(--hero-footer-bottom);
 }
 
+@media (max-width: 68rem) {
+  /* Same reserved row as ScummWEB's homepage, including after consent. */
+  .game-hero-scene > .hero-footer[data-library] {
+    grid-template-rows: 12rem auto;
+    grid-template-areas: ". ." "cue carousel";
+    row-gap: 0.35rem;
+  }
+}
+
 .hero-footer[data-library] > .hero-scroll-cue { grid-area: cue; justify-self: start; }
 .hero-footer[data-library] > .hero-carousel-controls { grid-area: carousel; justify-self: end; }
 
@@ -748,6 +832,20 @@ button.nav-icon-link {
 }
 .dashboard-nav-home > * { pointer-events: auto; }
 
+.dashboard-nav-home .nav-brand-group {
+  flex: 0 0 auto;
+  width: 9rem;
+}
+.dashboard-nav-home .nav-brand-tagline { display: none; }
+.dashboard-nav-home .nav-brand-logo {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.dashboard-nav-home .nav-brand:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
 .dashboard-nav-home .nav-cluster-left {
   display: flex;
   flex-direction: row;
@@ -833,38 +931,65 @@ button.nav-icon-link {
 }
 .hero-title-text::after { content: ''; position: absolute; inset: 0; }
 .game-hero-content { position: static; }
+.game-hero-scene > .hero-footer:not([data-library]) { pointer-events: none; }
+.hero-footer > * { pointer-events: auto; }
 .game-hero-content .game-hero-action-slot { pointer-events: none; }
 .hero-actions a { pointer-events: auto; }
 .hero-actions #view-live { grid-column: 1 / -1; color: var(--green); width: fit-content; }
 #view-live:hover { text-decoration: underline; }
-.hero-carousel-controls button { font-size: 1.6rem; line-height: 1; }
-.hero-carousel-controls #rotate { font-size: 1rem; font-weight: bold; box-shadow: inset 0 0 0 1px #ffffff65; }
-.library-add-card > span:first-child { font-size: 2rem; font-weight: 250; }
 .poster-media-image { background: center / cover no-repeat; }
 .poster-entry .library-add-card { overflow-wrap: anywhere; padding: 1rem; }
-.library-toggle[aria-expanded=true] span { transform: rotate(180deg); }
+.library-controls input { padding-right: 1rem; }
+.library-controls #reset { min-height: 2.75rem; }
+@media (max-width: 720px) {
+  .library-controls :is(input, select) { font-size: 1rem; }
+}
 .hero-stage-library .launch-button { white-space: nowrap; }
 @media(max-width: 64rem) {
   .game-hero-scene .hero-actions { width: min(28rem, 90vw); max-width: none; }
 }
-@media(max-width: 48rem) {
-  .dashboard-nav-home .nav-links a { font-size: .86rem; }
-  .hero-stage-library .hero-actions > a { padding-inline: .5rem; gap: .45rem; }
+@media (max-width: 48rem) {
+  html { scrollbar-width: none; }
+  .dashboard-nav-home .nav-links a { padding-inline: 0.25rem; }
+  .dashboard-nav-home .nav-links a:last-child,
+  .dashboard-nav-home .nav-actions a.nav-icon-link { display: none; }
+  .nav-icon-link { width: 2.75rem; height: 2.75rem; }
+  .hero-stage-library .hero-actions > a { gap: 0.45rem; }
   .game-hero-scene .hero-actions { width: min(28rem, 100%); }
   .game-hero-scene .game-hero-copy .game-hero-title { min-width: 0; overflow-wrap: anywhere; }
-  .hero-carousel-controls { gap: 0; }
-  .hero-scroll-cue { gap: .3rem; }
-  .poster-entry .library-add-card { gap: .45rem; padding: .5rem; }
-  .poster-grid { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 43%), 1fr)); }
+  .section-stack:has(.poster-grid) { padding-top: 0.5rem; padding-bottom: 1.25rem; }
+  .section-stack > .content-band { padding-inline: max(1rem, env(safe-area-inset-left)); }
+  #library { scroll-margin-top: calc(4.75rem + env(safe-area-inset-top)); }
+  .poster-entry .library-add-card { gap: 0.45rem; padding: 0.5rem; }
+  .poster-grid { grid-template-columns: repeat(auto-fit, minmax(min(10rem, 43%), 1fr)); }
+  .hero-stage-library .secondary-button { backdrop-filter: none; }
+  .hero-stage.hero-stage-library {
+    --hero-action-height: 3.5rem;
+  }
+
+  .hero-stage-library .hero-actions > .launch-button,
+  .hero-stage-library .hero-actions > .secondary-button {
+    width: 100%;
+    min-height: var(--hero-action-height);
+    height: var(--hero-action-height);
+    padding: 0.75rem 0.5rem;
+    font-size: 0.9rem;
+    line-height: 1.1;
+    text-align: center;
+  }
+
+  .hero-stage-library .launch-button:not(.game-unavailable):not(.launch-button-pending) {
+    background: #43bf3a;
+  }
+
+  .hero-stage-library .hero-carousel-controls {
+    display: none;
+  }
+
 }
-@media(max-width: 540px) {
-  .dashboard-nav-home .nav-links a:last-child { display: none; }
-  .dashboard-nav-home .nav-actions { gap: 4px; }
-  .dashboard-nav-home { gap: .4rem; }
-  .hero-carousel-controls button { width: 2.45rem; height: 2.45rem; border-width: .25rem; }
-  .hero-footer[data-library] { gap: .25rem; }
-  .game-hero-scene > .hero-footer[data-library] { grid-template-columns: 1fr auto; }
-  .hero-stage-library .hero-actions > a { font-size: .88rem; }
+@media (max-width: 540px) {
+  .dashboard-nav-home { gap: 0.4rem; }
+  .dashboard-nav-home:has(#all-live:not([hidden])) .nav-links { display: none; }
 }
 @media(max-width: 360px) {
   .dashboard-nav-home .nav-links { display: none; }
@@ -872,4 +997,16 @@ button.nav-icon-link {
 }
 @media(prefers-reduced-motion: reduce) {
   .poster-media-image, .poster-card, .launch-button, .secondary-button { transition: none; }
+}
+
+.hero-carousel-ring-progress { animation-duration: 8s; }
+.hero-carousel-rotation[data-paused] .pause-icon,
+.hero-carousel-rotation:not([data-paused]) .resume-icon { display: none; }
+.hero-carousel-controls button { font-family: Arial, sans-serif; font-size: 13.3333px; }
+.poster-edition {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--accent-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
 }

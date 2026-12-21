@@ -82,6 +82,9 @@ playability, local ownership or available results. A hero or library card opens
 that game's Runs page. Preserve distinct catalog and benchmark identities,
 including empty games. Replays and local Live views stay scoped to the game.
 The catalog contains display metadata and references to ScummWEB artwork only.
+Match ScummWEB's hero, carousel, gallery and sort controls. Keep title search,
+activity filters and result counts. Label distinct editions that share a
+title without changing their links or combining their evidence.
 
 The results page presents one chart with stepped lines
 at verified milestones and dated individual runs. The local explorer supports

@@ -1,3 +1,4 @@
+import { displayName, editionLabel, queryLibrary } from './library-query.js';
 import { artwork, games } from './catalog.js';
 import { publishedReplays, runId } from './replay-model.js';
 
@@ -6,10 +7,10 @@ const $ = id => document.getElementById(id);
 const find = selector => document.querySelector(selector);
 const gamesById = new Map(games.map(game => [game.id, game]));
 const params = new URLSearchParams(location.search);
-const queen = 'flight-of-the-amazon-queen';
 
 export function gameTitle(id, label) {
-  return gamesById.get(id)?.title ?? label ?? id.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
+  const game = gamesById.get(id);
+  return game ? displayName(game) : label ?? id.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 export function gameUrl(game, tab = 'runs', run) {
   const query = new URLSearchParams();
@@ -32,7 +33,7 @@ function picture(game, type) {
   img.referrerPolicy = 'no-referrer';
   img.fetchPriority = hero ? 'high' : 'auto';
   img.loading = hero ? 'eager' : 'lazy';
-  img.sizes = hero ? '100vw' : '(min-width: 94rem) 267px, (min-width: 64rem) 19vw, (min-width: 40rem) 28vw, 48vw';
+  img.sizes = hero ? (game.heroSizes || 'max(103vw, 172svh)') : '(min-width: 94rem) 267px, (min-width: 64rem) 19vw, (min-width: 40rem) 28vw, 48vw';
   if (game[type + 'Set']) img.srcset = game[type + 'Set'].split(', ').map(path => artwork + path).join(', ');
   if (hero) {
     if (game.heroImagePosition) img.style.setProperty('--hero-image-position', game.heroImagePosition);
@@ -84,6 +85,13 @@ function poster(game) {
   title.className = 'poster-title';
   title.textContent = game.title;
   overlay.append(title);
+  const edition = editionLabel(game);
+  if (edition) {
+    const badge = document.createElement('span');
+    badge.className = 'poster-edition';
+    badge.textContent = edition;
+    overlay.append(badge);
+  }
   link.append(media, overlay);
   entry.append(link);
   return entry;
@@ -97,9 +105,12 @@ export function mountLibrary() {
   const grid = find('.poster-grid');
   const status = find('.library-results');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let index = games.findIndex(game => game.id === (params.get('slide') || queen));
-  if (index < 0) index = 0;
-  let playing = !motion.matches, timer, replayRows;
+  const mobile = matchMedia('(max-width: 48rem)');
+  const footer = find('.hero-footer');
+  const requested = games.findIndex(game => game.id === params.get('slide'));
+  let index = Math.max(0, requested);
+  let paused = motion.matches || requested >= 0, pointer = false, focus = false, replayRows;
+  let progress = find('.hero-carousel-ring-progress');
   let titles = games;
   const cards = new Map();
   const byGame = new Map();
@@ -111,41 +122,53 @@ export function mountLibrary() {
     $('view-live').href = gameUrl(id, 'live');
     $('view-live').textContent = live + (live === 1 ? ' live run →' : ' live runs →');
   }
+  // The ScummWEB progress ring is the clock. Pausing preserves elapsed time.
   function schedule() {
-    clearTimeout(timer);
-    $('rotate').textContent = playing ? 'Ⅱ' : '▶';
-    $('rotate').setAttribute('aria-label', playing ? 'Pause slideshow' : 'Play slideshow');
-    if (playing && !document.hidden && scrollY < 100 && !scene.querySelector('.game-hero-content:focus-within, .hero-actions:hover')) {
-      timer = setTimeout(() => slide(1), 10000);
-    }
+    const running = !paused && !mobile.matches && !document.hidden && !pointer && !focus && scrollY < 100;
+    progress.style.animationPlayState = running ? 'running' : 'paused';
+    $('rotate').toggleAttribute('data-paused', paused);
+    $('rotate').setAttribute('aria-label', paused ? 'Resume slideshow' : 'Pause slideshow');
+    find('.hero-carousel-count').setAttribute('aria-live', paused ? 'polite' : 'off');
   }
-  function slide(step) {
+  function slide(step, manual = false) {
     index = (index + step + games.length) % games.length;
     const game = games[index];
-    scene.classList.toggle('has-long-title', game.title.length > 38);
+    if (manual) {
+      paused = true;
+      footer.removeAttribute('data-library');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    const next = progress.cloneNode();
+    progress.replaceWith(next);
+    progress = next;
+    progress.onanimationend = () => slide(1);
+    const name = displayName(game);
+    scene.classList.toggle('has-long-title', name.length > 38);
     find('.game-hero-artwork').replaceChildren(picture(game, 'hero'));
-    $('hero-title').textContent = game.title;
+    $('hero-title').textContent = name;
     $('hero-title').href = $('view-runs').href = gameUrl(game.id);
     $('view-replays').href = gameUrl(game.id, 'replays');
-    find('.game-hero-meta').replaceChildren(...game.tags.split(' · ').map(textContent =>
-      Object.assign(document.createElement('li'), { textContent })));
+    const parts = game.tags.split(' · ');
+    const edition = parts.splice(game.year ? 2 : 1).join(' · ');
+    const meta = find('.game-hero-meta');
+    meta.replaceChildren(...parts.map(textContent => Object.assign(document.createElement('li'), { textContent })));
+    if (edition) meta.append(Object.assign(document.createElement('li'),
+      { className: 'hero-edition', title: edition, textContent: edition }));
     find('.game-hero-summary').textContent = game.summary;
-    find('.hero-carousel-count').textContent = (index + 1) + '/' + games.length;
+    $('slide-count').textContent = (index + 1) + '/' + games.length;
+    find('.hero-carousel-announcement').textContent = name + ', slide ' + (index + 1) + ' of ' + games.length;
     counts();
     schedule();
   }
   function filter() {
-    const query = $('search').value.trim().toLowerCase(), genre = $('genre').value;
+    const search = $('search').value, genre = $('genre').value;
     const activity = $('activity').value, sort = $('sort').value;
-    const list = titles.filter(game => game.title.toLowerCase().includes(query)
-      && (!genre || genre === game.genre) && (!activity || byGame.get(game.id)?.[activity]));
-    if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
-    if (sort === 'newest' || sort === 'oldest') list.sort((a, b) =>
-      Number(!a.year) - Number(!b.year) || (Number(a.year) - Number(b.year)) * (sort === 'oldest' ? 1 : -1));
-    const filtered = !!(query || activity || genre || sort !== 'featured');
+    const list = queryLibrary(titles, { search, genre, activity, sort }, byGame);
+    const filtered = !!(search.trim() || activity || genre || sort !== 'featured');
     toggle.dataset.filtered = String(filtered);
-    status.hidden = !filtered;
-    status.textContent = list.length + (list.length === 1 ? ' game' : ' games');
+    status.hidden = !filtered && $('filters').hidden;
+    status.textContent = 'Showing ' + list.length + ' of ' + titles.length + ' games';
+    find('.library-empty').hidden = !!list.length;
     $('open-tile').hidden = filtered;
     const nodes = list.map(game => {
       if (!cards.has(game.id)) cards.set(game.id, poster(game));
@@ -162,22 +185,36 @@ export function mountLibrary() {
   toggle.onclick = () => {
     $('filters').hidden = !$('filters').hidden;
     toggle.setAttribute('aria-expanded', String(!$('filters').hidden));
+    toggle.lastElementChild.classList.toggle('is-open', !$('filters').hidden);
+    filter();
+  };
+  $('filters').onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      toggle.click();
+      toggle.focus();
+    }
   };
   $('filters').oninput = filter;
   $('reset').onclick = () => {
     for (const input of $('filters').querySelectorAll('input,select')) input.value = input.id === 'sort' ? 'featured' : '';
     filter();
   };
-  $('prev').onclick = () => slide(-1);
-  $('next').onclick = () => slide(1);
-  $('rotate').onclick = () => { playing = !playing; schedule(); };
-  motion.onchange = () => { playing = !motion.matches; schedule(); };
-  for (const event of ['pointerenter', 'pointerleave']) find('.hero-actions').addEventListener(event, schedule);
-  scene.addEventListener('focusin', schedule);
-  scene.addEventListener('focusout', () => queueMicrotask(schedule));
+  $('prev').onclick = () => slide(-1, true);
+  $('next').onclick = () => slide(1, true);
+  $('rotate').onclick = () => { paused = !paused; schedule(); };
+  motion.onchange = () => { paused = motion.matches; schedule(); };
+  mobile.onchange = schedule;
+  scene.onpointerover = event => {
+    pointer = event.pointerType === 'mouse' && !event.target.closest('.hero-carousel-controls');
+    schedule();
+  };
+  scene.onpointerleave = () => { pointer = false; schedule(); };
+  scene.addEventListener('focusin', event => { focus = !event.target.closest('.hero-carousel-controls'); schedule(); });
+  scene.addEventListener('focusout', () => { focus = false; schedule(); });
   document.addEventListener('visibilitychange', schedule);
   window.addEventListener('scroll', scroll, { passive: true });
-  slide(0);
+  slide(0, requested >= 0);
   filter();
   if (location.hash === '#library') $('library').scrollIntoView({ behavior: 'instant' });
   scroll();

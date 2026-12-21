@@ -167,3 +167,15 @@ The hero and grid styles in `web/library.css` are adapted from ScummWEB's
 against the current site when refreshing the catalog. The static build folds
 the library into the existing CDN entry files. Keep the public module graph
 test in sync with the approved deployment policy.
+
+The display names in `web/library-query.js` distinguish original editions
+from remakes without changing game IDs. Its series and numeral ordering
+comes from ScummWEB's `lib/game-title-sort.mjs`. Compare the first hero,
+a manually selected slide, the mobile layout and the expanded filters
+with the deployed ScummWEB site when refreshing those components.
+
+`pnpm build` downloads the three public WOFF2 subsets pinned in
+`scripts/site-fonts.js` and checks their SHA-256 digests. The build requires
+access to fonts.gstatic.com and fails on missing or changed bytes. The
+development server can fall back to local fonts offline. Browsers never
+need to contact Google for fonts. See [font and icon sources](../web/fonts/README.md).

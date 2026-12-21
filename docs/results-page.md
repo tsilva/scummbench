@@ -3,7 +3,10 @@
 Choose **View runs** on a featured game or select its poster in **Game Library**.
 The full ScummWEB catalog appears even when a game requires an import in
 ScummWEB or has no benchmark data. The filter button opens title search,
-genre, sort and activity controls. Choose **With runs** to see only games
+genre, sort and activity controls. The count shows how many games match.
+Sort by featured order, title, release year, genre or studio. Unknown years
+appear last in either direction. Search also matches edition labels such
+as **SCI remake**. Press Escape to close the panel or **Reset** to clear it. Choose **With runs** to see only games
 with recorded evidence. **Open a replay** opens the recording browser.
 
 Each game has a shareable `?game=<slug>` page. **Runs** lists attempts with

@@ -6,7 +6,7 @@ import { spectatorResource } from './spectator.js';
 import { replayDownloads } from './replay-download.js';
 import { createResultsFeed } from './results-feed.js';
 
-export function startDashboard({ host = '127.0.0.1', port = 0, mcp, runsDirectory, registryDirectory } = {}) {
+export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, runsDirectory, registryDirectory } = {}) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Dashboard requires a loopback host.');
   const root = fileURLToPath(new URL('../web/', import.meta.url));
   const resultsFeed = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
@@ -54,6 +54,11 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, runsDirector
       if (watch && active.has(watch[1]) && Date.now() - refreshed < 15000) {
         const { type, data } = await spectatorResource(watch[1], watch[2]);
         response.writeHead(200, { 'Content-Type': type }).end(request.method === 'HEAD' ? undefined : data);
+        return;
+      }
+      if (fonts?.has(pathname)) {
+        response.writeHead(200, { 'Content-Type': 'font/woff2' });
+        response.end(request.method === 'HEAD' ? undefined : fonts.get(pathname));
         return;
       }
       const file = path.resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);

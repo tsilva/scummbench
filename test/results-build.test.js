@@ -1,3 +1,4 @@
+import { siteFonts } from '../scripts/site-fonts.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, cp, writeFile, readFile, rm, symlink } from 'node:fs/promises';
@@ -5,12 +6,22 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
+test('site font downloads reject substituted bytes and missing files', async () => {
+  await assert.rejects(siteFonts(async () => new Response('wrong bytes')), /Unexpected font bytes/);
+  await assert.rejects(siteFonts(async () => new Response(null, { status: 404 })), /HTTP 404/);
+});
+
 // Exercise the real publisher in an isolated checkout with no private artifacts.
 test('public build preserves unknown metrics and rejects extra output or linked assets', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'scummbench-public-build-'));
   try {
     await mkdir(path.join(root, 'scripts'));
     await cp(new URL('../scripts/build-results.js', import.meta.url), path.join(root, 'scripts/build-results.js'));
+    await writeFile(path.join(root, 'scripts/site-fonts.js'), `export const siteFonts = () => new Map([
+      ['/fonts/inter-variable.woff2', Buffer.from('body')],
+      ['/fonts/space-grotesk.woff2', Buffer.from('display')],
+      ['/fonts/space-grotesk-ext.woff2', Buffer.from('extended')],
+    ]);`);
     await cp(new URL('../web/', import.meta.url), path.join(root, 'web'), { recursive: true });
     await writeFile(path.join(root, 'package.json'), '{"type":"module"}');
     await mkdir(path.join(root, 'runs'));
@@ -25,6 +36,9 @@ test('public build preserves unknown metrics and rejects extra output or linked 
     const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
     assert.match(html, /<script type="module" src="\.\/app\.js">/);
     assert.match(html, /href=".\/replays.html"/);
+    assert.equal(html.match(/data:font\/woff2;base64,/g)?.length, 2);
+    assert.doesNotMatch(html, /fonts\.gstatic|fonts\/space-grotesk/);
+    assert.equal(await readFile(path.join(root, 'dist/fonts/inter-variable.woff2'), 'utf8'), 'body');
     // The CDN serves these ES modules from one immutable directory. A missing
     // dependency here would work on loopback but fail on the public homepage.
     const modules = new Set(['app.js', 'chart.js', 'results-model.js', 'live-results.js', 'sample-data.js']);

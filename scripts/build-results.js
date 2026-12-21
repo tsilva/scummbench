@@ -2,13 +2,14 @@ import { cp, mkdir, readFile, writeFile, lstat, readdir } from 'node:fs/promises
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { siteFonts } from './site-fonts.js';
 import { validateResults } from '../web/results-model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'dist');
 const data = validateResults(JSON.parse(await readFile(path.join(root, 'web/results.json'), 'utf8')));
 if (data.publication?.mode !== 'snapshot') throw new Error('Export a verified public results snapshot before building.');
-const files = ['library.js', 'catalog.js', 'library.css', 'replays.html', 'replays.js', 'replays.css', 'replay-model.js', 'watch.js', 'watch.css',
+const files = ['library.js', 'library-query.js', 'catalog.js', 'library.css', 'replays.html', 'replays.js', 'replays.css', 'replay-model.js', 'watch.js', 'watch.css',
   'index.html', 'styles.css', 'app.js', 'chart.js', 'results-model.js', 'live-results.js', 'sample-data.js', 'results.json', 'favicon.png', 'fonts'];
 async function inventory(directory, prefix = '') {
   const result = [];
@@ -37,16 +38,17 @@ for (const name of files) await cp(path.join(root, 'web', name), path.join(outpu
 // the library factory so existing instrumented app lines retain their positions.
 const read = name => readFile(path.join(output, name), 'utf8');
 const write = (name, value) => writeFile(path.join(output, name), value);
-const [app, catalog, model, library] = await Promise.all(['app.js', 'catalog.js', 'replay-model.js', 'library.js'].map(read));
+const [app, catalog, model, query, library] = await Promise.all(['app.js', 'catalog.js', 'replay-model.js', 'library-query.js', 'library.js'].map(read));
 const entry = app.replace(/^import\s+\{[^}]+\}\s+from\s+['"]\.\/library\.js['"];?$/m,
   'const { local: isLocal, gameHeader, gameUrl, mountLibrary, recordings } = createLibrary();');
 if (entry === app) throw new Error('Missing library entry');
 const declarations = source => source.replace(/^export /gm, '');
-const ui = declarations(library).replace(/^import .* from '\.\/(?:catalog|replay-model)\.js';$/gm, '');
+const ui = declarations(library).replace(/^import .* from '\.\/(?:catalog|replay-model|library-query)\.js';$/gm, '');
 await write('app.js', `${entry}
 function createLibrary() {
 ${declarations(catalog)}
 ${declarations(model)}
+${declarations(query)}
 ${ui}
 return { local, gameHeader, gameUrl, mountLibrary, recordings };
 }
@@ -55,6 +57,18 @@ await write('styles.css', await read('styles.css') + '\n' + await read('library.
 for (const name of ['index.html', 'replays.html']) {
   await write(name, (await read(name)).replace('  <link rel="stylesheet" href="./library.css">\n', ''));
 }
+// Only Inter is a standalone font in the registered CDN bundle. Keep the
+// display subsets in the document so they ship atomically with the library.
+const fonts = await siteFonts();
+await write('fonts/inter-variable.woff2', fonts.get('/fonts/inter-variable.woff2'));
+let html = await read('index.html');
+for (const [url, bytes] of fonts) {
+  if (url.startsWith('/fonts/space-grotesk')) {
+    if (!html.includes('.' + url)) throw new Error('Unlinked display font ' + url);
+    html = html.replace('.' + url, 'data:font/woff2;base64,' + bytes.toString('base64'));
+  }
+}
+await write('index.html', html);
 const commit = process.env.VERCEL_GIT_COMMIT_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Missing source commit identity');
 await writeFile(path.join(output, 'build-info.json'), JSON.stringify({ commit, results_revision: data.revision, records: data.diagnostics.discovered }) + '\n');

@@ -16,7 +16,25 @@
 <body>
   <header class="dashboard-nav dashboard-nav-home" data-scrolled>
     <div class="nav-cluster-left">
-      <a class="brand" href="./"><span>Scumm</span>Bench</a>
+      <div class="nav-brand-group">
+        <a class="nav-brand" href="./" aria-label="ScummBench home">
+          <svg class="nav-brand-logo" viewBox="0 0 324 54" width="324" height="54" aria-hidden="true">
+            <defs>
+              <clipPath id="scumm-prefix"><path d="M0 0h145l8 19 13 14v21H0Z"/></clipPath>
+              <linearGradient id="metal" x2="0" y2="1">
+                <stop stop-color="#f2f1ee"/><stop offset=".46" stop-color="#c5c4c0"/>
+                <stop offset=".5" stop-color="#aaa9a5"/><stop offset="1" stop-color="#deddd9"/>
+              </linearGradient>
+              <path id="bench-type" fill-rule="evenodd" d="M0 0H15Q27 0 27 11Q27 18 21 21Q28 23 28 31Q28 44 14 44H0ZM10 8V17H14Q18 17 18 12Q18 8 14 8ZM10 25V36H14Q19 36 19 30Q19 25 14 25ZM31 0H54V9H41V17H53V26H41V35H54V44H31ZM58 0H68L78 23V0H87V44H77L67 21V44H58ZM117 14H107Q107 8 104 8Q100 8 100 16V28Q100 36 104 36Q108 36 108 29H118Q118 45 104 45Q90 45 90 28V16Q90-1 104-1Q117-1 117 14ZM121 0H131V17H139V0H149V44H139V26H131V44H121Z"/>
+            </defs>
+            <g transform="translate(173 5) skewX(-5)" stroke-linejoin="round">
+              <use href="#bench-type" stroke="#42413e" stroke-width="9"/>
+              <use href="#bench-type" stroke="#777571" stroke-width="3" fill="url(#metal)"/>
+            </g>
+            <image clip-path="url(#scumm-prefix)" width="273" height="54" href="https://games.scummweb.tsilva.eu/site-assets/a82dca12613427643e1a0cadfbb4c9312c9a866272c13ab235cf7e2edc229209/logo-nav.png?v=a82dca12613427643e1a0cadfbb4c9312c9a866272c13ab235cf7e2edc229209"/>
+          </svg>
+        </a>
+      </div>
       <nav class="nav-links" aria-label="Browse">
         <a href="./#library">Library</a>
         <a href="https://scummweb.tsilva.eu/" rel="noreferrer" target="_blank">ScummWEB ↗</a>
