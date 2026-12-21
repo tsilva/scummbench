@@ -62,9 +62,14 @@ function watch(item, detail, select) {
     root.append(title, screen, metrics, bar, activity);
   }
 
-  let rows = [], visible = true;
-  const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
-  observer.observe(root);
+  let rows = [], visible = detail, submitted = run.actions;
+  // A focused stream follows the tab. Only grid thumbnails need viewport
+  // gating. A single callback may contain both exit and re-entry events.
+  const observer = detail ? null : new IntersectionObserver(entries => {
+    visible = entries.at(-1).isIntersecting;
+    if (visible) refresh();
+  });
+  observer?.observe(root);
   function poll(resource, interval, consume, onError) {
     const poller = new LiveResults({ interval, visible: () => !document.hidden && visible,
       async fetchResults(signal) {
@@ -116,6 +121,7 @@ function watch(item, detail, select) {
     if (!recovered && JSON.stringify(rows) === JSON.stringify(batch) && log.childNodes.length) return;
     rows = batch;
     const latest = rows.at(-1);
+    values[1].textContent = Math.max(submitted, latest?.n ?? 0).toLocaleString();
     if (latest) summary.textContent = '#' + latest.n + '  ' + description(latest) + ' · ' + latest.state;
     if (!detail) return;
     const recent = [...rows].reverse();
@@ -129,11 +135,18 @@ function watch(item, detail, select) {
     if (!rows.length) log.append(element('li', '', 'Waiting for first action'));
     placeMarker();
   }, () => { summary.textContent = signal.textContent = 'Action feed unavailable'; });
+  function refresh() {
+    if (document.hidden || !visible) return;
+    frames.refresh();
+    actions.refresh();
+  }
+  document.addEventListener('visibilitychange', refresh);
   const timer = setInterval(() => { time.textContent = elapsed(run.started_at); }, 1000);
   function stop() {
     stopped = true;
     clearInterval(timer);
-    observer.disconnect();
+    document.removeEventListener('visibilitychange', refresh);
+    observer?.disconnect();
     actions.stop(); frames.stop();
     status.textContent = 'Feed ended';
     status.classList.remove('connected');
@@ -142,7 +155,13 @@ function watch(item, detail, select) {
   function update(data) {
     const progress = data.points.at(-1)?.progress;
     values[0].textContent = progress == null ? 'Pending' : progress + '%';
-    values[1].textContent = data.actions.toLocaleString();
+    submitted = data.actions;
+    const latest = rows.at(-1)?.n ?? 0;
+    values[1].textContent = Math.max(submitted, latest).toLocaleString();
+    if (submitted > latest) {
+      signal.textContent = 'Refreshing actions…';
+      refresh();
+    }
     values[2].textContent = usd(data.api_equivalent_usd);
     fill.style.width = (progress ?? 0) + '%';
     if (!detail) return;
