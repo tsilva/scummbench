@@ -9,8 +9,10 @@ runtime and native progress map. Use only a trusted agent on the local host.
 
 Run `scummbench dashboard`. It serves the local results page and a Streamable
 HTTP MCP endpoint. Register once with `codex mcp add agentscumm --url http://127.0.0.1:47833/mcp`.
-Connect Codex after startup. Keep the process running while playing. Closing
-the browser tab is safe. Use `--port 0` for a disposable port and register
+Connect Codex after startup. Keep the process running while playing. Open
+the printed dashboard URL and select the game under **Live runs**. Dashboard
+games never open a native window. Closing the tab leaves the game running.
+Use `--port 0` for a disposable port and register
 the printed endpoint if you use a different port.
 
 By default the dashboard uses sibling AgentSCUMM and ScummWEB checkouts and

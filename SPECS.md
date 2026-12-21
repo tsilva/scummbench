@@ -89,7 +89,11 @@ Local full-game attempts refresh during play by default. Display provisional
 native progress, submitted actions and reported cumulative cost under the same
 run ID as the final result. Stale snapshots must expire. Keep live data out of
 public results and player observations. The loopback dashboard shows concurrent
-attempts by run ID and a read-only spectator for each active game. Use existing
+attempts by run ID and a read-only spectator for each active game. For games
+managed by dashboard MCP, **Live runs** is the only viewing interface. Suppress
+native windows on launch, restart and resume. Keep the frame source private
+and exclude native window controls from HTTP discovery and execution.
+Standalone stdio clients retain their viewer options. Use existing
 ScummWEB frames, recent sanitized actions and receipts, milestone progress and
 cumulative API-equivalent USD. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block

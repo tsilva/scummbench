@@ -104,7 +104,9 @@ test('ordinary MCP starts create independent benchmark sessions with no agent fl
   t.after(() => client.close());
   await client.connect();
   const status = async () => textResult(await client.call('status')).scummbench;
-  const tools = (await client.request('tools/list')).tools.map(tool => tool.name);
+  const catalog = (await client.request('tools/list')).tools;
+  assert.ok(catalog.find(tool => tool.name === 'session').inputSchema.properties.operation.enum.includes('open_viewer'));
+  const tools = catalog.map(tool => tool.name);
   assert.ok(!tools.includes('benchmark') && tools.includes('benchmark_usage'));
   assert.equal((await status()).run_id, null);
   const game = 'flight-of-the-amazon-queen';
@@ -112,6 +114,7 @@ test('ordinary MCP starts create independent benchmark sessions with no agent fl
   await Promise.all([client.call('session', start), client.call('session', start)]);
   const first = await status();
   assert.equal(first.mediated, true);
+  assert.equal(textResult(await client.call('status')).viewerOpen, true);
   assert.equal(first.agent.label, player.name);
   assert.deepEqual(await readdir(store), [first.run_id]);
   const usage = { batch: 1, run_id: first.run_id, calls: [{ model: 'fixture', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2 }] };
@@ -335,7 +338,10 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
     assert.ok(id);
     assert.equal((await response.json()).result.protocolVersion, init.params.protocolVersion);
     const rpc = async (method, params) => (await (await request({ jsonrpc: '2.0', id: 2, method, params }, id)).json()).result;
-    assert.ok((await rpc('tools/list')).tools.some(tool => tool.name === 'session'));
+    const session = (await rpc('tools/list')).tools.find(tool => tool.name === 'session');
+    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'close']);
+    assert.ok(!('session_id' in session.inputSchema.properties));
+    assert.doesNotMatch(session.description, /open_viewer|close_viewer/);
     const call = (name, args) => rpc('tools/call', { name, arguments: args, _meta: { 'scummbench.dev/usage': { calls: ['forged'] } } });
     return { id, call, status: async () => textResult(await call('status')),
       end: () => fetch(url, { method: 'DELETE', headers: { 'mcp-session-id': id } }) };
@@ -343,8 +349,33 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
   const a = await initialize(), b = await initialize();
   const start = { operation: 'start', game: 'flight-of-the-amazon-queen', run_id: scope };
   assert.equal((await a.call('session', { ...start, run_id: '../outside' })).isError, true);
-  assert.equal((await a.call('session', start)).isError, false);
+  const launched = await a.call('session', start);
+  assert.equal(launched.isError, false);
+  assert.ok(!('viewerUrl' in textResult(launched)));
+  for (const operation of ['open_viewer', 'close_viewer']) {
+    const blocked = await a.call('session', { operation, session_id: scope });
+    assert.equal(blocked.isError, true);
+    assert.match(blocked.content[0].text, /ScummBench dashboard/);
+  }
+  const invalid = await a.call('session', { ...start, session_id: scope });
+  assert.equal(invalid.isError, true);
+  assert.doesNotMatch(invalid.content[0].text, /viewerUrl/);
   const current = await a.status();
+  assert.equal(current.viewerOpen, false);
+  assert.equal(current.scummbench.spectator, 'dashboard');
+  assert.ok(!('viewerUrl' in current));
+  const frame = new URL('/api/live/' + current.scummbench.run_id + '/frame', url);
+  let response;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    await (await fetch(new URL('/api/results', url))).json();
+    response = await fetch(frame);
+    if (response.ok) break;
+    await response.body?.cancel();
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [255, 216, 1, 255, 217]);
   assert.equal(current.scummbench.agent.commit_id, first);
   assert.equal(current.scummbench.agent.dirty, false);
   assert.equal((await b.status()).scummbench.run_id, null);
@@ -377,6 +408,8 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
   assert.equal((await request(init, a.id)).status, 404);
   await b.call('session', { ...start, mode: 'continue' });
   const resumed = await b.status();
+  assert.equal(resumed.viewerOpen, false);
+  assert.equal(resumed.scummbench.spectator, 'dashboard');
   assert.equal(resumed.dataDir, current.dataDir);
   assert.equal(resumed.scummbench.agent.version, '1.0.1');
   await b.end();

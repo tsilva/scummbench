@@ -83,6 +83,12 @@ beside each action is its batch submission time. States change when a receipt
 arrives. A confirmed click can belong to an earlier scene. **All live runs**
 returns to the grid. **Results** opens the historical charts and attempts.
 
+For games started through the dashboard's MCP endpoint, watch exclusively
+in **Live runs**. The worker starts with `--no-viewer`. The HTTP `session`
+tool accepts only `start` and `close`. The dashboard reports
+`status.scummbench.spectator` as `dashboard` and `viewerOpen` as false
+even while streaming. Standalone stdio still supports native windows.
+
 Live images are sampled from ScummWEB's existing cropped frame history.
 The grid polls about once per second and the detail view up to eight times
 per second. Hidden tabs and offscreen cards pause polling. The feed can

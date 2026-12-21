@@ -1,4 +1,6 @@
 // Synthetic game transport. No commercial assets, browser, or solution recipe.
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -16,6 +18,22 @@ let ready = false, captured = false, game, acts = 0;
 const full = (Boolean(values['evaluation-log']) && values['stop-condition'] === undefined)
   || (mode === 'scummweb' && Boolean(values['data-dir']));
 let sessionId = 'synthetic-session';
+// The private frame source remains available with native windows disabled.
+let viewerUrl;
+if (mode === 'scummweb' && values['no-viewer']) {
+  const feed = createServer((req, res) => {
+    const status = { game, sessionId, phase: 'ready' };
+    if (req.url.endsWith('/status')) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      ...status, frame: { ...status, timestamp: new Date().toISOString(), id: 'abc' } }));
+    else if (req.url.endsWith('/frame/abc')) res.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      .end(Buffer.from([255, 216, 1, 255, 217]));
+    else res.writeHead(404).end();
+  });
+  feed.listen(0, '127.0.0.1');
+  await once(feed, 'listening');
+  feed.unref();
+  viewerUrl = 'http://127.0.0.1:' + feed.address().port + '/' + 'c'.repeat(48) + '/';
+}
 async function journal(row) {
   const dir = path.join(values['data-dir'], 'runs');
   await mkdir(dir, { recursive: true });
@@ -31,17 +49,25 @@ const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUh
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (method === 'initialize') reply(id, { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'synthetic', version: '1' } });
-  if (method === 'tools/list') reply(id, { tools: ['session', 'status', 'act', 'observe', 'list_games'].map(name => ({ name })) });
+  if (method === 'tools/list') reply(id, { tools: [
+    { name: 'session', description: 'start, close, open_viewer, close_viewer', inputSchema: { type: 'object', properties: {
+      operation: { enum: ['start', 'close', 'open_viewer', 'close_viewer'] }, session_id: { type: 'string' },
+      run_id: { type: 'string' } } } },
+    ...['status', 'act', 'observe', 'list_games'].map(name => ({ name })),
+  ] });
   if (method !== 'tools/call') continue;
   if (params.name === 'list_games') reply(id, text({ games: [
     { slug: 'flight-of-the-amazon-queen' }, { slug: 'beneath-a-steel-sky', launchable: false },
   ] }));
-  if (params.name === 'status') reply(id, text({ ...(ready && { sessionId, dataDir: values['data-dir'] }), phase: ready ? (mode === 'startup' ? 'loading' : 'ready') : 'idle', game,
+  if (params.name === 'status') reply(id, text({ viewerOpen: ready && !values['no-viewer'], ...(ready && { viewerUrl, sessionId, dataDir: values['data-dir'] }), phase: ready ? (mode === 'startup' ? 'loading' : 'ready') : 'idle', game,
     dimensions: { width: mode === 'dimensions' || (mode === 'transient' && !captured) ? 960 : 651, height: 490 }, sourceRevision: revision }));
   if (params.name === 'session') {
+    if (params.arguments.operation === 'start' && params.arguments.session_id) {
+      reply(id, { ...text({ error: 'invalid session_id', status: { viewerUrl } }), isError: true }); continue;
+    }
     if (params.arguments.operation === 'close') { ready = false; reply(id, text({})); continue; }
     if (ready && !params.arguments.restart && game === params.arguments.game) {
-      reply(id, text({ sessionId, game, dataDir: values['data-dir'] })); continue;
+      reply(id, text({ viewerUrl, sessionId, game, dataDir: values['data-dir'] })); continue;
     }
     game = params.arguments.game;
     sessionId = params.arguments.run_id ?? 'synthetic-session';
@@ -50,7 +76,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (mode === 'missing') await journal({ type: 'progress-error' });
       else await progress(0, mode === 'prewon');
     }
-    ready = true; reply(id, text({ sessionId, game, dataDir: values['data-dir'] }));
+    ready = true; reply(id, text({ viewerUrl, sessionId, game, dataDir: values['data-dir'] }));
   }
   if (params.name === 'observe') { captured = true; reply(id, { content: [image] }); }
   if (params.name === 'act') {
