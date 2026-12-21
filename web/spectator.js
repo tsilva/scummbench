@@ -1,3 +1,4 @@
+import { attachSpectator } from './app.js';
 import { LiveResults } from './live-results.js';
 import { usd } from './chart.js';
 
@@ -176,7 +177,7 @@ function watch(item, detail, select) {
   return { root, stop, update };
 }
 
-export function mount() {
+function mount(params) {
   const style = document.createElement('link');
   style.rel = 'stylesheet'; style.href = './spectator.css';
   document.head.append(style);
@@ -192,7 +193,6 @@ export function mount() {
   const grid = element('div', 'watch-grid');
   panel.append(back, message, grid);
   main.append(nav, panel, results);
-  const params = new URLSearchParams(location.search);
   let page = params.has('watch') ? 'live' : params.has('game') || params.has('benchmark') ? 'results' : null;
   let active = [], selected = params.get('watch') || undefined, all = [], lastMode, demo;
   const screens = new Map();
@@ -244,3 +244,5 @@ export function mount() {
     draw();
   };
 }
+
+attachSpectator(mount);

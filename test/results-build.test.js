@@ -22,6 +22,10 @@ test('public build preserves unknown metrics and rejects extra output or linked 
     const source = JSON.parse(await readFile(path.join(root, 'web/results.json')));
     const published = JSON.parse(await readFile(path.join(root, 'dist/results.json')));
     assert.deepEqual(published, source);
+    const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
+    assert.match(html, /<script type="module" src="\.\/app\.js">/);
+    assert.doesNotMatch(html, /spectator\.(js|css)/);
+    assert.doesNotMatch(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /spectator\.(js|css)/);
     for (const name of ['spectator.js', 'spectator.css']) {
       await assert.rejects(readFile(path.join(root, 'dist', name)), { code: 'ENOENT' });
     }

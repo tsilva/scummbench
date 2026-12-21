@@ -47,7 +47,11 @@ export function startDashboard({ host = '127.0.0.1', port = 0, runsDirectory, re
       }
       const file = path.resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);
       if (!file.startsWith(root) || !mime[path.extname(file)]) { response.writeHead(404); response.end('Not found'); return; }
-      const content = await readFile(file);
+      // Only the loopback server boots the spectator. The hosted page starts
+      // directly at app.js and publishes no local-only modules.
+      const content = file === path.join(root, 'index.html')
+        ? (await readFile(file, 'utf8')).replace('src="./app.js"', 'src="./spectator.js"')
+        : await readFile(file);
       response.setHeader('Content-Type', mime[path.extname(file)]);
       response.writeHead(200); response.end(request.method === 'HEAD' ? undefined : content);
     } catch { response.writeHead(404); response.end('Not found'); }

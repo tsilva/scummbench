@@ -128,6 +128,9 @@ test('dashboard serves the local explorer on loopback and refuses writes', async
   const page = await fetch(url);
   assert.equal(page.status, 200);
   const html = await page.text();
+  assert.match(html, /<script type="module" src="\.\/spectator\.js">/);
+  const localModule = await (await fetch(url + 'spectator.js')).text();
+  assert.match(localModule, /from '\.\/app\.js'/);
   assert.match(html, /Progress vs actions/);
   assert.match(html, /Full-game attempts/);
   assert.match(html, /Total API cost/);

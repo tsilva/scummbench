@@ -10,6 +10,13 @@ const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scum
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
 let spectator;
+// The loopback entry point attaches after the first results load. Keep the
+// public module graph independent of private dashboard assets.
+export function attachSpectator(mount) {
+  if (!isLocal || state.data.publication) return;
+  spectator = mount(parameters);
+  spectator(state.data, state.demo, feedStale);
+}
 let loadRevision = 0, preferCost = true;
 let pendingData, feedStale = false;
 let followNew = !state.benchmark, preferredGame = state.game, followedId, inspectedId;
@@ -152,9 +159,6 @@ async function load(demo) {
       data = await fetchResults();
     }
     if (revision !== loadRevision) return;
-    if (isLocal && !demo && !data.publication && !spectator) {
-      spectator = (await import('./spectator.js')).mount();
-    }
     state.data = validateResults(data); state.demo = demo;
     render();
     if (!demo) live.start();
