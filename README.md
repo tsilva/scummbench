@@ -6,6 +6,13 @@
   <!-- repo-tagline:end -->
 </p>
 
+<p align="center">
+  <a href="https://github.com/tsilva/scummbench/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/tsilva/scummbench/ci.yml?branch=main&amp;label=CI" alt="CI workflow status on main" /></a>
+  <a href="https://github.com/tsilva/scummbench/actions/workflows/production-delivery.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/tsilva/scummbench/production-delivery.yml?branch=main&amp;label=Deploy" alt="Production delivery workflow status on main" /></a>
+  <a href="https://github.com/tsilva/scummbench/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/Python-%E2%89%A53.11-blue" alt="Python 3.11 or newer" /></a>
+  <a href="https://github.com/tsilva/scummbench/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522-blue" alt="Node.js ≥22" /></a>
+</p>
+
 # ScummBench
 
 ScummBench measures how far an agent gets in an adventure game and how much
