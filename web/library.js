@@ -315,7 +315,7 @@ export function mountLibrary() {
   const screenshots = mountScreenshots();
   const recent = mountRecent(selectPoster, motion);
   let selected = gamesById.get(slideId()) ?? games[0];
-  let paused = motion.matches, pointer = false, focus = false, replayRows;
+  let paused = motion.matches, pointer = false, focus = false;
   let progress = find('.hero-carousel-ring-progress');
   let titles = games;
   const cards = new Map();
@@ -338,8 +338,18 @@ export function mountLibrary() {
   background.observe(grid);
   function counts() {
     const id = selected.id;
-    const { live, replays } = byGame.get(id) ?? {};
-    $('replay-label').textContent = replayRows ? 'Replays (' + replays + ')' : 'Replays';
+    const { live, runs } = byGame.get(id) ?? {};
+    const link = $('view-runs');
+    link.classList.toggle('game-unavailable', !runs);
+    if (runs) {
+      link.href = gameUrl(id);
+      link.removeAttribute('aria-disabled');
+      $('runs-label').textContent = 'View runs (' + runs + ')';
+    } else {
+      link.removeAttribute('href');
+      link.setAttribute('aria-disabled', 'true');
+      $('runs-label').textContent = runs === 0 ? 'No runs yet' : 'View runs';
+    }
     $('view-live').hidden = !live;
     $('view-live').href = gameUrl(id, 'live');
     $('view-live').textContent = live + (live === 1 ? ' live run →' : ' live runs →');
@@ -388,8 +398,7 @@ export function mountLibrary() {
     if (game.hero) art.replaceChildren(picture(game, 'hero'));
     else art.replaceChildren();
     $('hero-title').textContent = name;
-    $('hero-title').href = $('view-runs').href = gameUrl(game.id);
-    $('view-replays').href = gameUrl(game.id, 'replays');
+    $('hero-title').href = gameUrl(game.id);
     const parts = game.tags?.split(' · ') ?? [];
     const edition = parts.splice(game.year ? 2 : 1).join(' · ');
     const meta = find('.game-hero-meta');
@@ -474,12 +483,11 @@ export function mountLibrary() {
   if (location.hash === '#library') $('library').scrollIntoView({ behavior: 'instant' });
   scroll();
   return (data, rows) => {
-    const results = data.games;
+    const results = data?.games ?? [];
     const active = local ? results.reduce((sum, game) => sum + game.benchmarks.reduce((total, version) =>
       total + version.runs.filter(run => run.live).length, 0), 0) : 0;
     $('all-live').hidden = !active;
     $('all-live').textContent = 'Live (' + active + ')';
-    replayRows = rows;
     $('activity').querySelector('[value="replays"]').disabled = !rows;
     const library = new Map(games.map(game => [game.id, game]));
     for (const { id, label } of [...results, ...(rows ?? []).map(row => ({ id: row.game }))]) {
@@ -489,7 +497,7 @@ export function mountLibrary() {
     for (const { id } of titles) {
       const runs = results.find(item => item.id === id)?.benchmarks.flatMap(item => item.runs) ?? [];
       byGame.set(id, { live: local ? runs.filter(run => run.live).length : 0,
-        runs: runs.length, replays: rows?.filter(row => row.game === id).length ?? 0 });
+        runs: data ? runs.length : undefined, replays: rows?.filter(row => row.game === id).length ?? 0 });
     }
     recent(results, library);
     const requested = library.get(slideId());

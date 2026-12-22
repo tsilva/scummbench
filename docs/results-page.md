@@ -2,8 +2,9 @@
 
 Select a poster in **Game Library** to scroll to the game's hero and pause
 the slideshow. The link `?slide=<slug>` opens the same hero. Choose the title
-or **View runs** for results, or **Replays** for recordings. **Library** returns
-to the grid with your filters intact.
+or **View runs (N)** for results across benchmark versions. Games with no
+runs show a disabled **No runs yet** button. **Browse games** and **Library**
+return to the grid with your filters intact.
 
 **Readme / License** opens the selected game's notice on ScummWEB when
 available. Select a screenshot to enlarge it, use the left and right arrow

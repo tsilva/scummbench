@@ -80,7 +80,9 @@ and statistically powered model comparisons require later validation.
 The homepage shows the full ScummWEB recognized catalog independently of
 playability, local ownership or available results. Selecting a library poster
 scrolls to that game's paused hero and preserves library filters. The hero
-title and View runs open the game's Runs page. Where ScummWEB provides them,
+title opens the game's Runs page. View runs shows the game's run count and
+opens the same page. With zero runs it is gray, disabled and labeled No runs yet.
+Browse games returns to the filtered library. Where ScummWEB provides them,
 show the game's screenshots and a link to its readme or license. Recently
 Played orders games by latest recorded run and keeps missing progress unknown.
 Preserve distinct catalog and benchmark identities,

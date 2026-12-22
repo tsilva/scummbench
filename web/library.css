@@ -552,6 +552,13 @@ button.nav-icon-link {
   background: #4fbe43;
 }
 
+.hero-actions .launch-button.game-unavailable {
+  background: rgba(43, 43, 43, 0.82);
+  color: #b6b6b6;
+  cursor: default;
+  transform: none;
+}
+
 .hero-stage-library .secondary-button {
   height: var(--hero-action-height);
   min-height: var(--hero-action-height);

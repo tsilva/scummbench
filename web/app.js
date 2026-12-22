@@ -24,7 +24,7 @@ async function refreshRecordings() {
     const rows = await recordings();
     if (state.demo) return;
     replayRows = rows;
-    if (home) library(state.data, rows);
+    if (home) render();
     else {
       const count = rows.filter(row => !state.game || row.game === state.game).length;
       $('replays-link').textContent = 'Replays (' + count + ')';
@@ -56,7 +56,8 @@ function dialogReplay(id) {
 }
 const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scummbench.tsilva.eu'
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
-const state = { data: { schema_version: 1, games: [] }, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
+const unavailableResults = { schema_version: 1, games: [] };
+const state = { data: unavailableResults, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
 let spectator;
 // The loopback entry point attaches after the first results load. Keep the
 // public module graph independent of private dashboard assets.
@@ -160,7 +161,8 @@ function renderAttempts(attempts, charted) {
 }
 
 function render() {
-  if (home) { library(state.data, replayRows); return; }
+  // Recordings can load before results. Only a successful feed can confirm zero runs.
+  if (home) { library(state.data === unavailableResults ? null : state.data, replayRows); return; }
   const available = state.data.games;
   const scoped = state.game ? available.filter(game => game.id === state.game) : available;
   const active = scoped.flatMap(game => game.benchmarks.flatMap(version => version.runs.filter(run => run.live)));
@@ -253,7 +255,7 @@ async function load(demo) {
   } catch {
     if (revision !== loadRevision) return;
     // Clear the previous chart rather than showing stale or mislabelled results.
-    state.data = { schema_version: 1, games: [] }; state.demo = demo;
+    state.data = unavailableResults; state.demo = demo;
     render();
     $('empty-title').textContent = 'Results are unavailable';
     $('empty-description').textContent = 'The results could not be read. Please try again.';

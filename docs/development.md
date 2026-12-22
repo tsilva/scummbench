@@ -183,8 +183,10 @@ with the deployed ScummWEB site when refreshing those components.
 For a navigation check, filter for `VGA remake`, focus its poster and press
 Enter. Verify that the hero scrolls into view, has focus on its title and
 stays paused on the VGA edition. Back should restore the filtered grid.
-Open the poster in a new tab and check that the title, **View runs** and
-**Replays** target the same edition. Repeat a poster selection at mobile width.
+Check that **Browse games** returns to the filtered grid. Select a game with
+runs and verify **View runs (N)** shows the total across versions and targets
+the same edition as the title. Switch to a game without runs and confirm
+**No runs yet** is gray and cannot navigate. Repeat at mobile width.
 
 The catalog sync uses ScummWEB's image helpers for responsive posters, heroes
 and screenshot URLs. It preserves complete AVIF source sets with WebP fallbacks
