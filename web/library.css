@@ -155,6 +155,15 @@ button.nav-icon-link {
   white-space: nowrap;
 }
 
+.artwork-placeholder:not([data-artwork-loaded]) {
+  background-image: var(--artwork-placeholder);
+  background-size: var(--artwork-fit, contain);
+  background-position: var(--artwork-position, center);
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-clip: content-box;
+}
+
 .section-mark {
   color: var(--accent-strong);
 }
@@ -455,6 +464,17 @@ button.nav-icon-link {
   transition:
     filter 320ms ease,
     transform 320ms ease;
+}
+
+.poster-media-image.artwork-placeholder {
+  /* Reuse the inline preview to fill the space around the full cover. */
+  background: var(--poster-backdrop);
+}
+
+.poster-media-image.artwork-placeholder:not([data-artwork-loaded]) {
+  background:
+    var(--artwork-placeholder) var(--artwork-position) / var(--artwork-fit) no-repeat,
+    var(--poster-backdrop);
 }
 
 .poster-card:hover .poster-media-image,
@@ -937,7 +957,6 @@ button.nav-icon-link {
 .hero-actions a { pointer-events: auto; }
 .hero-actions #view-live { grid-column: 2; grid-row: 2; color: var(--green); width: fit-content; }
 #view-live:hover { text-decoration: underline; }
-.poster-media-image { background: center / cover no-repeat; }
 .poster-entry .library-add-card { overflow-wrap: anywhere; padding: 1rem; }
 .library-controls input { padding-right: 1rem; }
 .library-controls #reset { min-height: 2.75rem; }

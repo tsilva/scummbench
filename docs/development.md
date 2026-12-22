@@ -185,10 +185,22 @@ and screenshot URLs. It preserves complete AVIF source sets with WebP fallbacks
 and links to published game notices. The screenshot viewer and recent games
 rail adapt `app/home-shell/game-screenshots.js` and `app/recent-games-rail.js`.
 Check screenshot navigation, the return to the grid after the results load,
-and full-color covers on touch screens. No artwork or save data is copied.
+and full-color covers on touch screens. Do not commit artwork or save data.
+
+The static build and development preview read ScummWEB's public
+`data/artwork-storage.json` from the revision pinned in `scripts/site-artwork.js`.
+When updating the catalog, review the manifest and refresh its commit and
+SHA-256 together. The build verifies the bytes and embeds only the small
+previews for referenced images. It resolves WebP fallback keys to the
+original metadata without changing the catalog's image URLs. The background
+and loading styles come from ScummWEB's `app/styles/base.css` and
+`app/styles/home-shell.css`. Check the green focus ring and the Pajama Sam 2,
+Putt-Putt Saves the Zoo, Putt-Putt Travels Through Time and Freddi Fish 4
+demo covers after a refresh.
 
 `pnpm build` downloads the three public WOFF2 subsets pinned in
 `scripts/site-fonts.js` and checks their SHA-256 digests. The build requires
-access to fonts.gstatic.com and fails on missing or changed bytes. The
-development server can fall back to local fonts offline. Browsers never
-need to contact Google for fonts. See [font and icon sources](../web/fonts/README.md).
+access to fonts.gstatic.com and raw.githubusercontent.com and fails on
+missing or changed bytes. Offline development can use local fonts and omit
+the previews. Visitors need no requests to Google for fonts or GitHub for
+previews. See [font and icon sources](../web/fonts/README.md).

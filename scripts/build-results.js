@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { siteFonts } from './site-fonts.js';
+import { siteArtwork } from './site-artwork.js';
 import { validateResults } from '../web/results-model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -38,7 +39,10 @@ for (const name of files) await cp(path.join(root, 'web', name), path.join(outpu
 // the library factory so existing instrumented app lines retain their positions.
 const read = name => readFile(path.join(output, name), 'utf8');
 const write = (name, value) => writeFile(path.join(output, name), value);
-const [app, catalog, model, query, library] = await Promise.all(['app.js', 'catalog.js', 'replay-model.js', 'library-query.js', 'library.js'].map(read));
+const [app, catalog, model, query, source] = await Promise.all(['app.js', 'catalog.js', 'replay-model.js', 'library-query.js', 'library.js'].map(read));
+const [withArtwork, fonts] = await Promise.all([siteArtwork(), siteFonts()]);
+const library = withArtwork(source);
+await write('library.js', library);
 const entry = app.replace(/^import\s+\{[^}]+\}\s+from\s+['"]\.\/library\.js['"];?$/m,
   'const { local: isLocal, gameHeader, gameUrl, mountLibrary, recordings } = createLibrary();');
 if (entry === app) throw new Error('Missing library entry');
@@ -59,7 +63,6 @@ for (const name of ['index.html', 'replays.html']) {
 }
 // Only Inter is a standalone font in the registered CDN bundle. Keep the
 // display subsets in the document so they ship atomically with the library.
-const fonts = await siteFonts();
 await write('fonts/inter-variable.woff2', fonts.get('/fonts/inter-variable.woff2'));
 let html = await read('index.html');
 for (const [url, bytes] of fonts) {

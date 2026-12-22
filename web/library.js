@@ -26,11 +26,38 @@ export async function recordings() {
   if (!response.ok) throw new Error('Recordings unavailable');
   return (await response.json()).filter(row => runId.test(row.id));
 }
+// The static build and development preview fill this from ScummWEB's manifest.
+const artworkPreviews = {};
+
+// ScummWEB home-shell/artwork-image-props.mjs and decorative-image.js, 9732e0b0.
+function getArtworkPlaceholderStyle({ placeholder, width, height }) {
+  if (!placeholder) return undefined;
+  // The encoded preview rounds to whole pixels. Restore the source's exact
+  // aspect ratio so background-size and object-fit calculate the same crop.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="100%" height="100%" preserveAspectRatio="none" href="data:image/webp;base64,${placeholder}"/></svg>`;
+  return { "--artwork-placeholder": `url("data:image/svg+xml,${encodeURIComponent(svg)}")` };
+}
+
+function clearPlaceholder(image) {
+  if (image?.complete && image.naturalWidth) image.dataset.artworkLoaded = "true";
+}
+
+function applyPreview(element, path) {
+  const preview = getArtworkPlaceholderStyle(artworkPreviews[path] ?? {});
+  if (!preview) return;
+  element.classList.add('artwork-placeholder');
+  element.style.setProperty('--artwork-placeholder', preview['--artwork-placeholder']);
+  if (element instanceof HTMLImageElement) {
+    element.addEventListener('load', () => clearPlaceholder(element), { once: true });
+  }
+}
+
 const sources = set => set.split(', ').map(path => artwork + path).join(', ');
 function picture(game, type, recent = false) {
   const hero = type === 'hero';
   const img = new Image();
   img.className = hero ? 'game-hero-image' : recent ? 'recent-game-cover' : 'poster-media-image';
+  applyPreview(img, game[type]);
   img.alt = '';
   img.referrerPolicy = 'no-referrer';
   img.fetchPriority = hero ? 'high' : 'auto';
@@ -56,7 +83,6 @@ function picture(game, type, recent = false) {
       img.style.setProperty('--artwork-fit', 'cover');
       img.style.setProperty('--artwork-position', game.posterImagePosition);
     }
-    if (!recent) img.onload = () => { img.style.backgroundImage = 'url("' + img.currentSrc + '")'; };
   }
   img.onerror = () => {
     const source = wrapper.querySelector('source');
@@ -133,6 +159,7 @@ function mountScreenshots() {
   function imageAt(index, full) {
     const shot = shots[index];
     const img = new Image(shot.width, shot.height);
+    applyPreview(img, shot.src);
     img.alt = title + ' screenshot ' + (index + 1);
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
@@ -147,7 +174,10 @@ function mountScreenshots() {
   function loadStrip() {
     observer?.disconnect();
     Array.from(strip.children).forEach((button, index) => {
-      if (!button.firstChild) button.append(imageAt(index, false));
+      if (!button.firstChild) {
+        button.append(imageAt(index, false));
+        button.style.removeProperty('--artwork-placeholder');
+      }
     });
   }
   const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
@@ -195,6 +225,7 @@ function mountScreenshots() {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'game-screenshot-thumb';
+      applyPreview(button, shot.src);
       button.setAttribute('aria-label', 'View ' + title + ' screenshot ' + (index + 1));
       button.setAttribute('aria-controls', viewer.id);
       button.setAttribute('aria-expanded', 'false');

@@ -1,4 +1,5 @@
 import { siteFonts } from '../scripts/site-fonts.js';
+import { catalogPreviews, siteArtwork } from '../scripts/site-artwork.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, cp, writeFile, readFile, rm, symlink } from 'node:fs/promises';
@@ -11,12 +12,41 @@ test('site font downloads reject substituted bytes and missing files', async () 
   await assert.rejects(siteFonts(async () => new Response(null, { status: 404 })), /HTTP 404/);
 });
 
+test('artwork previews follow WebP fallbacks and include only catalog images', () => {
+  const cover = { width: 90, height: 120, placeholder: 'cover' };
+  const hero = { width: 160, height: 90, placeholder: 'hero' };
+  const shot = { width: 64, height: 48, placeholder: 'shot' };
+  const manifest = {
+    files: {
+      cover: { key: 'artwork/cover.webp', ...cover },
+      hero: { key: 'artwork/hero.webp', ...hero },
+      original: { key: 'artwork/source.png', ...shot },
+      fallback: { key: 'artwork/shot.webp' },
+      unrelated: { key: 'artwork/other.webp', ...cover },
+    },
+    images: { original: { fallback: 'fallback' } },
+  };
+  const game = { poster: 'cover.webp', hero: 'hero.webp', screenshots: [{ src: 'shot.webp?v=1' }] };
+  assert.deepEqual(catalogPreviews(manifest, [game, game]), {
+    'cover.webp': cover, 'hero.webp': hero, 'shot.webp?v=1': shot,
+  });
+  delete manifest.files.original.placeholder;
+  assert.throws(() => catalogPreviews(manifest, [game]), /Missing ScummWEB preview/);
+});
+
+test('production rejects missing or modified artwork manifests', async () => {
+  await assert.rejects(siteArtwork(async () => new Response(null, { status: 404 })), /HTTP 404/);
+  await assert.rejects(siteArtwork(async () => new Response('{}')), /Unexpected artwork manifest bytes/);
+});
+
 // Exercise the real publisher in an isolated checkout with no private artifacts.
 test('public build preserves unknown metrics and rejects extra output or linked assets', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'scummbench-public-build-'));
   try {
     await mkdir(path.join(root, 'scripts'));
     await cp(new URL('../scripts/build-results.js', import.meta.url), path.join(root, 'scripts/build-results.js'));
+    await writeFile(path.join(root, 'scripts/site-artwork.js'), `export const siteArtwork = () => source =>
+      source.replace('const artworkPreviews = {};', 'const artworkPreviews = {"sample":"synthetic-preview"};');`);
     await writeFile(path.join(root, 'scripts/site-fonts.js'), `export const siteFonts = () => new Map([
       ['/fonts/inter-variable.woff2', Buffer.from('body')],
       ['/fonts/space-grotesk.woff2', Buffer.from('display')],
@@ -53,6 +83,11 @@ test('public build preserves unknown metrics and rejects extra output or linked 
     assert.doesNotMatch(html, /href="\.\/library.css"/);
     assert.match(await readFile(path.join(root, 'dist/styles.css'), 'utf8'), /\.game-hero-scene/);
     assert.match(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /function mountLibrary/);
+    for (const name of ['app.js', 'library.js']) {
+      const code = await readFile(path.join(root, 'dist', name), 'utf8');
+      assert.match(code, /synthetic-preview/);
+      assert.doesNotMatch(code, /raw\.githubusercontent\.com/);
+    }
     for (const file of ['watch.css', 'watch.js', 'replay-model.js', 'replays.html', 'replays.js', 'replays.css']) {
       const content = await readFile(path.join(root, 'dist', file), 'utf8');
       assert.doesNotMatch(content, /api\/live|viewerUrl|SCUMMBENCH_REPLAY_ENDPOINT|recording.jsonl/);

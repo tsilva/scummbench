@@ -6,7 +6,7 @@ import { spectatorResource } from './spectator.js';
 import { replayDownloads } from './replay-download.js';
 import { createResultsFeed } from './results-feed.js';
 
-export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, runsDirectory, registryDirectory } = {}) {
+export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, withArtwork, runsDirectory, registryDirectory } = {}) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Dashboard requires a loopback host.');
   const root = fileURLToPath(new URL('../web/', import.meta.url));
   const resultsFeed = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
@@ -65,9 +65,10 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, runsD
       if (!file.startsWith(root) || !mime[path.extname(file)]) { response.writeHead(404); response.end('Not found'); return; }
       // Only the loopback server boots the spectator. The hosted page starts
       // directly at app.js and publishes no local-only modules.
-      const content = file === path.join(root, 'index.html')
+      let content = file === path.join(root, 'index.html')
         ? (await readFile(file, 'utf8')).replace('src="./app.js"', 'src="./spectator.js"')
         : await readFile(file);
+      if (withArtwork && file === path.join(root, 'library.js')) content = withArtwork(content.toString('utf8'));
       response.setHeader('Content-Type', mime[path.extname(file)]);
       response.writeHead(200); response.end(request.method === 'HEAD' ? undefined : content);
     } catch { if (!response.headersSent) response.writeHead(404).end('Not found'); }
