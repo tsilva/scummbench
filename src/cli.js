@@ -15,6 +15,7 @@ const taskFile = path.join(root, 'tasks/queen/hotel-laundry.v1.json');
 const help = `ScummBench development runner (Node.js 22+)
 
   scummbench run --game queen --agent observer
+  scummbench headless --games DIR --game TARGET [--game TARGET] --agent NAME|PATH [--scummweb DIR] [--jobs N] [--replay-jobs N] [--turns N] [--out DIR]
   scummbench dashboard [--port PORT]
   scummbench games
   scummbench agents
@@ -57,6 +58,10 @@ async function inspectBackend(config, provenance) {
 }
 
 async function main() {
+  if (process.argv[2] === 'headless') {
+    const { headlessCommand } = await import('./headless.js');
+    return headlessCommand(process.argv.slice(3));
+  }
   if (['mcp', 'mcp-worker'].includes(process.argv[2])) {
     const args = process.argv.slice(3);
     if (process.argv[2] === 'mcp-worker' || args.includes('--import-only')) {

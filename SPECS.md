@@ -38,6 +38,15 @@ copies. Original conversation archives remain intact. Every new AgentSCUMM
 playthrough records its agent package version and clean starting commit, including
 resume revisions, separately from ScummWEB and benchmark contract versions.
 
+The opt-in [headless diagnostic](docs/agent-protocol.md#headless-development-batches)
+runs independent line-protocol players in parallel through ScummBench. ScummWEB
+freezes virtual time between turns. A separate, bounded replay pool verifies
+completed trajectories while gameplay slots continue. Each trajectory must
+replay in a fresh worker and reproduce the observations before it counts as
+verified. Batch completion waits for all verification results.
+Diagnostics have no score, cost estimate, registration or automatic publication.
+The AgentSCUMM gateway and ordinary task runner remain unchanged.
+
 The global `scummbench` command supports `uv tool install --editable` from this
 checkout. It runs the live repository implementation, so subsequent source and
 task edits take effect on the next invocation without reinstalling. Already

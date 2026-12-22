@@ -202,3 +202,72 @@ Agents should handle stdin closing and SIGTERM. On completion the runner closes
 only the process groups it owns and escalates to SIGKILL after two seconds.
 SIGINT or SIGTERM to the runner records `failure / operator_interrupted` and
 cleans up the attempt's children.
+
+## Headless development batches
+
+Use this opt-in diagnostic with a trusted line-protocol player and an absolute
+ScummWEB checkout containing the headless backbone and input-enabled runtime.
+Prepare a dedicated directory of extracted editions as described in ScummWEB's
+`docs/engine-replay.md`. Each subdirectory is named for the exact engine target.
+Use Node.js 22.15+ or a newer supported major. For headless batches only,
+the CLI starts Node with V8's baseline Wasm compiler (`--liftoff-only`).
+This avoids background plugin optimization delaying process exit after the
+summary is written. To skip the launcher process, pass the flag directly
+before `src/cli.js`. The player command receives no extra flags.
+
+```sh
+node src/cli.js headless --scummweb /absolute/scummweb --games /absolute/games \
+  --game queen --game sky --agent local/agents/player.json --jobs 2 --replay-jobs 1 --turns 10
+```
+
+Repeat `--game` for independent attempts, up to 256. Each gameplay slot
+starts a fresh player and game worker. After closing them and saving the
+recording, the slot immediately takes the next game. A separate FIFO queue
+feeds fresh replay workers. The batch waits for all verification to finish.
+Queued recordings stay on disk and are checked against their original hashes
+before replay. Only compiled code and immutable inputs are reusable.
+
+Start with two gameplay slots (`--jobs`) and one verifier (`--replay-jobs`).
+Each setting accepts 1 to 8. The limits add together. Allow memory for both
+sets of workers and measure before raising either limit. If verifiers fall
+behind, increase replay concurrency only when CPU and memory allow.
+
+The default is ten decisions per game (1 to 500). `--response-ms` defaults to
+120000 (1 to 600000) and `--warmup-ms` to 3000 virtual milliseconds (0 to 30000).
+Games can open on a blank frame or intro. Change warmup or submit a wait.
+Startup, each engine request and replay each have a 60-second wall limit.
+
+The first line gives the exploration objective and native PNG dimensions.
+Use pixel coordinates within that image. Return `act` with click, move, key or
+wait actions under the v1 batch limits. Keys support letters, digits, F1 through
+F12, arrows, Enter, Escape, Tab, Space, Backspace, Home, End, Delete, PageUp and
+PageDown. Use a wait after input to let animations run. Time stays frozen during
+player inference and `observe` repeats the current frame. The runner also records
+the final frame after the last action. A trace without delivered input cannot
+pass replay. Use the regular MCP gateway for AgentSCUMM.
+
+Each batch gets a new private directory under `runs/` or a fresh `--out DIR`.
+Inspect `summary.json` and each attempt's `trajectory.jsonl`, screenshots and
+engine `recording.json`. Treat all as private. A failure records the phase and
+leaves other slots running. Any unverified or cancelled attempt fails the batch.
+No scores, usage estimates, dashboard registration or publication are produced.
+
+- `agent_ms` includes the player process, transport and model wait. `step_ms`
+  includes input, game advance, PNG capture and worker transfer. Capture time
+  is a subset. Archive time includes the initial observation in startup.
+- `steady_agent_fraction` uses verified runs only. It divides total player wait
+  after the first response by the same wait plus all gaps from a response to
+  the next request. It excludes initial startup, the first reply, terminal
+  work and replay. It is null without a complete cycle.
+- Batch `gameplay_ms` includes pool setup through the end of the last gameplay
+  slot. `drain_ms` measures the additional wait for verification. Their sum
+  is batch `wall_ms`. `peak_replays` and `peak_queued` give the maximum active
+  and waiting replay counts respectively.
+- Per game, `start_ms` and `replay_start_ms` are relative to the batch start.
+  `gameplay_ms`, `queue_ms` and `replay_ms` split that attempt's `wall_ms`.
+  These intervals overlap across games. Compare identical action streams at
+  different job counts and check failures before interpreting throughput.
+
+Verification checks local repeatability of engine input, clocks, checkpoints,
+telemetry digest and observation hashes. It cannot prove who chose the actions,
+attest an agent commit, establish puzzle success or guarantee browser parity.
