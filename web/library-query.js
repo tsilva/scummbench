@@ -1,3 +1,13 @@
+// ScummWEB always includes its add-game tile. A short filtered grid can
+// collapse unused auto-fit columns, so size the reference grid independently.
+export function referenceGridHeight(width, columns, gap, gameCount, autoFit) {
+  const tiles = gameCount + 1;
+  const tracks = autoFit ? Math.min(columns, tiles) : columns;
+  const rows = Math.ceil(tiles / tracks);
+  const posterWidth = (width - (tracks - 1) * gap) / tracks;
+  return rows * posterWidth * 4 / 3 + (rows - 1) * gap;
+}
+
 // ScummWEB lib/game-title-sort.mjs, revision 9732e0b03ef7a32313010f6344e169d828941aa9.
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 

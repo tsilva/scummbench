@@ -1,7 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { games, posterSizes } from '../web/catalog.js';
-import { displayName, editionLabel, queryLibrary, recentlyPlayed } from '../web/library-query.js';
+import { bundledCounts, games, posterSizes } from '../web/catalog.js';
+import { displayName, editionLabel, queryLibrary, recentlyPlayed, referenceGridHeight } from '../web/library-query.js';
+
+test('the gradient uses ScummWEB bundled rows and its add tile across responsive layouts', () => {
+  const { '': total, ...genres } = bundledCounts;
+  assert.equal(total, Object.values(genres).reduce((sum, count) => sum + count, 0));
+  assert.ok(total > 0 && total < games.length);
+  assert.equal(referenceGridHeight(1324, 5, 16, 94, false), 19 * 336 + 18 * 16);
+  assert.equal(referenceGridHeight(358, 2, 16, 94, true), 48 * 228 + 47 * 16);
+  // Even with a single game, desktop retains five columns. Auto-fit collapses unused tracks.
+  assert.equal(referenceGridHeight(1324, 5, 16, 1, false), 336);
+  assert.equal(referenceGridHeight(736, 4, 16, 1, true), 480);
+});
 
 test('recent games use the latest run across versions, preserving unknown and zero progress', () => {
   const date = '2026-01-02';

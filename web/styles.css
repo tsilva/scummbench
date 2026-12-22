@@ -90,12 +90,20 @@ html { scrollbar-gutter: stable; scrollbar-color: #55aa55 #0e0e0e; scrollbar-wid
 body { color: var(--cream); }
 a { text-decoration: none; }
 body:has(#home:not([hidden])) {
+  /* Reserve ScummWEB's footer in the gradient only. Continue its final
+     color through extra rows without tiling the green highlight. */
+  --reference-footer: 13.25rem;
   background:
     radial-gradient(circle at 30% -10%, rgba(85, 170, 85, 0.1), transparent 26%),
-    linear-gradient(180deg, #181818 0%, #131313 38%, #101010 100%);
+    linear-gradient(180deg, #181818 0%, #131313 38%, #101010 100%) #101010;
+  background-repeat: no-repeat;
+  background-size: 100% calc(var(--library-end, 100%) + var(--reference-footer));
   color: var(--ink);
   font-family: var(--font-body), sans-serif;
   font-synthesis: initial;
+}
+@media (max-width: 48rem) {
+  body:has(#home:not([hidden])) { --reference-footer: 16.5rem; }
 }
 body:has(#details:not([hidden])), body:has(#recording-library) { padding-top: 4.25rem; }
 .nav-links a { white-space: nowrap; }

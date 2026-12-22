@@ -86,8 +86,9 @@ Played orders games by latest recorded run and keeps missing progress unknown.
 Preserve distinct catalog and benchmark identities,
 including empty games. Replays and local Live views stay scoped to the game.
 The catalog contains display metadata and references to ScummWEB artwork only.
-Match ScummWEB's background gradient and image previews while heroes,
-posters and screenshots load. Preserve the visible keyboard focus ring and
+Match ScummWEB's background gradient regardless of ScummBench's library size.
+Match its image previews while heroes, posters and screenshots load.
+Preserve the visible keyboard focus ring and
 the working CDN thumbnail URLs. Match its carousel, gallery and sort controls. Keep title search,
 activity filters and result counts. Label distinct editions that share a
 title without changing their links or combining their evidence.

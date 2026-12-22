@@ -168,6 +168,12 @@ against the current site when refreshing the catalog. The static build folds
 the library into the existing CDN entry files. Keep the public module graph
 test in sync with the approved deployment policy.
 
+The sync also records ScummWEB's bundled game counts by genre. These size
+the homepage gradient using ScummWEB's poster rows and add-game tile, while
+ScummBench displays the full catalog. Check the background beside the library
+heading on desktop and mobile, both with all games and with Sports selected.
+The gradient should end in solid `#101010` without repeating on longer pages.
+
 The display names in `web/library-query.js` distinguish original editions
 from remakes without changing game IDs. Its series and numeral ordering
 comes from ScummWEB's `lib/game-title-sort.mjs`. Compare the first hero,

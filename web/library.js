@@ -1,5 +1,5 @@
-import { displayName, editionLabel, queryLibrary, recentlyPlayed } from './library-query.js';
-import { artwork, games, posterSizes } from './catalog.js';
+import { displayName, editionLabel, queryLibrary, recentlyPlayed, referenceGridHeight } from './library-query.js';
+import { artwork, bundledCounts, games, posterSizes } from './catalog.js';
 import { publishedReplays, runId } from './replay-model.js';
 
 export const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -320,6 +320,22 @@ export function mountLibrary() {
   let titles = games;
   const cards = new Map();
   const byGame = new Map();
+  // Match ScummWEB's gradient canvas without rendering a second library.
+  // The hero, screenshots and recent games can all change the grid's offset.
+  function sizeBackground() {
+    const rect = grid.getBoundingClientRect();
+    if (!rect.width) return;
+    const style = getComputedStyle(grid);
+    const columns = style.gridTemplateColumns.split(' ').length;
+    const count = bundledCounts[$('genre').value] ?? bundledCounts[''];
+    const autoFit = !matchMedia('(min-width: 64rem)').matches;
+    const height = referenceGridHeight(rect.width, columns, parseFloat(style.rowGap), count, autoFit);
+    const bottom = parseFloat(style.paddingBottom) + parseFloat(getComputedStyle(grid.closest('.section-stack')).paddingBottom);
+    document.body.style.setProperty('--library-end', (rect.top + scrollY + height + bottom) + 'px');
+  }
+  const background = new ResizeObserver(sizeBackground);
+  background.observe($('home'));
+  background.observe(grid);
   function counts() {
     const id = selected.id;
     const { live, replays } = byGame.get(id) ?? {};
@@ -422,10 +438,14 @@ export function mountLibrary() {
       toggle.focus();
     }
   };
-  $('filters').oninput = filter;
+  $('filters').oninput = event => {
+    filter();
+    if (event.target === $('genre')) sizeBackground();
+  };
   $('reset').onclick = () => {
     for (const input of $('filters').querySelectorAll('input,select')) input.value = input.id === 'sort' ? 'featured' : '';
     filter();
+    sizeBackground();
   };
   $('prev').onclick = () => slide(-1, true);
   $('next').onclick = () => slide(1, true);
