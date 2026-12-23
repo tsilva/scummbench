@@ -84,18 +84,34 @@ export class LineProcess {
     });
   }
   async close() {
+    const group = this.detached && process.platform !== 'win32' && this.child.pid ? -this.child.pid : null;
     const kill = signal => {
       try {
-        if (this.detached && process.platform !== 'win32' && this.child.pid) process.kill(-this.child.pid, signal);
+        if (group) process.kill(group, signal);
         else this.child.kill(signal);
       } catch (error) { if (error.code !== 'ESRCH') throw error; }
     };
+    const waitForClose = async () => {
+      let timer;
+      await Promise.race([this.closed, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+      clearTimeout(timer);
+    };
     this.fail(new Error('Process closed by runner'));
-    kill('SIGTERM');
-    let timer;
-    await Promise.race([this.closed, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
-    clearTimeout(timer);
-    kill('SIGKILL'); // Also reap descendants if the group leader exited first.
+    try {
+      kill('SIGTERM');
+      await waitForClose();
+      kill('SIGKILL'); // Also stop descendants if the group leader exited first.
+    } catch (error) {
+      // macOS can deny a group signal while its last member is exiting.
+      // Require both a reaped child and a missing group before accepting it.
+      if (!group || error.code !== 'EPERM') throw error;
+      await waitForClose();
+      if (this.exitCode !== undefined) {
+        try { process.kill(group, 0); }
+        catch (probe) { if (probe.code === 'ESRCH') return; }
+      }
+      throw error;
+    }
     await this.closed;
   }
 }

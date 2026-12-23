@@ -6,6 +6,7 @@ import path from 'node:path';
 import { loadTask, root, digest, visibleTask, validateDecision } from '../src/contracts.js';
 import { gradeReceipt } from '../src/backend.js';
 import { runAttempt, verifyRun } from '../src/runner.js';
+import { LineProcess } from '../src/process.js';
 import { aggregate, wilson } from '../src/aggregate.js';
 
 async function attempt(t, { mode = 'success', agent = 'click', budgets = {} } = {}) {
@@ -33,6 +34,37 @@ test('native success survives MCP exit; screenshots externalize and verify offli
   assert.ok(!trajectory.includes('iVBOR'));
   await assert.rejects(runAttempt(run.options), { code: 'EEXIST' });
 });
+
+test('a denied signal during exit is harmless only after the process group disappears',
+  { skip: process.platform === 'win32' }, async t => {
+    const worker = new LineProcess(process.execPath, ['-e', '']);
+    const signals = [];
+    t.mock.method(process, 'kill', (pid, signal) => {
+      assert.equal(pid, -worker.child.pid);
+      signals.push(signal);
+      if (signal === 'SIGTERM') throw Object.assign(new Error('Signal denied'), { code: 'EPERM' });
+      assert.equal(worker.exitCode, 0);
+      assert.equal(signal, 0);
+      throw Object.assign(new Error('Group gone'), { code: 'ESRCH' });
+    });
+    await worker.close();
+    assert.deepEqual(signals, ['SIGTERM', 0]);
+  });
+
+test('cleanup still fails if a process group remains inaccessible after its leader exits',
+  { skip: process.platform === 'win32' }, async t => {
+    const worker = new LineProcess(process.execPath, ['-e', '']);
+    await worker.closed;
+    const signals = [];
+    t.mock.method(process, 'kill', (pid, signal) => {
+      assert.equal(pid, -worker.child.pid);
+      signals.push(signal);
+      if (signal === 'SIGTERM') return true;
+      throw Object.assign(new Error('Signal denied'), { code: 'EPERM' });
+    });
+    await assert.rejects(worker.close(), { code: 'EPERM' });
+    assert.deepEqual(signals, ['SIGTERM', 'SIGKILL', 0]);
+  });
 
 test('agent finish is failure, not a success claim', async t => {
   const run = await attempt(t, { agent: 'finish' });

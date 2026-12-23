@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, appendFile, readFile, writeFile, rm, symlink, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { request } from 'node:http';
+import { startDashboard } from '../src/dashboard.js';
 import { createResultsFeed, progressSeries, benchmarkVersion } from '../src/results-feed.js';
 import { liveRun } from '../src/live-run.js';
 import { runtimeDescriptor, captureProgress, nativeReader } from '../src/results-capture.js';
@@ -122,13 +122,11 @@ test('registered display receipts are version-separated and whitelist all output
 
 test('HTTP feed sees a completed artifact without restarting its server', async t => {
   const root = await temporary(t), runs = path.join(root, 'runs');
-  const child = spawn(process.execPath, ['scripts/results-dev.js', '--port', 'auto', '--runs', runs, '--registry', path.join(root, 'registry')], { stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'exit'); } });
-  const url = await new Promise((resolve, reject) => {
-    let text = ''; const timer = setTimeout(() => reject(new Error('Server startup deadline')), 5000);
-    child.once('error', error => { clearTimeout(timer); reject(error); });
-    child.stdout.on('data', chunk => { text += chunk; const match = text.match(/ScummBench results: (http:\/\/[^\s]+)/); if (match) { clearTimeout(timer); resolve(match[1]); } });
-  });
+  // The dev CLI also fetches fonts and artwork. The feed only needs loopback.
+  const server = startDashboard({ runsDirectory: runs, registryDirectory: path.join(root, 'registry') });
+  t.after(() => server[Symbol.asyncDispose]());
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${server.address().port}/`;
   const before = await (await fetch(`${url}api/results`)).json(); assert.equal(before.games.length, 0);
   await writeInteractive(runs);
   const response = await fetch(`${url}api/results`), after = await response.json();
