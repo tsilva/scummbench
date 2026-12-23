@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionLog, completedSteps, timedActions, watchView } from '../web/watch.js';
+import { actionLog, completedSteps, description, timedActions, watchView } from '../web/watch.js';
 import { actionOverlay, actionPlan } from '../web/action-overlay.js';
 
 // Exercise the viewer without a game, a browser dependency or a real clock.
@@ -53,6 +53,14 @@ test('live cards and banners reserve a cost column only for benchmark runs', t =
       assert.equal(view.values.length, labels.length);
     }
   }
+});
+
+test('live and replay click labels identify the button and retain coordinates', () => {
+  const click = { type: 'click', x: 109, y: 177 };
+  assert.equal(description(click), 'Left Click (109, 177)');
+  assert.equal(description({ ...click, variant: 'right' }), 'Right Click (109, 177)');
+  assert.equal(description({ ...click, variant: 'middle' }), 'Middle Click (109, 177)');
+  assert.equal(description({ ...click, variant: 'double' }), 'Double Click (109, 177)');
 });
 
 test('live and replay rows mount near the viewport and keep playback independent of scrolling', t => {

@@ -304,8 +304,8 @@ export function description(row) {
 }
 
 export function actionName(row) {
-  if (row.type === 'click') return ({ right: 'Right click', middle: 'Middle click', double: 'Double click',
-    long: 'Long press', menu: 'Hold menu' })[row.variant] ?? 'Click';
+  if (row.type === 'click') return ({ right: 'Right Click', middle: 'Middle Click', double: 'Double Click',
+    long: 'Long press', menu: 'Hold menu' })[row.variant] ?? 'Left Click';
   if (row.type === 'mouse') return row.buttons ? 'Press' : row.x == null ? 'Release' : 'Move';
   if (row.type === 'keyboard') return 'Typing';
   if (row.type === 'key') return 'Key press';
