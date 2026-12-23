@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { McpClient, textResult } from '../src/process.js';
 import { createResultsFeed, interactiveResult } from '../src/results-feed.js';
 import { tmpdir } from 'node:os';
@@ -92,40 +92,38 @@ test('a local executable can be selected without a JSON profile', { skip: proces
   assert.match(cli(args, 2), /share that name/);
 });
 
-test('ordinary MCP starts create independent benchmark sessions with no agent flag or claim', async t => {
-  const { temp, bench, agents, web } = await fixture(t);
+test('stored interactive results preserve costs, start mode and archive identity', async t => {
+  const { temp } = await fixture(t);
+  const { createMeter, interactiveSummary } = await import('../src/meter.js');
   const player = { name: 'fixture-player', version: '1.0.0', commit_id: 'a'.repeat(40), dirty: false };
-  await writeFile(path.join(agents, player.name + '.prices.json'), JSON.stringify({ date: '2026-01-01',
-    usd_per_million: { fixture: { input: 2, cached_input: 0.5, output: 10 } } }));
-  const store = path.join(temp, 'runs');
-  const client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--scummweb', web,
-    '--', '--base-url', 'http://scummweb.invalid', '--data-dir', path.join(temp, 'profile')],
-  { env: { SCUMMBENCH_RUNS_DIR: store, SCUMMBENCH_PLAYER: JSON.stringify(player) } });
-  t.after(() => client.close());
-  await client.connect();
-  const status = async () => textResult(await client.call('status')).scummbench;
-  const catalog = (await client.request('tools/list')).tools;
-  assert.ok(catalog.find(tool => tool.name === 'session').inputSchema.properties.operation.enum.includes('open_viewer'));
-  const tools = catalog.map(tool => tool.name);
-  assert.ok(!tools.includes('benchmark') && tools.includes('benchmark_usage'));
-  assert.equal((await status()).run_id, null);
   const game = 'flight-of-the-amazon-queen';
-  const start = { operation: 'start', game };
-  await Promise.all([client.call('session', start), client.call('session', start)]);
-  const first = await status();
-  assert.equal(first.mediated, true);
-  assert.equal(textResult(await client.call('status')).viewerOpen, true);
-  assert.equal(first.agent.label, player.name);
-  assert.deepEqual(await readdir(store), [first.run_id]);
-  const usage = { batch: 1, run_id: first.run_id, calls: [{ model: 'fixture', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2 }] };
-  assert.equal(textResult(await client.call('benchmark_usage', usage)).accepted, 1);
-  assert.equal((await client.call('benchmark_usage', usage)).isError, true);
-  await client.call('act', { actions: [{ type: 'click', x: 1, y: 1 }] });
-  await client.call('session', start);
-  assert.equal((await status()).run_id, first.run_id);
-  await client.call('benchmark_usage', { ...usage, batch: 2 });
-  await client.call('session', { operation: 'close' });
-  assert.equal((await status()).run_id, null);
+  const prices = { date: '2026-01-01', usd_per_million: { fixture: { input: 2, cached_input: 0.5, output: 10 } } };
+  const at = n => new Date(1700000000000 + n).toISOString();
+  async function archiveFixture(id, mode, priced) {
+    const directory = path.join(temp, id);
+    await mkdir(directory);
+    const meter = createMeter(prices);
+    const calls = [{ model: 'fixture', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2 }];
+    const charge = batch => ({ type: 'model_usage', timestamp: at(batch * 2), calls, batch, cumulative_usd: meter.add(calls) });
+    const events = [
+      { type: 'mcp_request', timestamp: at(0), params: { name: 'session', arguments: { operation: 'start', game, mode } } },
+      { type: 'mcp_request', timestamp: at(2), params: { name: 'act', arguments: { actions: [{ type: 'click' }] } } },
+      ...(priced ? [charge(1), charge(2)] : [])
+    ];
+    const progress = JSON.stringify({ timestamp: at(3), session_id: id, progress: { state: 'tracked', game,
+      percent: 50, completed: 2, total: 4, won: false, map_revision: 'f'.repeat(64) } }) + '\n';
+    const revision = { dirty: false, commit_id: 'a'.repeat(40) };
+    const manifest = { kind: 'interactive_mcp', run_id: id, mechanics_session_id: id, game_id: game,
+      started_at: at(0), finished_at: at(5), category: 'full-game', track: 'unspecified', launch_mode: mode,
+      scummbench: revision, scummweb: revision, agent: { ...player, label: player.name }, prices,
+      status: 'stopped', reason: 'session_closed', usage: { submitted_actions: 1 },
+      model_usage: interactiveSummary(meter, {}, 'session_closed'), progress_capture: { state: 'available', sha256: digest(progress) } };
+    await writeFile(path.join(directory, 'run.json'), JSON.stringify(manifest));
+    await writeFile(path.join(directory, 'progress.jsonl'), progress);
+    await writeFile(path.join(directory, 'trajectory.jsonl'), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+    return { run_directory: directory };
+  }
+  const first = await archiveFixture('first', 'skip_intro', true);
   const { run } = await interactiveResult(first.run_directory, { localCosts: true });
   assert.equal(run.label, player.name);
   assert.equal(run.points.at(-1).progress, 50);
@@ -134,14 +132,11 @@ test('ordinary MCP starts create independent benchmark sessions with no agent fl
   assert.equal(run.category, 'full-game');
   assert.doesNotMatch(JSON.stringify(await interactiveResult(first.run_directory)), /api_equivalent_usd|input_tokens|fixture-player/);
 
-  await client.call('session', { ...start, run_id: 'another', mode: 'beginning' });
-  const second = await status();
-  assert.notEqual(second.run_id, first.run_id);
-  assert.equal((await client.call('benchmark_usage', usage)).isError, true);
-  await client.call('session', { ...start, mode: 'continue', run_id: 'third', restart: true });
-  const third = await status();
-  assert.notEqual(third.run_id, second.run_id);
-  await client.call('session', { operation: 'close' });
+  const evidence = path.join(first.run_directory, 'trajectory.jsonl');
+  await writeFile(evidence, (await readFile(evidence, 'utf8')).replace('"input_tokens":100', '"input_tokens":101'));
+  await assert.rejects(interactiveResult(first.run_directory), /invalid_usage/);
+  const second = await archiveFixture('another', 'beginning', false);
+  const third = await archiveFixture('third', 'continue', false);
   assert.equal((await interactiveResult(third.run_directory)).version.contract.start, 'Continued save');
 
   // A verified archive has its own conversation run ID. Only the matching
@@ -169,42 +164,44 @@ test('ordinary MCP starts create independent benchmark sessions with no agent fl
 
 test('automatic launcher deltas follow the session, including restart and final close', async t => {
   const { temp, bench, web } = await fixture(t);
+  await mkdir(path.join(temp, 'sky'));
   const player = { name: 'auto', version: '1', commit_id: 'a'.repeat(40), dirty: false };
   const client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--scummweb', web,
-    '--', '--base-url', 'http://scummweb.invalid', '--data-dir', path.join(temp, 'profile')],
+    '--games', temp, '--data-dir', path.join(temp, 'profile')],
   { env: { SCUMMBENCH_RUNS_DIR: path.join(temp, 'runs'), SCUMMBENCH_PLAYER: JSON.stringify(player) } });
   t.after(() => client.close());
   await client.connect();
   let sequence = 0;
   const call = (name, args, calls = []) => client.request('tools/call', { name, arguments: args,
     _meta: { 'scummbench.dev/usage': { provider: 'openai', sequence: ++sequence, calls } } });
-  const start = { operation: 'start', game: 'flight-of-the-amazon-queen' };
-  const status = async () => textResult(await call('status', {})).scummbench;
+  const start = { operation: 'start', game: 'beneath-a-steel-sky' };
+  const status = async () => textResult(await call('session', { operation: 'status' })).scummbench;
   const usage = [{ model: 'gpt-6.3-astra', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2, service_tier: 'standard' }];
-  const action = { actions: [{ type: 'click', x: 1, y: 1 }] };
+  const action = { actions: [['m', 1, 1, 1], ['m']] };
   await call('session', start);
   const first = await status();
   assert.equal((await client.call('benchmark_usage', { batch: 1, run_id: first.run_id, calls: usage })).isError, true);
   await call('act', action, usage);
-  // Keep the following decision in a separate millisecond from the native sample.
-  await new Promise(resolve => setTimeout(resolve, 5));
+  const live = () => json(path.join(first.run_directory, 'headless.json'));
+  for (let i = 0; i < 50 && !(await live().catch(() => null))?.live; i++)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await live()).live, true);
   await call('session', start, usage);
   assert.equal((await status()).run_id, first.run_id);
-  await call('session', { ...start, restart: true, run_id: 'restarted' }, usage);
+  await call('session', { ...start, restart: true }, usage);
   const second = await status();
   assert.notEqual(first.run_id, second.run_id);
-  const result = async info => (await interactiveResult(info.run_directory, { localCosts: true })).run;
-  const run = await result(first);
-  assert.equal(run.points.at(-1).api_equivalent_usd, 0.000652);
-  assert.equal(run.api_equivalent_usd, 0.001956);
-  assert.doesNotMatch(JSON.stringify(await interactiveResult(first.run_directory)), /api_equivalent_usd|input_tokens/);
-  const log = await readFile(path.join(first.run_directory, 'trajectory.jsonl'), 'utf8');
+  const result = async info => (await json(path.join(info.run_directory, 'mcp-run.json'))).model_usage;
+  assert.equal((await live()).live, false);
+  assert.equal((await live()).run.actions, 2);
+  assert.equal((await result(first)).api_equivalent_usd, 0.001956);
+  const log = await readFile(path.join(first.run_directory, 'mcp.jsonl'), 'utf8');
   assert.doesNotMatch(log, /scummbench.dev\/usage/);
   await call('act', action);
   await call('session', { operation: 'close' }, usage);
   assert.equal((await result(second)).api_equivalent_usd, 0.000652);
   for (const issue of ['gap', 'duplicate', 'missing', 'invalid']) {
-    await call('session', { ...start, run_id: issue });
+    await call('session', start);
     const info = await status();
     await call('act', action, usage);
     if (issue === 'gap') sequence++;
@@ -212,8 +209,8 @@ test('automatic launcher deltas follow the session, including restart and final 
     await call('session', { operation: 'close' }, issue === 'missing' ? null : issue === 'invalid' ? [{}] : usage);
     assert.equal((await result(info)).api_equivalent_usd, null, issue);
   }
-  await writeFile(path.join(first.run_directory, 'trajectory.jsonl'), log.replace('"input_tokens":100', '"input_tokens":101'));
-  await assert.rejects(result(first), /invalid_usage/);
+  const feed = createResultsFeed({ runsDirectory: path.join(temp, 'runs'), registryDirectory: path.join(temp, 'registry'), localCosts: true });
+  assert.equal((await feed()).games.length, 0);
 });
 
 test('rates use per-call context bands, cache and processing tier', async () => {
@@ -229,67 +226,18 @@ test('rates use per-call context bands, cache and processing tier', async () => 
   assert.equal(price({ model: 'gpt-5.4-nano', service_tier: 'priority' }), null);
 });
 
-test('local dashboard tracks the same MCP session during play and verifies it on close', async t => {
-  const { temp, bench, web } = await fixture(t);
-  const runsDirectory = path.join(temp, 'runs'), registryDirectory = path.join(temp, 'registry');
-  const player = { name: 'live-player', version: '1', commit_id: 'a'.repeat(40), dirty: false };
-  const client = new McpClient(process.execPath, [path.join(bench, 'src/cli.js'), 'mcp', '--scummweb', web,
-    '--', '--base-url', 'http://scummweb.invalid', '--data-dir', path.join(temp, 'profile')],
-  { env: { SCUMMBENCH_RUNS_DIR: runsDirectory, SCUMMBENCH_PLAYER: JSON.stringify(player) } });
-  t.after(() => client.close());
-  await client.connect();
-  const local = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
-  const external = createResultsFeed({ runsDirectory, registryDirectory });
-  const waitFor = async predicate => {
-    for (let i = 0; i < 100; i++) {
-      const current = await local();
-      const version = current.games[0]?.benchmarks[0], row = version?.runs[0];
-      if (row && predicate(row)) {
-        assert.doesNotMatch(JSON.stringify(current), /trajectory|session_id|input_tokens|runtime\/|native_progress_source|usd_per_million/);
-        return { row, version: version.id, revision: current.revision };
-      }
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    assert.fail('Timed out waiting for live update');
-  };
-  let sequence = 0;
-  const call = (name, args, calls = []) => client.request('tools/call', { name, arguments: args,
-    _meta: { 'scummbench.dev/usage': { provider: 'openai', sequence: ++sequence, calls } } });
-  await call('session', { operation: 'start', game: 'flight-of-the-amazon-queen' });
-  const info = textResult(await call('status', {})).scummbench;
-  const first = await waitFor(r => r.points.at(-1)?.progress === 0);
-  assert.equal(first.row.id, info.run_id);
-  assert.equal(first.row.outcome, 'in_progress');
-  assert.equal(first.row.api_equivalent_usd, null);
-  assert.ok(first.row.live);
-  assert.equal(first.row.finished_at, undefined);
-  const file = path.join(info.run_directory, 'live.json');
-  await utimes(file, 1, 1);
-  assert.equal((await local()).games.length, 0);
-  const calls = [{ model: 'gpt-6.3-astra', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2 }];
-  await call('act', { actions: [{ type: 'click', x: 1, y: 1 }] }, calls);
-  const next = await waitFor(r => r.points.at(-1)?.progress === 50);
-  assert.equal(next.version, first.version);
-  assert.notEqual(next.revision, first.revision);
-  assert.equal(next.row.api_equivalent_usd, 0.000652);
-  assert.equal(next.row.actions, 1);
-  await call('observe', {}, calls);
-  const later = await waitFor(r => r.api_equivalent_usd === 0.001304);
-  assert.deepEqual(later.row.points, next.row.points);
-  assert.equal((await external()).games.length, 0);
-  await call('session', { operation: 'close' }, calls);
-  const final = await waitFor(r => !r.live);
-  assert.equal(final.row.id, first.row.id);
-  assert.equal(final.version, first.version);
-  assert.equal(final.row.outcome, 'stopped');
-  assert.deepEqual(final.row.points, later.row.points);
-  assert.equal(final.row.api_equivalent_usd, 0.001956);
-  assert.equal((await local()).games[0].benchmarks[0].runs.length, 1);
-  assert.doesNotMatch(JSON.stringify(await external()), /live-player|api_equivalent_usd/);
-  await assert.rejects(readFile(file), { code: 'ENOENT' });
+test('paths uses the dashboard engine pin unless an environment override selects another checkout', async t => {
+  const { cli, temp, bench, web } = await fixture(t);
+  const pin = path.join(temp, 'pinned');
+  await cp(path.join(root, 'test/fixtures/backend'), pin, { recursive: true });
+  await rm(path.join(pin, 'agent-backbone/src/server.js'));
+  await mkdir(path.join(bench, '.local'));
+  await writeFile(path.join(bench, '.local/dashboard.json'), JSON.stringify({ scummweb: pin }));
+  assert.equal(cli(['paths']).scummweb_checkout, pin);
+  assert.equal(cli(['paths'], 0, { SCUMMWEB_DIR: web }).scummweb_checkout, web);
 });
 
-test('dashboard MCP isolates HTTP clients, pins player per run and meters only the bound rollout', async t => {
+test('headless dashboard MCP isolates HTTP clients, pins players and meters the bound rollout', async t => {
   const { temp, web, bench } = await fixture(t);
   const { randomUUID } = await import('node:crypto');
   const { spawn } = await import('node:child_process');
@@ -300,8 +248,10 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
   await mkdir(bindings, { recursive: true });
   await mkdir(sessions, { recursive: true });
   await mkdir(path.join(bench, '.local'));
+  const games = path.join(temp, 'games');
+  await mkdir(path.join(games, 'sky'), { recursive: true });
   await writeFile(path.join(bench, '.local/dashboard.json'), JSON.stringify({ playerDir: player, scummweb: web,
-    baseUrl: 'http://scummweb.invalid' }));
+    games }));
   await writeFile(path.join(player, '.gitignore'), '/.local/\n');
   const git = (...args) => execFileSync('git', args, { cwd: player, encoding: 'utf8' }).trim();
   git('init', '-q');
@@ -338,16 +288,18 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
     assert.ok(id);
     assert.equal((await response.json()).result.protocolVersion, init.params.protocolVersion);
     const rpc = async (method, params) => (await (await request({ jsonrpc: '2.0', id: 2, method, params }, id)).json()).result;
-    const session = (await rpc('tools/list')).tools.find(tool => tool.name === 'session');
-    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'close']);
+    const { tools } = await rpc('tools/list');
+    assert.deepEqual(tools.map(t => t.name), ['list_games', 'session', 'act']);
+    const session = tools.find(tool => tool.name === 'session');
+    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'status', 'close', 'reload']);
     assert.ok(!('session_id' in session.inputSchema.properties));
     assert.doesNotMatch(session.description, /open_viewer|close_viewer/);
     const call = (name, args) => rpc('tools/call', { name, arguments: args, _meta: { 'scummbench.dev/usage': { calls: ['forged'] } } });
-    return { id, call, status: async () => textResult(await call('status')),
+    return { id, call, status: async () => textResult(await call('session', { operation: 'status' })),
       end: () => fetch(url, { method: 'DELETE', headers: { 'mcp-session-id': id } }) };
   };
   const a = await initialize(), b = await initialize();
-  const start = { operation: 'start', game: 'flight-of-the-amazon-queen', run_id: scope };
+  const start = { operation: 'start', game: 'beneath-a-steel-sky', run_id: scope };
   assert.equal((await a.call('session', { ...start, run_id: '../outside' })).isError, true);
   const launched = await a.call('session', start);
   assert.equal(launched.isError, false);
@@ -361,21 +313,15 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
   assert.equal(invalid.isError, true);
   assert.doesNotMatch(invalid.content[0].text, /viewerUrl/);
   const current = await a.status();
+  assert.equal(current.runtime, 'headless');
   assert.equal(current.viewerOpen, false);
   assert.equal(current.scummbench.spectator, 'dashboard');
   assert.ok(!('viewerUrl' in current));
-  const frame = new URL('/api/live/' + current.scummbench.run_id + '/frame', url);
-  let response;
-  for (let attempt = 0; attempt < 30; attempt++) {
-    await (await fetch(new URL('/api/results', url))).json();
-    response = await fetch(frame);
-    if (response.ok) break;
-    await response.body?.cancel();
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get('content-type'), 'image/jpeg');
-  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [255, 216, 1, 255, 217]);
+  assert.equal((await b.call('session', start)).isError, true);
+  const reply = await a.call('act', { actions: [['s'], ['w', 400], ['s']] });
+  assert.equal(reply.content[0].text, 'unchanged');
+  assert.equal(reply.content[1].type, 'image');
+  assert.equal((await a.call('session', { operation: 'load', slot: 1 })).isError, true);
   assert.equal(current.scummbench.agent.commit_id, first);
   assert.equal(current.scummbench.agent.dirty, false);
   assert.equal((await b.status()).scummbench.run_id, null);
@@ -386,15 +332,17 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
   assert.equal((await b.status()).scummbench.run_id, null);
   const second = await commit('1.0.1');
   await writeFile(rollout, usage(2) + usage(2), { flag: 'a' });
-  await a.call('act', { actions: [] });
-  await a.call('session', start);
+  assert.equal((await a.call('act', { actions: [] })).isError, true);
+  assert.equal((await a.call('act', { actions: [['w', 10]] })).isError, undefined);
+  const reused = textResult(await a.call('session', start));
+  assert.equal(reused.sessionId, current.sessionId);
   assert.deepEqual((await a.status()).scummbench, current.scummbench);
   await b.call('session', { ...start, run_id: randomUUID() });
   const other = await b.status();
   assert.notEqual(current.dataDir, other.dataDir);
   assert.equal(other.scummbench.agent.commit_id, second);
   await b.call('session', { operation: 'close' });
-  const manifest = s => json(path.join(s.scummbench.run_directory, 'run.json'));
+  const manifest = s => json(path.join(s.scummbench.run_directory, 'mcp-run.json'));
   assert.equal((await manifest(other)).model_usage.api_equivalent_usd, null);
   await a.call('session', { operation: 'close' });
   const finished = await manifest(current);
@@ -402,16 +350,10 @@ test('dashboard MCP isolates HTTP clients, pins player per run and meters only t
   assert.equal(finished.model_usage.cached_input_tokens, 10);
   assert.equal(finished.model_usage.output_tokens, 5);
   assert.equal(finished.model_usage.api_equivalent_usd, 0.0003025);
-  const evidence = await readFile(path.join(current.scummbench.run_directory, 'trajectory.jsonl'), 'utf8');
+  const evidence = await readFile(path.join(current.scummbench.run_directory, 'mcp.jsonl'), 'utf8');
   for (const secret of [thread, 'private-response', 'private-prompt', 'forged']) assert.ok(!evidence.includes(secret));
   assert.equal((await a.end()).status, 204);
   assert.equal((await request(init, a.id)).status, 404);
-  await b.call('session', { ...start, mode: 'continue' });
-  const resumed = await b.status();
-  assert.equal(resumed.viewerOpen, false);
-  assert.equal(resumed.scummbench.spectator, 'dashboard');
-  assert.equal(resumed.dataDir, current.dataDir);
-  assert.equal(resumed.scummbench.agent.version, '1.0.1');
-  await b.end();
-  assert.equal((await manifest(resumed)).model_usage.api_equivalent_usd, null);
+  assert.equal((await b.call('session', { ...start, mode: 'continue' })).isError, true);
+  assert.equal((await b.end()).status, 204);
 });

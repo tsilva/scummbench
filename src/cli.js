@@ -9,7 +9,7 @@ import { gameTask } from './full-game.js';
 import { aggregate } from './aggregate.js';
 import { automaticOutput, gameNames, listAgents, resolveAgent, resolveGame, selectedBackend, SetupError } from './local-run.js';
 import { McpClient, textResult } from './process.js';
-import { resolveBackbone } from './backbone.js';
+import { resolveHeadless } from './backbone.js';
 
 const taskFile = path.join(root, 'tasks/queen/hotel-laundry.v1.json');
 const help = `ScummBench development runner (Node.js 22+)
@@ -26,7 +26,7 @@ const help = `ScummBench development runner (Node.js 22+)
   scummbench replay --run DIR --out FILE.scummreplay
   scummbench verify --run runs/attempt-001
   scummbench aggregate --run runs/attempt-001 --run runs/attempt-002
-  scummbench mcp [--player-dir /absolute/player] [--scummweb /absolute/scummweb] -- [backend arguments]
+  scummbench mcp [--games DIR] [--player-dir DIR] [--scummweb DIR] [--data-dir DIR] [--stop-condition JSON]
   scummbench register-archive --archive PATH --source-repo /absolute/source-repo
   scummbench paths
 
@@ -62,18 +62,12 @@ async function main() {
     const { headlessCommand } = await import('./headless.js');
     return headlessCommand(process.argv.slice(3));
   }
-  if (['mcp', 'mcp-worker'].includes(process.argv[2])) {
+  if (process.argv[2] === 'mcp') {
     const args = process.argv.slice(3);
-    if (process.argv[2] === 'mcp-worker' || args.includes('--import-only')) {
-      const { serve } = await import('./gateway.js');
-      await serve(args, { supervised: process.argv[2] === 'mcp-worker' });
-    } else {
-      // Validate the backbone before the supervisor reads host messages.
-      const { prepareGateway } = await import('./gateway.js');
-      const { playerDir } = await prepareGateway(args);
-      const { supervise } = await import('./mcp-runtime.js');
-      await supervise(args, { playerDir });
-    }
+    const { prepareGateway } = await import('./gateway.js');
+    const { playerDir } = await prepareGateway(args);
+    const { supervise } = await import('./mcp-runtime.js');
+    await supervise(args, { playerDir });
     return;
   }
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -114,7 +108,7 @@ async function main() {
   } else if (command === 'paths') {
     result = { repository: root, benchmarks: path.join(root, 'BENCHMARKS.md'), interactive_runs: path.join(root, 'runs/interactive') };
     result.agents = path.join(root, 'local/agents');
-    result.scummweb_checkout = await resolveBackbone().then(backbone => backbone.directory, () => null);
+    result.scummweb_checkout = await resolveHeadless().then(backbone => backbone.directory, () => null);
   } else if (command === 'tasks') {
     const files = (await readdir(path.join(root, 'tasks/queen'))).filter(file => file.endsWith('.json')).sort();
     result = await Promise.all(files.map(async file => {

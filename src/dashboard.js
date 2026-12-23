@@ -10,7 +10,11 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, withA
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Dashboard requires a loopback host.');
   const root = fileURLToPath(new URL('../web/', import.meta.url));
   const resultsFeed = createResultsFeed({ runsDirectory, registryDirectory, localCosts: true });
-  const downloads = replayDownloads(runsDirectory);
+  let headless = new Set(), listed = 0;
+  const downloads = replayDownloads(runsDirectory, rows => {
+    headless = new Set(rows.filter(row => row.headless && row.live).map(row => row.id));
+    listed = Date.now();
+  });
   let active = new Set(), refreshed = 0;
   const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
   const server = createServer(async (request, response) => {
@@ -51,8 +55,10 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, withA
         return;
       }
       const watch = /^\/api\/live\/([a-f0-9-]{36})\/(actions|frame)$/.exec(pathname);
-      if (watch && active.has(watch[1]) && Date.now() - refreshed < 15000) {
-        const { type, data } = await spectatorResource(watch[1], watch[2]);
+      const diagnostic = watch && headless.has(watch[1]) && Date.now() - listed < 15000;
+      if (diagnostic && request.headers['sec-fetch-site'] !== 'same-origin') return response.writeHead(403).end();
+      if (diagnostic || (watch && active.has(watch[1]) && Date.now() - refreshed < 15000)) {
+        const { type, data } = await spectatorResource(watch[1], watch[2], diagnostic);
         response.writeHead(200, { 'Content-Type': type }).end(request.method === 'HEAD' ? undefined : data);
         return;
       }

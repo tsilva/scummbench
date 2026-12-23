@@ -1,14 +1,16 @@
 # Running a local game
 
-Requires an installed ScummBench CLI and a clean ScummWEB checkout with its optional
-agent backbone and managed browser installed. Follow the backbone setup in
-ScummWEB's `docs/agent-backbone.md`. The chosen deployment must serve the game,
-runtime and native progress map. Use only a trusted agent on the local host.
+Use an installed ScummBench CLI and a clean ScummWEB checkout with its
+input-enabled local engine. See ScummWEB's `docs/agent-backbone.md`.
+Use only a trusted agent on the local host.
 
 ## Start from AgentSCUMM
 
 Run `scummbench dashboard`. It serves the local results page and a Streamable
-HTTP MCP endpoint. Register once with `codex mcp add agentscumm --url http://127.0.0.1:47833/mcp`.
+HTTP MCP endpoint. Register once with `codex mcp add scummbench --url http://127.0.0.1:47833/mcp`.
+For an existing registration, rename `[mcp_servers.agentscumm]` to
+`[mcp_servers.scummbench]` in the Codex configuration and preserve the URL
+and other settings. Use a fresh connection after active games finish.
 Connect Codex after startup. Keep the process running while playing. Open
 the printed dashboard URL and select the game and open **Live**. Dashboard
 games never open a native window. Closing the tab leaves the game running.
@@ -19,30 +21,39 @@ or after closing the session. Sharing a replay requires separate publication.
 Use `--port 0` for a disposable port and register
 the printed endpoint if you use a different port.
 
-By default the dashboard uses sibling AgentSCUMM and ScummWEB checkouts and
-`https://scummweb.tsilva.eu`. For separate installations set the local
-ScummBench checkout's ignored `.local/dashboard.json` before startup.
+By default the dashboard uses sibling AgentSCUMM and ScummWEB checkouts.
+Place extracted editions under `<scummweb>/.local/replay/games/<target>/`.
+Set `SCUMMBENCH_HEADLESS_GAMES` to change the games root. Explicit paths in
+ScummBench's ignored `.local/dashboard.json` take precedence.
 
 ```json
 {
   "playerDir": "/absolute/agentscumm",
   "scummweb": "/absolute/installed/scummweb",
-  "baseUrl": "https://scummweb.tsilva.eu"
+  "games": "/absolute/games"
 }
 ```
 
 Use one local client per game on a trusted machine. The dashboard rejects
-browser-originated MCP calls. No remote access or public gameplay API is provided.
-Each HTTP session owns an isolated worker and a browser profile. Supply the
-prepared scope UUID as `run_id` and verify `status.scummbench.agent` after
-start. Reuse that scope with Continue after disconnecting. Preserve
-`.local/mcp-profiles/`, including scope mappings, across dashboard restarts.
-To recover older profiles or run headless, use
-`scummbench mcp --player-dir /absolute/agentscumm -- --data-dir /absolute/profile`.
+browser-originated MCP calls. Each HTTP session owns an isolated worker.
+Pass the prepared scope UUID as `run_id` and verify `scummbench.agent` on
+the ready response. The game freezes between calls. Keep the connection
+open to continue playing. Closing ends the session permanently.
+
+The configured ScummWEB checkout is also the default for `scummbench paths`
+and standalone headless commands. Use `--scummweb` or `SCUMMWEB_DIR` to
+override it outside the dashboard.
+
+Standalone stdio uses the same [four tuples](agent-protocol.md#external-mcp-players).
+
+```sh
+scummbench mcp --games /absolute/games --player-dir /absolute/agentscumm
+```
 
 ## Choose a standalone player
 
-Use `scummbench run` only when ScummBench should launch a local line-protocol
+This separate runner requires the managed browser and a deployment serving
+the game, runtime and native progress map. Use `scummbench run` only when ScummBench should launch a local line-protocol
 player. The `--agent` option and `scummbench agents` list apply to this path.
 
 With ScummWEB installed beside ScummBench, the CLI selects the clean checkout

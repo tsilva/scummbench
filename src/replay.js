@@ -121,21 +121,26 @@ export async function exportReplay(dir, out) {
     const { end, frames } = await prefix(input);
     const replay = await timeline(dir, frames, manifest?.finished_at ? manifest : null);
     await remux(input, end, video);
-    replay.size = await regular(video);
-    replay.video = await videoHash(video);
-    const index = Buffer.from(JSON.stringify(validateReplay(replay)));
-    requireThat(index.length <= maxIndex, 'Replay index too large');
-    const header = Buffer.alloc(44);
-    header.write('SCUMMR01');
-    header.writeUInt32BE(index.length, 8);
-    header.write(digest(index), 12, 'hex');
-    await pipeline((async function* () {
-      yield header;
-      yield index;
-      yield* createReadStream(video);
-    })(), createWriteStream(output, { mode: 0o600, flags: 'wx' }));
-    await link(output, out);
-    return { file: out, run_id: replay.id, finished: replay.finished, actions: replay.actions.length,
-      duration_ms: replay.duration, video_bytes: replay.size, gaps: replay.gaps.length };
+    return await packageReplay(video, replay, output, out);
   } finally { await rm(temp, { recursive: true, force: true }); }
+}
+
+// Both capture paths supply a private temporary file on the destination volume.
+export async function packageReplay(video, replay, output, out) {
+  replay.size = await regular(video);
+  replay.video = await videoHash(video);
+  const index = Buffer.from(JSON.stringify(validateReplay(replay)));
+  requireThat(index.length <= maxIndex, 'Replay index too large');
+  const header = Buffer.alloc(44);
+  header.write('SCUMMR01');
+  header.writeUInt32BE(index.length, 8);
+  header.write(digest(index), 12, 'hex');
+  await pipeline((async function* () {
+    yield header;
+    yield index;
+    yield* createReadStream(video);
+  })(), createWriteStream(output, { mode: 0o600, flags: 'wx' }));
+  await link(output, out);
+  return { file: out, run_id: replay.id, finished: replay.finished, actions: replay.actions.length,
+    duration_ms: replay.duration, video_bytes: replay.size, gaps: replay.gaps.length };
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { root, json } from './contracts.js';
 import { McpClient } from './process.js';
@@ -7,24 +7,6 @@ import { McpClient } from './process.js';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const maxBody = 1024 * 1024;
-const sessionOperations = ['start', 'close'];
-
-// The backbone still hosts the private frame feed used by spectator.js.
-// Only standalone stdio clients can control a native spectator window.
-function dashboardCatalog(catalog) {
-  const session = catalog.tools.find(tool => tool.name === 'session');
-  if (session) {
-    session.description = 'Start requires a scope UUID as run_id. It returns immediately and reuses the active game unless restart=true. Poll status for readiness. Reuse run_id with mode=continue to restore saves. Close ends the game and clears history while preserving saves. Watch live in the ScummBench dashboard.';
-    const properties = session.inputSchema?.properties;
-    if (properties?.operation) {
-      properties.operation.enum = sessionOperations;
-      delete properties.session_id;
-      if (properties.run_id) properties.run_id.description = 'Required scope UUID for start.';
-    }
-  }
-  return catalog;
-}
-
 export async function dashboardOptions() {
   const local = await json(path.join(root, '.local/dashboard.json')).catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -33,22 +15,25 @@ export async function dashboardOptions() {
   const playerDir = local.playerDir ?? path.resolve(root, '../agentscumm');
   const scummweb = local.scummweb ?? process.env.SCUMMWEB_DIR ?? path.resolve(root, '../scummweb');
   if (![playerDir, scummweb].every(p => path.isAbsolute(p))) throw new Error('Invalid dashboard checkout');
-  return { playerDir, scummweb, baseUrl: local.baseUrl ?? 'https://scummweb.tsilva.eu' };
+  if (local.runtime !== undefined && local.runtime !== 'headless') throw new Error('ScummBench MCP only supports headless games.');
+  const games = local.games ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? path.join(scummweb, '.local/replay/games');
+  if (!path.isAbsolute(games)) throw new Error('Use an absolute games directory');
+  return { playerDir, scummweb, games };
 }
 
 // Streamable HTTP, JSON responses only. Each client owns a supervised gateway.
 // No player paths, launch arguments or usage reports are accepted over HTTP.
-export function dashboardMcp({ playerDir, scummweb, baseUrl, profiles = path.join(root, '.local/mcp-profiles') }) {
+export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(root, '.local/mcp-profiles') }) {
   const sessions = new Map();
   let discovery, stopping = false, workers = 0;
   async function connect(directory) {
     const env = {};
-    for (const key of ['CODEX_HOME', 'SCUMMBENCH_RUNS_DIR', 'SCUMMBENCH_RECORD', 'SCUMMBENCH_RESULTS_UPLOADER_COMMAND']) {
+    for (const key of ['CODEX_HOME', 'SCUMMBENCH_RUNS_DIR']) {
       if (process.env[key]) env[key] = process.env[key];
     }
     if (workers >= 8) throw new Error('Dashboard worker limit reached');
     const client = new McpClient(process.execPath, [path.join(root, 'src/cli.js'), 'mcp',
-      '--player-dir', playerDir, '--scummweb', scummweb, '--', '--no-viewer', '--base-url', baseUrl, '--data-dir', directory], { env });
+      '--player-dir', playerDir, '--scummweb', scummweb, '--games', games, '--data-dir', directory], { env });
     workers++;
     client.process.closed.then(() => { workers--; });
     try { return { client, handshake: await client.connect() }; }
@@ -62,7 +47,7 @@ export function dashboardMcp({ playerDir, scummweb, baseUrl, profiles = path.joi
     const dir = await mkdtemp(path.join(profiles, 'catalog-'));
     try {
       const { client, handshake } = await connect(dir);
-      try { return { handshake, catalog: dashboardCatalog(await client.request('tools/list')) }; }
+      try { return { handshake, catalog: await client.request('tools/list') }; }
       finally { await client.close(); }
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
@@ -76,33 +61,23 @@ export function dashboardMcp({ playerDir, scummweb, baseUrl, profiles = path.joi
   async function dispatch(session, message, entry) {
     const { name, arguments: args = {} } = message.params;
     if (entry.cancelled) throw new Error('Cancelled');
-    if (name === 'session' && !sessionOperations.includes(args.operation)) {
-      return failure('Use the ScummBench dashboard to watch. Only start and close are available.');
+    if (name === 'session' && !session.catalog.tools.find(t => t.name === 'session').inputSchema.properties.operation.enum.includes(args?.operation)) {
+      return failure('Use the ScummBench dashboard to watch. Unsupported session operation.');
     }
     const start = name === 'session' && args.operation === 'start';
     if (start && (typeof args.run_id !== 'string' || !uuid.test(args.run_id))) {
       return failure('Prepare a run and supply its UUID in run_id.');
     }
     if (start && session.active && session.active !== args.run_id) {
-      return failure('Close the current game before changing save scopes.');
+      return failure('Close the current game before changing run scopes.');
     }
-    // A scope maps to a server-generated profile ID, never a caller path.
-    // The backbone takes an exclusive profile lock, including across restarts.
-    if (start && !session.active) {
-      const binding = path.join(profiles, args.run_id + '.profile');
-      try { await writeFile(binding, session.profile, { mode: 0o600, flag: 'wx' }); }
-      catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        const id = await readFile(binding, 'utf8');
-        if (!uuid.test(id)) throw new Error('Invalid profile');
-        if (id !== session.profile) {
-          await session.client?.close();
-          session.client = undefined;
-          session.profile = id;
-        }
-      }
+    if (start && [...sessions.values()].some(other => other !== session
+      && (other.active === args.run_id || other.starting === args.run_id))) {
+      return failure('Run scope is already active on another connection.');
     }
-    if (session.client?.failure && name === 'status') {
+    if (start) session.starting = args.run_id;
+    const status = name === 'session' && args.operation === 'status';
+    if (session.client?.failure && status) {
       await session.client.close();
       session.client = undefined;
     }
@@ -111,20 +86,20 @@ export function dashboardMcp({ playerDir, scummweb, baseUrl, profiles = path.joi
       session.client = client;
     }
     if (entry.cancelled) throw new Error('Cancelled');
-    const result = await session.client.request('tools/call', { name, arguments: args }, 70000,
+    const result = await session.client.request('tools/call', { name, arguments: args }, 90000,
       id => { entry.id = id; });
     // The gateway already bound the private feed. Errors can include a
     // nested runtime status even when the requested tool was not status.
     for (const block of result.content) {
-      if (block.type !== 'text' || (name !== 'status' && !block.text.includes('"viewerUrl"'))) continue;
+      if (block.type !== 'text' || (!status && !start && !block.text.includes('"viewerUrl"'))) continue;
       let value;
       try { value = JSON.parse(block.text); } catch { continue; }
       if (!value || typeof value !== 'object') continue;
       delete value.viewerUrl;
       delete value.status?.viewerUrl;
-      if (!result.isError && name === 'status') {
+      if (!result.isError && (status || start)) {
         if (value.scummbench) value.scummbench.spectator = 'dashboard';
-        if (value.phase === 'idle' && !value.scummbench?.run_id) session.active = null;
+        if (status && value.phase === 'idle' && !value.scummbench?.run_id) session.active = null;
       }
       block.text = JSON.stringify(value);
     }
@@ -209,7 +184,7 @@ export function dashboardMcp({ playerDir, scummweb, baseUrl, profiles = path.joi
     session.queue = entry.done.catch(() => {});
     try { return reply(await entry.done); }
     catch { return reply(failure('Worker unavailable. Check the player checkout, profile ownership and status before retrying.')); }
-    finally { session.pending.delete(id); session.last = Date.now(); }
+    finally { if (params.name === 'session' && params.arguments?.operation === 'start') session.starting = null; session.pending.delete(id); session.last = Date.now(); }
   }
 
   const sweep = setInterval(() => {

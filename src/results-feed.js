@@ -24,7 +24,7 @@ const json = async file => JSON.parse(await read(file));
 const lines = async file => (await read(file)).split('\n').filter(Boolean).map(JSON.parse);
 
 // Stop at a run boundary: never walk browser profiles, screenshots or symlinks.
-export async function discover(directory, local, depth = 0) {
+export async function discover(directory, local, depth = 0, recordings = false) {
   let entries;
   try { if ((await lstat(directory)).isSymbolicLink()) return []; entries = await readdir(directory, { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }
@@ -38,11 +38,15 @@ export async function discover(directory, local, depth = 0) {
     return [{ directory, kind: 'interactive' }];
   }
   if (local && entries.some(e => e.isFile() && e.name === 'live.json')) return [{ directory, kind: 'live' }];
+  if (recordings && entries.some(e => e.isFile() && e.name === 'headless.json'))
+    return [{ directory, kind: 'headless' }];
+  if (recordings && entries.some(e => e.isFile() && e.name === 'summary.json'))
+    return [{ directory, kind: 'batch' }];
   if (depth >= 4) return [];
   const found = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.isDirectory() && !['runtime', 'screenshots'].includes(entry.name) && !entry.name.startsWith('.')) {
-      found.push(...await discover(path.join(directory, entry.name), local, depth + 1));
+      found.push(...await discover(path.join(directory, entry.name), local, depth + 1, recordings));
     }
   }
   return found;

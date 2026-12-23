@@ -42,7 +42,7 @@ test('player metadata and the results uploader stay out of the game environment'
     HTTPS_PROXY: 'http://capability@127.0.0.1:8283', UNRELATED_TOKEN: 'synthetic-private' };
   const gateway = gatewayEnvironment(env);
   assert.equal(gateway.SCUMMBENCH_PLAYER, env.SCUMMBENCH_PLAYER);
-  assert.equal(gateway.SCUMMBENCH_RESULTS_UPLOADER_COMMAND, command);
+  assert.equal(gateway.SCUMMBENCH_RESULTS_UPLOADER_COMMAND, undefined);
   assert.equal(gateway.UNRELATED_TOKEN, undefined);
   const publication = publicationEnvironment(env);
   assert.equal(publication.SCUMMBENCH_RESULTS_UPLOADER_COMMAND, command);
@@ -72,7 +72,7 @@ test('the gateway and results wakeups exclude ambient credentials', () => {
   };
   const resultsOnly = { ...ambient, SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command };
   assert.deepEqual(gatewayEnvironment(ambient), {});
-  assert.deepEqual(gatewayEnvironment(resultsOnly), { SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command });
+  assert.deepEqual(gatewayEnvironment(resultsOnly), {});
   assert.deepEqual(publicationEnvironment(resultsOnly), {
     SCUMMBENCH_RESULTS_UPLOADER_COMMAND: command,
   });

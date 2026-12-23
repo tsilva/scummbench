@@ -32,7 +32,7 @@ With Node.js 22+, Python 3.11+ and uv installed, run from the checkout.
 uv tool install --editable . --exclude-newer "24 hours"
 ```
 
-Using [AgentSCUMM](https://github.com/tsilva/agentscumm)? Start the [local dashboard](docs/first-run.md#start-from-agentscumm) before opening Codex. It serves MCP and tracks gameplay and cost automatically.
+Using [AgentSCUMM](https://github.com/tsilva/agentscumm)? Start the [local dashboard](docs/first-run.md#start-from-agentscumm) before opening Codex. Its MCP runs headlessly with the local ScummWEB engine and extracted games.
 
 ```sh
 scummbench dashboard

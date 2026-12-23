@@ -2,10 +2,46 @@
 
 ## External MCP players
 
-Start a game with the existing MCP `session(operation="start")` call.
-The gateway automatically creates the run and exposes its ID, directory and
-player metadata through `status.scummbench`. Check mediation and source
-revisions before gameplay. Use normal status, observation and action tools.
+ScummBench exposes one player interface over dashboard HTTP and standalone
+stdio. Both use the local headless engine and expose exactly three tools.
+
+- `list_games({})` lists the available editions. Use a launchable slug.
+- `session` handles lifecycle. Call `{"operation":"status"}` to verify
+  `scummbench.mediated`, source revisions and `runtime`. Start with
+  `{"operation":"start","game":"flight-of-the-amazon-queen","run_id":"<prepared UUID>"}`.
+  The start response includes the opening image.
+  Close before changing games or scopes. Reload requires an idle connection.
+  A session cannot be restored after closing or disconnecting.
+- `act` accepts only `actions`, an ordered array of 1 to 32 tuples. The
+  connection owns session and request IDs. It validates the whole batch
+  before dispatch. Held buttons and keys persist across calls.
+
+| Tuple | Effect |
+| --- | --- |
+| `["m",x,y,mask]` | Move with the previous buttons held, then set the mask. Omit both coordinates to stay in place. Omit the mask for zero. Left 1, right 2 and middle 4 combine by addition. |
+| `["k",...keys]` | Set up to eight distinct held keys. Use letters, digits, F1 through F12, arrows, Shift, Enter, Escape, Space, Tab, Backspace, Delete, Home, End, PageUp or PageDown. `["k"]` releases all. |
+| `["w",ms]` | Wait 0 to 10000 milliseconds, at most 20000 per batch. |
+| `["s"]` | Read a frame at this point, at most eight per batch. |
+
+A left click followed by two observations can use one call.
+
+```json
+{"actions":[["m",158,186,1],["m"],["w",400],["s"],["w",1000],["s"]]}
+```
+
+For a drag use `[["m",30,40,1],["m",80,90]]`. For a key tap use
+`[["k","Enter"],["k"]]`. Coordinates are zero-based relative to the screenshot.
+Only requested images return, in order. An identical consecutive frame can
+return the text `unchanged`. A lone `["s"]` always returns an image. No
+screenshot means an empty success response. End a batch before a choice
+that depends on a frame. If delivery is uncertain, check session status and
+capture a single frame before further input. Never retry input automatically.
+
+ScummWEB parks the engine between
+batches, advances during input delivery and waits, and reads an explicit
+screenshot without advancing time. A wait of 4200 lets 4.2 seconds of game
+time pass, subject to engine tick boundaries. No browser or native window opens.
+See [local setup](first-run.md#start-from-agentscumm).
 
 The [dashboard](first-run.md#start-from-agentscumm) selects a local checkout.
 The gateway reads its package name, version and clean Git revision at each
@@ -33,8 +69,7 @@ observation, including a final delta on close. Use an empty array when
 unchanged and null when coverage fails. A repeated start preserves the
 meter. On restart the delta finishes the previous run. The gateway strips
 the field before dispatch and records private usage batches. Gaps, duplicates,
-invalid calls and unexpected disconnects make the total unknown. The local
-dashboard replays batches and checks the cumulative amounts. The protocol
+invalid calls and unexpected disconnects make the total unknown. The protocol
 assumes a trusted local launcher and does not attest to provider billing.
 
 The gateway snapshots [OpenAI rates](https://developers.openai.com/api/docs/pricing)
@@ -44,17 +79,19 @@ uses a model's nested priority rates, and `unknown` leaves cost unavailable.
 Each tier may specify `long_context` rates above 272,000 input tokens per call.
 Missing models or tiers remain unpriced. The estimate excludes tools and taxes.
 
-Other identified launchers can report manually via
-`benchmark_usage`. Supply the active ScummBench `run_id`, a sequential `batch`
-starting at 1 and `calls` in the [usage format](#full-game-model-usage).
-Send only newly incurred calls. ScummBench rejects repeated and skipped batch
-numbers. A matching `local/agents/NAME.prices.json` supplies rates. Close the
-session after the final batch. Manual and automatic reports cannot be mixed.
-Only legacy or manual runs can use a matching verified archive as a fallback. Missing usage or rates leave cost unknown.
+Use the metadata above for identified standalone launchers. Usage collection
+and evaluator files are private. The gateway stores `mcp-run.json` and
+`mcp.jsonl` alongside a diagnostic trajectory and recording. A recording alone proves neither
+replay verification nor benchmark success. The following sections describe
+the separate batch process format for existing local players.
 
-MCP runs use the interactive `run.json` format. Launch mode, native progress
-and submitted actions stay separate from the standalone runner's controlled
-tasks and budgets.
+For private trials only, the stdio host can pass `--data-dir /absolute/trial`
+and `--stop-condition JSON`. A compatible ScummWEB build supplies native
+samples at the opening and after each input or wait. A match ends delivery
+before the next tuple and returns only `{"phase":"ended"}` and any requested
+images already captured. The audit under `runs/` counts every submitted tuple.
+Keep `variables.jsonl`, `result.json` and the terminal PNG private. Each trial
+requires fresh output paths. Missing evidence cannot establish success.
 
 ## Local line-protocol players
 
@@ -217,20 +254,22 @@ before `src/cli.js`. The player command receives no extra flags.
 
 ```sh
 node src/cli.js headless --scummweb /absolute/scummweb --games /absolute/games \
-  --game queen --game sky --agent local/agents/player.json --jobs 2 --replay-jobs 1 --turns 10
+  --game queen --game sky --agent local/agents/player.json --jobs 2 --turns 10
 ```
 
 Repeat `--game` for independent attempts, up to 256. Each gameplay slot
 starts a fresh player and game worker. After closing them and saving the
-recording, the slot immediately takes the next game. A separate FIFO queue
-feeds fresh replay workers. The batch waits for all verification to finish.
-Queued recordings stay on disk and are checked against their original hashes
-before replay. Only compiled code and immutable inputs are reusable.
+recording, the slot immediately takes the next game. By default
+(`--replay-jobs 0`), no replay queue or verification worker is created.
+A successful attempt counts toward `completed` and retains `verified: false`.
 
-Start with two gameplay slots (`--jobs`) and one verifier (`--replay-jobs`).
-Each setting accepts 1 to 8. The limits add together. Allow memory for both
-sets of workers and measure before raising either limit. If verifiers fall
-behind, increase replay concurrency only when CPU and memory allow.
+Use `--replay-jobs 1` to opt into independent verification. A separate FIFO
+queue feeds fresh replay workers. Queued recordings stay on disk and are
+checked against their original hashes before replay. In this mode, the batch
+waits for verification and requires each replay to match for success.
+
+Start with two gameplay slots (`--jobs`, 1 to 8). Allow memory for the sum
+of gameplay and replay workers (`--replay-jobs`, 0 to 8).
 
 The default is ten decisions per game (1 to 500). `--response-ms` defaults to
 120000 (1 to 600000) and `--warmup-ms` to 3000 virtual milliseconds (0 to 30000).
@@ -244,26 +283,33 @@ F12, arrows, Enter, Escape, Tab, Space, Backspace, Home, End, Delete, PageUp and
 PageDown. Use a wait after input to let animations run. Time stays frozen during
 player inference and `observe` repeats the current frame. The runner also records
 the final frame after the last action. A trace without delivered input cannot
-pass replay. Use the regular MCP gateway for AgentSCUMM.
+pass optional replay verification. Use the regular MCP gateway for AgentSCUMM.
 
-Each batch gets a new private directory under `runs/` or a fresh `--out DIR`.
+Each batch gets a new private directory under `runs/`, the configured
+`SCUMMBENCH_RUNS_DIR`, or a fresh explicit `--out DIR`.
 Inspect `summary.json` and each attempt's `trajectory.jsonl`, screenshots and
 engine `recording.json`. Treat all as private. A failure records the phase and
-leaves other slots running. Any unverified or cancelled attempt fails the batch.
-No scores, usage estimates, dashboard registration or publication are produced.
+leaves other slots running. Failed or cancelled attempts fail the batch, including mismatches when verification is enabled.
+Each attempt updates a private `headless.json` with its ID, start time and
+display metadata. The local dashboard discovers the run while it is playing.
+Select **Watch live** in the game's Runs table or use the [Live tab](results-page.md)
+to see multiple games. The agent sees the same turn boundaries and screenshots
+with or without spectators. Gameplay requires no
+dashboard, video encoder or verification worker. See [on-demand playback](replays.md#headless-runs).
+No scores, usage estimates, benchmark registration or publication are produced.
 
 - `agent_ms` includes the player process, transport and model wait. `step_ms`
   includes input, game advance, PNG capture and worker transfer. Capture time
   is a subset. Archive time includes the initial observation in startup.
-- `steady_agent_fraction` uses verified runs only. It divides total player wait
+- `steady_agent_fraction` uses successfully completed runs only. It divides total player wait
   after the first response by the same wait plus all gaps from a response to
   the next request. It excludes initial startup, the first reply, terminal
   work and replay. It is null without a complete cycle.
 - Batch `gameplay_ms` includes pool setup through the end of the last gameplay
-  slot. `drain_ms` measures the additional wait for verification. Their sum
+  slot. `drain_ms` measures the additional wait for verification. It is zero with verification off. Their sum
   is batch `wall_ms`. `peak_replays` and `peak_queued` give the maximum active
   and waiting replay counts respectively.
-- Per game, `start_ms` and `replay_start_ms` are relative to the batch start.
+- With verification enabled, per-game `start_ms` and `replay_start_ms` are relative to the batch start.
   `gameplay_ms`, `queue_ms` and `replay_ms` split that attempt's `wall_ms`.
   These intervals overlap across games. Compare identical action streams at
   different job counts and check failures before interpreting throughput.

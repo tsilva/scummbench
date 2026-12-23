@@ -9,7 +9,7 @@ const fields = (o, keys) => o && typeof o === 'object' && !Array.isArray(o)
   && Object.keys(o).every(k => keys.includes(k));
 function check(ok) { if (!ok) throw new Error('Invalid replay'); }
 
-const numeric = { click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
+const numeric = { mouse: ['x', 'y', 'buttons'], keyboard: [], click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
   wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'], screenshot: [], key: [], pause: [], resume: [], unknown: [] };
 const states = ['done', 'skipped', 'failed', 'stopped', 'error', 'unknown', 'replayed'];
 const summaryKeys = ['id', 'game', 'agent', 'version', 'started', 'duration', 'finished', 'size', 'video'];

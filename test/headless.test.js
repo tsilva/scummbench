@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { digest, root } from '../src/contracts.js';
+import { recordings } from '../src/replay-download.js';
 import { runHeadless } from '../src/headless.js';
 
 async function setup(t, mode = 'click') {
@@ -50,7 +51,7 @@ async function setup(t, mode = 'click') {
 
 test('one compilation, bounded independent players, private screenshots and isolated replay failures', async t => {
   const { options, counts } = await setup(t);
-  const summary = await runHeadless(options);
+  const summary = await runHeadless({ ...options, replayJobs: 1 });
   assert.deepEqual(counts, { compiled: 1, active: 0, peak: 2, steps: 6, closed: 3, verified: 2 });
   assert.equal(summary.official_eligible, false);
   assert.equal(summary.verified, 2);
@@ -64,6 +65,28 @@ test('one compilation, bounded independent players, private screenshots and isol
   await assert.rejects(runHeadless(options), { code: 'EEXIST' });
 });
 
+test('default and explicit zero archive successful gameplay without invoking a verifier', async t => {
+  for (const flags of [{}, { replayJobs: 0 }]) {
+    const { options, counts } = await setup(t);
+    const summary = await runHeadless({ ...options, ...flags });
+    assert.equal(summary.completed, 3);
+    const library = await recordings(options.output);
+    assert.deepEqual([...library.keys()], summary.runs.map(run => run.id));
+    assert.equal(library.get(summary.runs[0].id).actions, 2);
+    assert.equal(summary.verified, 0);
+    assert.equal(counts.verified, 0);
+    assert.equal(summary.replay_jobs, 0);
+    assert.equal(summary.peak_replays, 0);
+    assert.equal(summary.peak_queued, 0);
+    assert.equal(summary.drain_ms, 0);
+    assert.equal(summary.wall_ms, summary.gameplay_ms);
+    assert.ok(summary.steady_agent_fraction > 0);
+    assert.ok(summary.runs.every(r => !r.verified && !r.failure && !('replay_ms' in r)));
+    const recording = await readFile(path.join(options.output, '002', 'recording.json'), 'utf8');
+    assert.equal(JSON.parse(recording).game, 'two');
+  }
+});
+
 test('unsupported inputs and unresponsive players never drive the game', async t => {
   for (const mode of ['load', 'timeout', 'malformed']) {
     const { options, counts } = await setup(t, mode);
@@ -72,6 +95,7 @@ test('unsupported inputs and unresponsive players never drive the game', async t
     assert.equal(counts.steps, 0);
     assert.equal(counts.closed, 1);
     assert.equal(result.verified, 0);
+    assert.equal(result.completed, 0);
   }
 });
 
@@ -104,7 +128,7 @@ test('gameplay continues while a replay is blocked and the batch waits for the q
   const release = Promise.withResolvers();
   const order = [];
   let finished = false;
-  const batch = runHeadless({ ...options, jobs: 1, turns: 1, createPool: async () => ({
+  const batch = runHeadless({ ...options, jobs: 1, turns: 1, replayJobs: 1, createPool: async () => ({
     ...pool,
     async start(game, ...args) {
       if (game === 'three') lastGame.resolve();
@@ -122,6 +146,8 @@ test('gameplay continues while a replay is blocked and the batch waits for the q
     assert.deepEqual(order, ['one']);
     assert.equal(counts.closed, 2);
     assert.equal(finished, false);
+    const listed = [...(await recordings(options.output)).values()];
+    assert.deepEqual(listed.slice(0, 2).map(row => row.game), ['one', 'two']);
     await writeFile(path.join(options.output, '002', 'recording.json'), '{"game":"replacement"}');
   } finally { release.resolve(); }
   const summary = await batch;
@@ -167,7 +193,7 @@ test('two verifier slots run concurrently and cancellation skips queued replays'
 
 test('reject invalid replay concurrency before creating output', async t => {
   const { options, counts } = await setup(t);
-  for (const replayJobs of [0, -1, 1.5, 9]) {
+  for (const replayJobs of [-1, 1.5, 9]) {
     await assert.rejects(runHeadless({ ...options, replayJobs }), /replay concurrency/);
   }
   assert.equal(counts.compiled, 0);
@@ -204,4 +230,13 @@ test('headless CLI selects the baseline compiler and propagates verification fai
   assert.equal(summary.verified, 1);
   assert.equal(summary.runs[0].failure, 'replay');
   assert.equal(summary.runs[1].verified, true);
+  assert.equal(summary.completed, 1);
+  const local = spawnSync(process.execPath, [path.join(root, 'src/cli.js'), 'headless',
+    '--scummweb', dir, '--games', dir, '--agent', path.join(dir, 'player.json'), '--game', 'bad',
+    '--out', options.output + '-local', '--turns', '1'], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(local.status, 0, local.stderr);
+  const receipt = JSON.parse(local.stdout);
+  assert.equal(receipt.completed, 1);
+  assert.equal(receipt.verified, 0);
+  assert.equal(receipt.replay_jobs, 0);
 });

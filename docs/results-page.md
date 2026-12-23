@@ -71,17 +71,14 @@ hosting.
 - Fixed-task attempts use ScummBench's existing offline verifier. Native progress
   samples in `evaluation.jsonl` are joined to `action_submission` timestamps.
   Task success does not imply full-game completion.
-- Full-game runners and interactive gateways replace a private `live.json`
+- Full-game runners replace a private `live.json`
   snapshot during play. They refresh it every two seconds, even during long
   actions. The local feed ignores snapshots older than 20 seconds. A missing
   native sample leaves progress unknown. Only final verification can show 100%.
   A live snapshot never triggers publication or enters the public feed.
-- New interactive gateway processes retain a private `progress.jsonl` projection
-  when a session finishes. It is copied from that session's native ScummWEB log,
-  with a checksum in the final run manifest. The projection contains timestamps,
-  map revision, milestone counts, percentages and native win flags. It excludes
-  native variable banks and solution labels. It does not change player MCP
-  observations or launch another process.
+- Historical interactive archives may contain a private `progress.jsonl`
+  projection. Headless MCP sessions use `headless.json` for the local live
+  feed and record diagnostic replays. They provide no verified score.
 - New archive registrations store a public-safe chart projection in their private
   canonical receipt, after ScummBench verifies the portable archive. This uses
   ScummBench-owned Python code, never an agent checkout. Existing receipts without
@@ -121,22 +118,20 @@ earlier scene. **Live**
 returns to the grid. **Runs** opens the historical charts and attempts.
 
 For games started through the dashboard's MCP endpoint, watch exclusively
-in **Live**. The worker starts with `--no-viewer`. The HTTP `session`
-tool accepts only `start` and `close`. The dashboard reports
-`status.scummbench.spectator` as `dashboard` and `viewerOpen` as false
-even while streaming. Standalone stdio still supports native windows.
-
-Live images are sampled from ScummWEB's existing cropped frame history.
+in **Live**. Neither HTTP nor stdio opens a native viewer. Dashboard status
+reports `scummbench.spectator` as `dashboard` and `viewerOpen` as false.
+The headless worker provides frozen frames and short previews during steps.
 The grid polls about once per second and the detail view up to eight times
 per second. Hidden tabs and offscreen cards pause polling. The feed can
 reconnect while metrics continue to update. Playback controls belong to the
 separate replay viewer. Live spectators have no audio or game controls.
 A missing feed never blocks play.
 
-The dashboard accepts only active IDs from its local results feed at
+The dashboard accepts only active IDs from local results or its private
+headless catalog at
 `/api/live/<run-id>/frame` and `/api/live/<run-id>/actions`. Each running
 gateway or runner answers through a private local socket. Only the current
-JPEG and a bounded list of action types, numeric arguments, timestamps
+JPEG or headless PNG and a bounded list of action types, numeric arguments, timestamps
 and receipt states cross that socket. The browser never receives a viewer
 capability or typed keys. No additional MCP observations, agent calls or
 frame recordings are made by opening a spectator. The independent local recorder samples existing frames. Older runners can show metrics without a stream.
@@ -253,7 +248,7 @@ R2 results document directly. The bucket allows cross-origin reads from that
 production origin. The previous `/api/results` URL redirects to the same
 document. Local development keeps its loopback results endpoint. Other hosted
 origins display the packaged snapshot. Finished
-fixed-task runs, interactive sessions and canonical archive registrations wake the
+benchmark runs and canonical archive registrations wake the
 publisher after their local evidence is finalized. A per-user retry job catches
 missed wakeups, offline failures and already-running sessions once per minute
 while the machine is awake. No source commit or page deployment is required for

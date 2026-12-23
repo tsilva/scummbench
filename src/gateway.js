@@ -3,18 +3,14 @@ import { mkdir, appendFile, writeFile, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { spawn } from 'node:child_process';
-import { McpClient, cleanEnv, textResult } from './process.js';
 import { root, json, requireThat } from './contracts.js';
 import { archiveContent } from './runner.js';
 import { gitRevision } from './backend.js';
-import { resolveBackbone } from './backbone.js';
-import { liveRun } from './live-run.js';
-import { runtimeDescriptor, captureProgress, nativeReader } from './results-capture.js';
-import { requestResultsPublication } from './results-publication.js';
+import { resolveHeadless } from './backbone.js';
+import { headlessBackend } from './headless-mcp.js';
 import { createMeter, validateUsage, interactiveSummary } from './meter.js';
 import { openaiPrices } from './openai-prices.js';
-import { playerPrices } from './local-run.js';
+import { playerPrices, SetupError } from './local-run.js';
 
 // The launcher declares its own identity. The MCP host may serve many
 // different agents, so its clientInfo is not a reliable player identity.
@@ -28,45 +24,27 @@ function playerIdentity(value, provenance = 'launcher-declared') {
   return { label: name, version, commit_id, dirty, provenance };
 }
 
-const usageTool = {
-  name: 'benchmark_usage',
-  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  description: 'Manual reporting only. Skip when usage is collected automatically. Send sequential batches starting at 1.',
-  inputSchema: { type: 'object', properties: {
-    run_id: { type: 'string' }, batch: { type: 'integer', minimum: 1 },
-    calls: { type: 'array', maxItems: 256, items: { type: 'object', properties: {
-      model: { type: 'string' }, service_tier: { enum: ['standard', 'priority', 'unknown'] },
-      input_tokens: { type: 'integer' }, cached_input_tokens: { type: 'integer' }, output_tokens: { type: 'integer' },
-    }, required: ['model', 'input_tokens', 'cached_input_tokens', 'output_tokens'], additionalProperties: false } },
-  }, required: ['run_id', 'batch', 'calls'], additionalProperties: false },
-};
-
-// Interactive gateway: ScummWEB mechanics, with ScummBench-owned
-// evidence. It makes no controlled-task or success-rate claim for free play.
+// Only the trusted host selects the engine, extracted game root and trial files.
 export async function prepareGateway(argv) {
-  const separator = argv.indexOf('--');
-  const { values } = parseArgs({ args: separator < 0 ? argv : argv.slice(0, separator), options: {
-    scummweb: { type: 'string' }, 'player-dir': { type: 'string' },
+  const string = { type: 'string' };
+  const { values } = parseArgs({ args: argv, options: {
+    games: string, scummweb: string, 'player-dir': string, 'data-dir': string, 'stop-condition': string,
   } });
-  const backbone = await resolveBackbone(values.scummweb);
-  const args = separator < 0 ? [] : argv.slice(separator + 1);
-  const playerDir = values['player-dir'];
-  if (playerDir !== undefined) requireThat(path.isAbsolute(playerDir), 'Absolute player checkout required');
-  return { backbone, args, playerDir };
+  const backbone = await resolveHeadless(values.scummweb).catch(() => {
+    throw new SetupError('ScummBench MCP requires a ScummWEB checkout with the headless backbone.');
+  });
+  const playerDir = values['player-dir'], dataDir = values['data-dir'], condition = values['stop-condition'];
+  const games = values.games ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? path.join(backbone.directory, '.local/replay/games');
+  if (![games, playerDir, dataDir].every(value => value === undefined || path.isAbsolute(value)))
+    throw new SetupError('Use absolute paths for games, player and data directories.');
+  if (condition !== undefined && (!condition || !dataDir))
+    throw new SetupError('A private stop condition requires an isolated --data-dir.');
+  return { backbone, playerDir, games, dataDir, condition };
 }
 
-export async function serve(argv, { supervised = false } = {}) {
-  const { backbone, args, playerDir } = await prepareGateway(argv);
+export async function serve(argv) {
+  const { backbone, playerDir, games, dataDir, condition } = await prepareGateway(argv);
   const sourceRevision = gitRevision(root), backboneRevision = gitRevision(backbone.directory);
-  const dataDirectoryIndex = args.indexOf('--data-dir');
-  const nativeStore = dataDirectoryIndex >= 0 ? path.resolve(args[dataDirectoryIndex + 1])
-    : path.join(backbone.directory, '.runs/agent-backbone/instances');
-  if (args.includes('--import-only')) {
-    const child = spawn(process.execPath, [backbone.server, ...args],
-      { cwd: process.cwd(), env: { ...cleanEnv(), SCUMMBENCH_MANAGED: '1' }, stdio: 'inherit' });
-    process.exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', code => resolve(code ?? 1)); });
-    return;
-  }
   const declared = playerDir || !process.env.SCUMMBENCH_PLAYER ? null : playerIdentity(JSON.parse(process.env.SCUMMBENCH_PLAYER));
   let player = declared;
   const checkoutPlayer = async () => {
@@ -79,24 +57,25 @@ export async function serve(argv, { supervised = false } = {}) {
   };
   let meter, batches, sequence;
   const store = path.resolve(process.env.SCUMMBENCH_RUNS_DIR ?? path.join(root, 'runs/interactive'));
-  const client = new McpClient(process.execPath, [backbone.server, ...args],
-    { cwd: process.cwd(), env: { SCUMMBENCH_MANAGED: '1' }, detached: !supervised && process.platform !== 'win32' });
+  const manifestName = 'mcp-run.json';
+  const engine = await headlessBackend({ directory: backbone.directory, games, condition,
+    dataDir: dataDir ?? path.join(store, '.profile'), revision: backboneRevision });
   const version = (await json(path.join(root, 'package.json'))).version;
-  let run, live, finishingRun, tail = Promise.resolve(), closing = false;
-  const write = (event, request) => {
+  let run, finishingRun, tail = Promise.resolve(), closing = false;
+  const write = event => {
     if (!run) return Promise.resolve();
-    const selected = run, tracker = live;
+    const selected = run;
     tail = tail.then(async () => {
       const normalized = structuredClone(event);
       if (normalized.result?.content) normalized.result.content = await archiveContent(normalized.result.content, selected.directory);
       const row = { timestamp: new Date().toISOString(), ...normalized };
-      await appendFile(path.join(selected.directory, 'trajectory.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
-      tracker?.record(row, request);
+      await appendFile(path.join(selected.directory, 'mcp.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
       if (event.type === 'mcp_request' && event.method === 'tools/call') {
         selected.usage.tool_calls++;
         if (event.params?.name === 'observe') selected.usage.observations++;
         if (event.params?.name === 'act' && Array.isArray(event.params.arguments?.actions)) {
           selected.usage.submitted_actions += event.params.arguments.actions.length;
+          selected.usage.observations += event.params.arguments.actions.filter(a => a?.type === 'screenshot').length;
         }
       }
       if ((event.type === 'mcp' && event.result?.isError) || event.type === 'mcp_error') selected.usage.tool_errors++;
@@ -123,19 +102,17 @@ export async function serve(argv, { supervised = false } = {}) {
   };
   const finishRun = async reason => {
     if (!run) return finishingRun;
-    const selected = run, tracker = live;
-    live = undefined;
+    const selected = run;
     if (player) selected.model_usage = interactiveSummary(meter, selected, reason);
     run = undefined;
     finishingRun = (async () => {
       await tail;
-      const progress_capture = await captureProgress(selected.directory, selected.native_progress_source);
-      const { native_progress_source, ...manifest } = selected;
+      await engine.finish();
       const temporary = path.join(selected.directory, '.run-' + randomUUID());
-      await writeFile(temporary, JSON.stringify({ ...manifest, progress_capture, status: 'stopped', reason,
+      await writeFile(temporary, JSON.stringify({ ...selected, status: 'stopped', reason,
         finished_at: new Date().toISOString() }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-      await rename(temporary, path.join(selected.directory, 'run.json'));
-    })().finally(() => tracker?.stop()).then(() => requestResultsPublication());
+      await rename(temporary, path.join(selected.directory, manifestName));
+    })();
     return finishingRun;
   };
   const metadata = () => ({ mediated: true, version, source_revision: sourceRevision,
@@ -145,22 +122,23 @@ export async function serve(argv, { supervised = false } = {}) {
   const close = async (reason, code = 0) => {
     if (closing) return;
     closing = true;
-    try { await finishRun(reason); await client.close(); }
+    try { await finishRun(reason); }
+    catch { code = 1; }
+    try { await engine.finish(); }
     catch { code = 1; }
     process.exitCode = code;
     input.close(); process.stdin.destroy();
   };
-  const handshake = await client.connect().catch(async error => { await client.close(); throw error; });
+  const handshake = { protocolVersion: '2024-11-05', capabilities: { tools: {} },
+    serverInfo: { name: 'scummbench', version } };
   const input = createInterface({ input: process.stdin });
   const operations = new Set();
-  const inFlight = new Map(), cancelled = new Set();
-  client.process.closed.then(() => close('backend_closed', client.process.exitCode ?? 1));
+  const inFlight = new Set(), cancelled = new Set();
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void close(signal); });
   const handle = async request => {
-    const correlation = {};
     if (request.method === 'notifications/cancelled') {
       const id = request.params?.requestId;
-      if (inFlight.has(id)) client.cancel(inFlight.get(id));
+      if (inFlight.has(id)) engine.cancel();
       else cancelled.add(id);
       await write({ type: 'mcp_cancellation', request_id: id });
       return;
@@ -168,7 +146,9 @@ export async function serve(argv, { supervised = false } = {}) {
     if (request.id === undefined) return;
     const meta = request.params?._meta;
     const report = meta?.['scummbench.dev/usage'];
-    if (report !== undefined) {
+    const followup = meta?.['scummbench.dev/followup'] === true && ['status', 'observe'].includes(request.params.name);
+    if (followup) delete meta['scummbench.dev/followup'];
+    if (report !== undefined || followup) {
       delete meta['scummbench.dev/usage'];
       if (!Object.keys(meta).length) delete request.params._meta;
     }
@@ -177,26 +157,18 @@ export async function serve(argv, { supervised = false } = {}) {
       if (request.method === 'initialize') result = { ...handshake,
         instructions: `${handshake.instructions ?? ''} All gameplay is mediated and recorded by ScummBench. Require status.scummbench.mediated=true.` };
       else if (request.method === 'ping') result = {};
-      else if ((playerDir || player) && request.method === 'tools/list') {
-        result = await client.request(request.method, request.params);
-        requireThat(!result.tools.some(tool => tool.name === usageTool.name), 'Conflicting usage tool');
-        result.tools.push(usageTool);
-      } else if ((playerDir || player) && request.method === 'tools/call' && request.params?.name === usageTool.name) {
-        const { run_id, batch, calls } = request.params.arguments;
-        requireThat(run && !run.usage_reporting && run_id === run.run_id && Array.isArray(calls) && batch === batches + 1, 'Expected next usage batch');
-        await record(calls);
-        result = { content: [{ type: 'text', text: JSON.stringify({ accepted: batch }) }] };
-      } else if (['tools/list', 'tools/call'].includes(request.method)) {
+      else if (request.method === 'tools/list') result = { tools: ['act', 'list_games', 'status', 'session', 'observe'].map(name => ({ name })) };
+      else if (request.method === 'tools/call') {
         await tail; // A failed evidence writer must block later game inputs.
         const { name, arguments: parameters = {} } = request.params ?? {};
-        const start = request.method === 'tools/call' && name === 'session' && parameters.operation === 'start';
-        if (run?.usage_reporting && request.method === 'tools/call') await consume(report);
+        const start = name === 'session' && parameters.operation === 'start';
+        if (!followup && run?.usage_reporting) await consume(report);
         const game = parameters.game ?? 'flight-of-the-amazon-queen';
         // ScummWEB reuses the active session on a repeated start. Keep its
         // original run ID, evidence and meter until an actual restart.
         let reuse = false;
         if (start && run && !parameters.restart && run.game_id === game) {
-          const status = textResult(await client.call('status'));
+          const status = engine.status();
           reuse = ['loading', 'ready'].includes(status.phase) && status.sessionId === run.mechanics_session_id;
         }
         if (start && !reuse) {
@@ -214,51 +186,40 @@ export async function serve(argv, { supervised = false } = {}) {
           const auto = player && report?.provider === 'openai' && Number.isSafeInteger(report.sequence) && report.sequence > 0;
           const rates = prices ?? (auto ? openaiPrices : null);
           if (player) { meter = createMeter(rates); batches = 0; sequence = report?.sequence; }
-          run = { schema_version: 1, kind: 'interactive_mcp', run_id: runId, directory,
+          run = { schema_version: 1, kind: 'interactive_mcp', runtime: 'headless', run_id: runId, directory,
             game_id: game, started_at: new Date().toISOString(),
             status: 'in_progress', official_eligible: false, track: 'unspecified', results_owner: 'scummbench',
             usage: { tool_calls: 0, tool_errors: 0, observations: 0, submitted_actions: 0 },
             ...(auto && { usage_reporting: { mode: 'automatic', provider: 'openai',
               prices: prices ? 'local' : 'https://developers.openai.com/api/docs/pricing', default_tier: 'standard' } }),
-            ...(player && { agent: player, prices: rates, category: 'full-game', launch_mode: parameters.mode ?? 'skip_intro' }),
+            ...(player && { agent: player, prices: rates, category: 'full-game' }),
             scummbench: sourceRevision, scummweb: backboneRevision };
-          await writeFile(path.join(directory, 'run.json'), JSON.stringify(run, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-          const active = run, readNative = nativeReader();
-          live = liveRun(directory, { kind: 'interactive_mcp', run_id: runId, game, started_at: run.started_at,
-            label: player?.label, agent_version: player?.version },
-            () => readNative(active.native_progress_source));
+          await writeFile(path.join(directory, manifestName), JSON.stringify(run, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
           if (auto && !Array.isArray(report.calls)) await record(null);
         }
-        await write({ type: 'mcp_request', method: request.method, params: request.params }, correlation);
+        const params = request.params;
+        await write({ type: 'mcp_request', method: request.method, params });
         if (cancelled.has(request.id)) throw new Error('Request was cancelled before dispatch');
-        result = await client.request(request.method, request.params, 60000, id => inFlight.set(request.id, id));
-        if (run && request.method === 'tools/call') {
-          const descriptor = runtimeDescriptor(result, run.game_id, nativeStore);
-          if (descriptor) {
-            run.native_progress_source = descriptor;
-            run.mechanics_session_id = descriptor.session_id;
-            if (start || name === 'status') {
-              try { live?.setViewer(textResult(result), descriptor.session_id); } catch { /* Optional spectator. */ }
-            }
-          }
-        }
-        if (request.method === 'tools/call') result = { isError: false, ...result };
-        if (request.method === 'tools/call' && name === 'status' && !result.isError) {
+        inFlight.add(request.id);
+        result = await engine.call(name, start ? { ...parameters, game } : parameters, run)
+          .catch(() => ({ isError: true, content: [{ type: 'text', text: '{"error":"Headless request failed"}' }] }));
+        if (start && !result.isError) run.mechanics_session_id = engine.status().sessionId;
+        result = { isError: false, ...result };
+        if (name === 'status' && !result.isError) {
           result = { ...result, content: result.content.map(block => {
             if (block.type !== 'text') return block;
             return { ...block, text: JSON.stringify({ ...JSON.parse(block.text), scummbench: metadata() }) };
           }) };
         }
-        await write({ type: 'mcp', method: request.method, params: request.params, result }, correlation);
-        if (start || name === 'act') live?.refresh();
+        await write({ type: 'mcp', method: request.method, params, result });
         if (start && !reuse && result.isError) await finishRun('start_failed');
-        if (request.method === 'tools/call' && name === 'session' && parameters.operation === 'close' && !result.isError) await finishRun('session_closed');
+        if (name === 'session' && parameters.operation === 'close' && !result.isError) await finishRun('session_closed');
       } else {
         send({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Unsupported MCP method' } }); return;
       }
       send({ jsonrpc: '2.0', id: request.id, result });
     } catch {
-      if (request.method === 'tools/call') await write({ type: 'mcp_error' }, correlation).catch(() => {});
+      if (request.method === 'tools/call') await write({ type: 'mcp_error' }).catch(() => {});
       send({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'ScummBench gateway failed; direct backend fallback is disabled.' } });
     } finally {
       inFlight.delete(request.id); cancelled.delete(request.id);

@@ -142,11 +142,16 @@ def benchmark_marker(stats):
     require(re.fullmatch(r"[0-9a-f]{64}", digest), "Invalid trajectory checksum")
     return f"<!-- agentscumm:benchmark:{digest} -->"
 
+# The Codex server used the player name in older runs.
+GAME_SERVERS = ("scummbench", "agentscumm")
+
+
 def benchmark_revisions(stats):
     git = stats.get("git") or {}
     if "agentscumm_gameplay_runtime" in git:
         return git["agentscumm_gameplay_runtime"]
-    if stats.get("local_mcp_action_sequences") and not stats.get("mcp_tool_calls", {}).get("agentscumm.act"):
+    if stats.get("local_mcp_action_sequences") and not any(
+            stats.get("mcp_tool_calls", {}).get(f"{server}.act") for server in GAME_SERVERS):
         return []
     return git.get("agentscumm_runtime") or []
 
@@ -154,6 +159,8 @@ def benchmark_mcp(stats):
     revisions = benchmark_revisions(stats)
     versions, inventories = [], []
     for revision in revisions:
+        if isinstance(revision.get("gateway"), dict):
+            revision = revision["gateway"]
         version = revision.get("mcp_version") or ""
         if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.+-]+)?", version):
             version = ""
@@ -179,14 +186,14 @@ def benchmark_mcp(stats):
         return version_text, "Server · " + tools
 
     context_tools = (stats.get("agent_context") or {}).get("tools", {})
-    prefix = "mcp.agentscumm."
-    startup = sorted({tool["name"][len(prefix):] for tool in context_tools.get("available_at_start", [])
-                      if tool["name"].startswith(prefix)})
+    prefixes = tuple(f"mcp.{server}." for server in GAME_SERVERS)
+    startup = sorted({tool["name"].split(".", 2)[2] for tool in context_tools.get("available_at_start", [])
+                      if tool["name"].startswith(prefixes)})
     if startup:
         coverage = " (partial)" if not context_tools.get("inventory_complete") else ""
         return version_text, f"Chat startup{coverage} · " + ", ".join(startup)
-    prefix = "agentscumm."
-    observed = sorted(name[len(prefix):] for name in stats.get("mcp_tool_calls", {}) if name.startswith(prefix))
+    prefixes = tuple(f"{server}." for server in GAME_SERVERS)
+    observed = sorted({name.split(".", 1)[1] for name in stats.get("mcp_tool_calls", {}) if name.startswith(prefixes)})
     return version_text, "Startup unknown. Observed " + ", ".join(observed) if observed else "Unknown"
 
 def benchmark_agent(stats):

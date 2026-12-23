@@ -8,7 +8,7 @@ const windows = process.platform === 'win32';
 const folder = id => '/tmp/scummbench-' + process.getuid() + '-' + id;
 const socket = id => windows ? '\\\\.\\pipe\\scummbench-' + id : folder(id) + '/live.sock';
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-const jpeg = 'image/jpeg', json = 'application/json';
+const jpeg = 'image/jpeg', png = 'image/png', json = 'application/json';
 
 function read(options, type, timeout) {
   return new Promise((resolve, reject) => {
@@ -21,13 +21,14 @@ function read(options, type, timeout) {
         const chunks = [];
         for await (const chunk of response) {
           length += chunk.length;
-          if (length > (type === jpeg ? 2097152 : 131072)) throw new Error('Oversized');
+          if (length > (type === json ? 131072 : type === png ? 4194304 : 2097152)) throw new Error('Oversized');
           chunks.push(chunk);
         }
         const data = Buffer.concat(chunks);
         if (type === jpeg && (data.readUInt16BE() !== 0xffd8 || data.readUInt16BE(length - 2) !== 0xffd9)) {
           throw new Error('Invalid frame');
         }
+        if (type === png && data.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid PNG');
         resolve(data);
       } catch (error) { response.destroy(); reject(error); }
     });
@@ -47,7 +48,7 @@ async function currentFrame({ port, prefix, session, game }) {
   return request('frame/' + frame.id, jpeg);
 }
 
-export function spectator({ run_id: id, game }, actions, recorder) {
+export function spectator({ run_id: id, game, headlessFrame }, actions, recorder) {
   let viewer, pending, owned = false, stopped = false;
   function readFrame() {
     pending ??= currentFrame(viewer).finally(() => { pending = undefined; });
@@ -56,7 +57,13 @@ export function spectator({ run_id: id, game }, actions, recorder) {
   const server = createServer(async (req, res) => {
     if (stopped || req.method !== 'GET') return res.writeHead(405).end();
     if (req.url === '/actions') return res.writeHead(200, { 'Content-Type': json }).end(JSON.stringify(actions));
-    if (req.url !== '/frame' || !viewer) return res.writeHead(404).end();
+    if (req.url !== '/frame') return res.writeHead(404).end();
+    if (headlessFrame) {
+      const frame = headlessFrame();
+      if (!frame) return res.writeHead(503).end();
+      return res.writeHead(200, { 'Content-Type': png }).end(frame);
+    }
+    if (!viewer) return res.writeHead(404).end();
     try {
       const bytes = await readFrame();
       if (!stopped) res.writeHead(200, { 'Content-Type': jpeg }).end(bytes);
@@ -92,13 +99,13 @@ export function spectator({ run_id: id, game }, actions, recorder) {
   };
 }
 
-export async function spectatorResource(id, resource) {
+export async function spectatorResource(id, resource, headless = false) {
   if (!uuid.test(id) || !['frame', 'actions'].includes(resource)) throw new Error('Invalid request');
   if (!windows) {
     const stat = await lstat(folder(id));
     if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) throw new Error('Invalid owner');
   }
-  const type = resource === 'frame' ? jpeg : json;
+  const type = resource === 'frame' ? (headless ? png : jpeg) : json;
   const data = await read({ socketPath: socket(id), path: '/' + resource }, type, 1800);
   return { type, data };
 }
@@ -107,12 +114,12 @@ export async function spectatorResource(id, resource) {
 // control receipts. Concurrent MCP batches can finish out of submission order.
 export function actionFeed(recorder) {
   const recent = [], batches = new Map();
-  const types = new Set(['click', 'move', 'drag', 'key', 'wait', 'pause', 'resume', 'wait_ticks', 'save', 'load', 'screenshot']);
+  const types = new Set(['mouse', 'keyboard', 'click', 'move', 'drag', 'key', 'wait', 'pause', 'resume', 'wait_ticks', 'save', 'load', 'screenshot']);
   function submit(items, offset, timestamp, request) {
     const rows = items.map((item, index) => {
       const type = types.has(item?.type) ? item.type : 'unknown';
       const row = { n: offset + index + 1, timestamp, type, state: 'submitted' };
-      const fields = { click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
+      const fields = { mouse: ['x', 'y', 'buttons'], click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
         wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'] };
       for (const field of fields[type] ?? []) if (Number.isFinite(item[field])) row[field] = item[field];
       return row;
@@ -142,5 +149,13 @@ export function actionFeed(recorder) {
     });
     recorder?.finish(batch, event.timestamp);
   }
-  return { recent, submit, finish };
+  function completeStep() {
+    // One headless act() has returned its next observation. This confirms
+    // input processing only, never puzzle success or benchmark progress.
+    const batch = batches.get(undefined);
+    if (!batch) return;
+    batches.delete(undefined);
+    for (const row of batch) row.state = 'done';
+  }
+  return { recent, submit, finish, completeStep };
 }

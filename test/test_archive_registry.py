@@ -12,10 +12,27 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 from scummbench.registry import register
+from scummbench.archive_benchmarks import benchmark_mcp
 from scummbench.archive_verify import verify_run, verify_progress_curve
 
 
 class ArchiveRegistryTests(unittest.TestCase):
+    def test_gameplay_namespaces_preserve_provenance_and_deduplicate_inventory(self):
+        stats = {"git": {"agentscumm_runtime": [{"mcp_version": "1.2.3"}]},
+                 "local_mcp_action_sequences": 1, "mcp_tool_calls": {"other.act": 1}}
+        self.assertEqual(benchmark_mcp(stats), ("Unknown", "Unknown"))
+        for server in ("scummbench", "agentscumm"):
+            stats["mcp_tool_calls"] = {f"{server}.act": 1, "other.status": 1}
+            self.assertEqual(benchmark_mcp(stats), ("1.2.3", "Startup unknown. Observed act"))
+        stats["agent_context"] = {"tools": {"inventory_complete": True, "available_at_start": [
+            {"name": "mcp.scummbench.act"}, {"name": "mcp.agentscumm.act"},
+            {"name": "mcp.scummbench.observe"}, {"name": "mcp.other.status"}]}}
+        self.assertEqual(benchmark_mcp(stats), ("1.2.3", "Chat startup · act, observe"))
+
+        stats["git"]["agentscumm_gameplay_runtime"] = [{"repository": "scummweb", "commit_id": "a" * 40,
+            "gateway": {"commit_id": "b" * 40, "mcp_version": "0.1.0", "mcp_tools": ["session", "act", "list_games"]}}]
+        self.assertEqual(benchmark_mcp(stats), ("0.1.0 @ bbbbbbb", "Server · act, list_games, session"))
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='scummbench-registry-')
         self.addCleanup(self.temporary.cleanup)

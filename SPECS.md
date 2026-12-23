@@ -38,14 +38,29 @@ copies. Original conversation archives remain intact. Every new AgentSCUMM
 playthrough records its agent package version and clean starting commit, including
 resume revisions, separately from ScummWEB and benchmark contract versions.
 
+ScummBench exposes one [player MCP](docs/agent-protocol.md#external-mcp-players)
+with `list_games`, `session` and `act`. All player MCP sessions run headlessly.
+Mouse and keyboard tuples set persistent held state. Wait advances game time.
+Screenshot reads a frame in sequence. Return the initial image, then only
+explicit captures or unchanged markers. Keep identifiers and receipts out of
+routine action responses. Headless freezes between turns and uses the local
+engine without a browser. Closing the session ends the game.
+AgentSCUMM owns no runtime, native window or spectator.
+
 The opt-in [headless diagnostic](docs/agent-protocol.md#headless-development-batches)
 runs independent line-protocol players in parallel through ScummBench. ScummWEB
-freezes virtual time between turns. A separate, bounded replay pool verifies
-completed trajectories while gameplay slots continue. Each trajectory must
-replay in a fresh worker and reproduce the observations before it counts as
-verified. Batch completion waits for all verification results.
-Diagnostics have no score, cost estimate, registration or automatic publication.
-The AgentSCUMM gateway and ordinary task runner remain unchanged.
+freezes virtual time between turns. Gameplay saves trajectories without replay
+verification by default. When explicitly requested, a separate bounded pool
+replays each trajectory in a fresh worker while gameplay continues. Only
+matching replays count as verified. In that mode the batch waits for all
+verification results.
+The local dashboard lists headless attempts automatically, including earlier
+batches. The Live tab shows concurrent headless games and recent sanitized
+actions during play. Watching must preserve the agent's inputs, observations
+and virtual game clock. After play, the same run links to its on-demand replay.
+Keep video generation out of gameplay and label observation-only playback.
+Diagnostics have no score, cost estimate, benchmark registration or automatic publication.
+The batch process format remains available for existing local players.
 
 The global `scummbench` command supports `uv tool install --editable` from this
 checkout. It runs the live repository implementation, so subsequent source and
@@ -120,7 +135,7 @@ attempts by run ID and a read-only spectator for each active game. For games
 managed by dashboard MCP, **Live** is the only viewing interface. Suppress
 native windows on launch, restart and resume. Keep the frame source private
 and exclude native window controls from HTTP discovery and execution.
-Standalone stdio clients retain their viewer options. Use existing
+Standalone player MCP also suppresses native windows. Use existing
 ScummWEB frames, recent sanitized actions and receipts, milestone progress and
 cumulative API-equivalent USD. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block

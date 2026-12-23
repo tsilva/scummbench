@@ -37,6 +37,44 @@ can trail gameplay by a few frames. A finished recording means the session
 closed, including stopped and unsuccessful attempts. Only independent
 verification can supply the 100% milestone.
 
+## Headless runs
+
+The local dashboard discovers active and finished headless attempts under `runs/` and
+`SCUMMBENCH_RUNS_DIR`. For another output location, pass its batch or parent
+directory to `npm run dev -- --port auto --runs /absolute/store`. Older batches
+use the summary timestamp and timing offsets to estimate the start time.
+Each game’s **Runs** tab lists these unscored attempts separately.
+Choose **Watch live** during play. The focused live view offers **Play replay**
+when the trace is ready, even if other games in the batch are still running. A failed
+attempt without an engine trace stays visible without a Play link.
+
+Use the same trusted input-enabled ScummWEB checkout and extracted game
+editions used for gameplay. The defaults are the sibling ScummWEB checkout
+and its `.local/replay/games/` directory. Override them on the dashboard
+process when using a separate worktree or another games folder. To persist
+the choice, put the absolute paths in the optional `.local/headless-replay.json`
+keys `scummweb` and `games`. Environment variables take precedence. These
+settings are independent of the dashboard MCP driver.
+
+```sh
+SCUMMWEB_DIR=/absolute/scummweb SCUMMBENCH_HEADLESS_GAMES=/absolute/games \
+  npm run dev -- --port auto
+```
+
+**Play** or **Download** starts a single local render with FFmpeg. Concurrent
+requests for that attempt share the work. Matching engine playback compares
+every saved observation and the final trace while streaming frames at 8 fps.
+Playback follows virtual game time and skips agent thinking time. When the
+engine, edition or replay checks are unavailable, the dashboard labels the
+fallback **Saved observations only**. It holds each saved screenshot until
+the next observation. This view cannot show motion between turns.
+
+The dashboard caches completed packages as hidden `.scummreplay` files
+beside the trace. Keep the store writable. Deleting a generated package
+allows it to be regenerated on demand. Retain the original recording,
+trajectory, screenshots and summary. Watching a run never changes its
+verification status or publishes it.
+
 ## What travels with a replay
 
 The recorder samples ScummWEB's private cropped frame history at up to 8 fps.

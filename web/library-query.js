@@ -99,7 +99,7 @@ export function displayName(game) {
 }
 
 // Each card represents a game. Never mix progress from different attempts.
-export function recentlyPlayed(results) {
+export function recentlyPlayed(results, recordings = []) {
   const recent = [];
   for (const { id, benchmarks } of results) {
     let latest, timestamp, count = 0;
@@ -115,6 +115,19 @@ export function recentlyPlayed(results) {
     }
     if (latest) recent.push({ id, count, timestamp, date: latest.date,
       progress: latest.points.at(-1)?.progress ?? latest.progress_percent });
+  }
+  for (const row of recordings) {
+    if (!row.headless) continue;
+    const timestamp = Date.parse(row.started);
+    let game = recent.find(item => item.id === row.game);
+    if (!game) {
+      game = { id: row.game, count: 0 };
+      recent.push(game);
+    }
+    game.count++;
+    if (game.timestamp == null || timestamp > game.timestamp) {
+      Object.assign(game, { timestamp, date: row.started.slice(0, 10), progress: undefined });
+    }
   }
   return recent.sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id));
 }
