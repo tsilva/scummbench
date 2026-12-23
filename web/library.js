@@ -1,4 +1,4 @@
-import { displayName, editionLabel, queryLibrary, recentlyPlayed, referenceGridHeight } from './library-query.js';
+import { displayName, editionLabel, queryLibrary, recentlyPlayed, referenceGridHeight, sharedCatalog } from './library-query.js';
 import { artwork, bundledCounts, games, posterSizes } from './catalog.js';
 import { publishedReplays, runId } from './replay-model.js';
 
@@ -310,6 +310,39 @@ function mountRecent(select, motion) {
   };
 }
 
+function watchLibrary(update) {
+  if (local) {
+    let loading = false;
+    async function refresh() {
+      if (document.hidden || loading) return;
+      loading = true;
+      try {
+        const response = await fetch('./api/library', { cache: 'no-store' });
+        if (response.ok) {
+          const ids = await response.json();
+          update(ids ? new Set(ids) : null);
+        }
+      } catch { /* A missing drive does not affect the results feed. */ }
+      finally { loading = false; }
+    }
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
+    return;
+  }
+  if (location.origin !== 'https://scummbench.tsilva.eu') return;
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.title = 'ScummWEB library connection';
+  frame.referrerPolicy = 'no-referrer';
+  frame.src = 'https://scummweb.tsilva.eu/scummbench-library';
+  window.addEventListener('message', event => {
+    const ids = sharedCatalog(event, frame.contentWindow, gamesById);
+    if (ids !== undefined) update(ids);
+  });
+  document.body.append(frame);
+}
+
 export function mountLibrary() {
   $('home').hidden = false;
   const nav = find('.dashboard-nav');
@@ -325,7 +358,18 @@ export function mountLibrary() {
   let selected = gamesById.get(slideId()) ?? games[0];
   let paused = motion.matches, pointer = false, focus = false;
   let progress = find('.hero-carousel-ring-progress');
-  let titles = games;
+  let titles = games, collection, mine = false;
+  const scope = $('my-games');
+  function visibleTitles() {
+    if (!mine) return titles;
+    const visible = titles.filter(game => collection.has(game.id));
+    if (local) {
+      const known = new Set(visible.map(game => game.id));
+      for (const id of collection) if (!known.has(id)) visible.push({ id, title: gameTitle(id) });
+    }
+    return visible;
+  }
+  const carousel = () => mine ? games.filter(game => collection.has(game.id)) : games;
   const cards = new Map();
   const byGame = new Map();
   // Match ScummWEB's gradient canvas without rendering a second library.
@@ -371,9 +415,11 @@ export function mountLibrary() {
     find('.hero-carousel-count').setAttribute('aria-live', paused ? 'polite' : 'off');
   }
   function slide(step, manual = false) {
-    const index = games.indexOf(selected);
+    const slides = carousel();
+    if (!slides.length) return;
+    const index = slides.indexOf(selected);
     const start = index < 0 && step < 0 ? 0 : index;
-    const game = games[(start + step + games.length) % games.length];
+    const game = slides[(start + step + slides.length) % slides.length];
     if (manual || slideId()) history.replaceState(null, '', slideUrl(game.id));
     showHero(game, manual);
     if (manual) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -391,7 +437,8 @@ export function mountLibrary() {
     if (game.notice) $('license').href = 'https://scummweb.tsilva.eu' + game.notice;
     else $('license').removeAttribute('href');
     screenshots(game);
-    const index = games.indexOf(game);
+    const slides = carousel();
+    const index = slides.indexOf(game);
     if (manual) {
       paused = true;
       footer.removeAttribute('data-library');
@@ -415,19 +462,20 @@ export function mountLibrary() {
       { className: 'hero-edition', title: edition, textContent: edition }));
     find('.game-hero-summary').textContent = game.summary ?? '';
     // Results and replay feeds can contain titles outside the artwork catalog.
-    $('slide-count').textContent = index < 0 ? '' : (index + 1) + '/' + games.length;
-    find('.hero-carousel-announcement').textContent = index < 0 ? name : name + ', slide ' + (index + 1) + ' of ' + games.length;
+    $('slide-count').textContent = index < 0 ? '' : (index + 1) + '/' + slides.length;
+    find('.hero-carousel-announcement').textContent = index < 0 ? name : name + ', slide ' + (index + 1) + ' of ' + slides.length;
     counts();
     schedule();
   }
   function filter() {
     const search = $('search').value, genre = $('genre').value;
     const activity = $('activity').value, sort = $('sort').value;
-    const list = queryLibrary(titles, { search, genre, activity, sort }, byGame);
+    const available = visibleTitles();
+    const list = queryLibrary(available, { search, genre, activity, sort }, byGame);
     const filtered = !!(search.trim() || activity || genre || sort !== 'featured');
     toggle.dataset.filtered = String(filtered);
     status.hidden = !filtered && $('filters').hidden;
-    status.textContent = 'Showing ' + list.length + ' of ' + titles.length + ' games';
+    status.textContent = 'Showing ' + list.length + ' of ' + available.length + ' games';
     find('.library-empty').hidden = !!list.length;
     $('open-tile').hidden = filtered;
     const nodes = list.map(game => {
@@ -438,6 +486,25 @@ export function mountLibrary() {
       grid.replaceChildren($('open-tile'), ...nodes);
     }
   }
+  function setScope(enabled) {
+    mine = enabled;
+    scope.setAttribute('aria-pressed', String(mine));
+    const slides = carousel();
+    const current = slides.includes(selected) ? selected : slides[0];
+    if (current && !slideId()) showHero(current, false);
+    filter();
+  }
+  scope.onclick = () => setScope(!mine);
+  watchLibrary(ids => {
+    if (collection && ids && collection.size === ids.size && [...collection].every(id => ids.has(id))) return;
+    if (!collection && !ids) return;
+    const connected = Boolean(collection);
+    collection = ids;
+    scope.hidden = !ids;
+    $('manage-games').textContent = ids ? 'Manage in ScummWEB ↗' : 'Connect ScummWEB ↗';
+    scope.textContent = (local ? 'Installed' : 'My games') + ' (' + (ids?.size ?? 0) + ')';
+    setScope(Boolean(ids && (!connected ? !local : mine)));
+  });
   function scroll() { nav.toggleAttribute('data-scrolled', scrollY > 24); schedule(); }
   for (const genre of [...new Set(games.map(game => game.genre))].sort()) $('genre').add(new Option(genre, genre));
   $('activity').querySelector('[value="replays"]').disabled = true;

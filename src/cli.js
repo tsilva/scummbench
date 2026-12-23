@@ -18,6 +18,7 @@ const help = `ScummBench development runner (Node.js 22+)
   scummbench headless --games DIR --game TARGET [--game TARGET] --agent NAME|PATH [--scummweb DIR] [--jobs N] [--replay-jobs N] [--turns N] [--out DIR]
   scummbench dashboard [--port PORT]
   scummbench games
+  scummbench library --games DIR [--manifest FILE | --index] [--scummweb DIR]
   scummbench agents
   scummbench doctor [--backend PATH]
   scummbench tasks
@@ -71,6 +72,7 @@ async function main() {
     return;
   }
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+    games: { type: 'string' }, manifest: { type: 'string' }, index: { type: 'boolean' },
     game: { type: 'string' }, prices: { type: 'string' },
     backend: { type: 'string' }, agent: { type: 'string' }, task: { type: 'string' }, out: { type: 'string' },
     scummweb: { type: 'string' }, 'base-url': { type: 'string' }, run: { type: 'string', multiple: true },
@@ -85,7 +87,7 @@ async function main() {
   }
   if (values.help || !command) { process.stdout.write(help); return; }
   const allowed = {
-    games: ['backend'], agents: [], dashboard: ['port'], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
+    library: ['games', 'manifest', 'index', 'scummweb'], games: ['backend'], agents: [], dashboard: ['port'], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
     run: ['backend', 'agent', 'task', 'game', 'prices', 'out'], replay: ['run', 'out'], verify: ['run'], aggregate: ['run'],
   };
   requireThat(Object.hasOwn(allowed, command), 'Unknown command');
@@ -103,7 +105,10 @@ async function main() {
     process.once('SIGTERM', stop);
     return;
   }
-  if (command === 'agents') {
+  if (command === 'library') {
+    const { libraryCommand } = await import('./local-library.js');
+    result = await libraryCommand(values);
+  } else if (command === 'agents') {
     result = await listAgents();
   } else if (command === 'paths') {
     result = { repository: root, benchmarks: path.join(root, 'BENCHMARKS.md'), interactive_runs: path.join(root, 'runs/interactive') };

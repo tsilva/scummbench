@@ -44,6 +44,13 @@ verification can supply the 100% milestone.
 
 ## Headless runs
 
+For [linked local games](first-run.md#use-a-scummweb-library), keep
+`SCUMMBENCH_LIBRARY` set on the dashboard if the archives live separately.
+Without that override, local archives use the replay games root, falling
+back to the dashboard configuration when no replay file exists. Reconstruction
+requires the same archive fingerprint and verified engine trace. If you
+removed the game, restore that edition in ScummWEB first.
+
 The local dashboard discovers active and finished headless attempts under `runs/` and
 `SCUMMBENCH_RUNS_DIR`. For another output location, pass its batch or parent
 directory to `npm run dev -- --port auto --runs /absolute/store`. Older batches

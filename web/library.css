@@ -259,8 +259,11 @@ button.nav-icon-link {
   flex-shrink: 0;
 }
 
+#manage-games { margin-left: auto; font-size: 0.9rem; }
+#my-games[hidden] { display: none; }
+#my-games[aria-pressed="true"] { border-color: var(--accent-strong); color: var(--accent-strong); }
+
 .library-toggle {
-  margin-left: auto;
   min-height: 2.75rem;
   padding: 0 1rem;
   font-size: 0.85rem;

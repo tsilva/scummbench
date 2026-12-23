@@ -1,4 +1,4 @@
-import { readdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -7,22 +7,20 @@ import { observeHistory } from './observe.js';
 import { headlessLive } from './headless-live.js';
 import { actionLog } from './action-log.js';
 import { requireThat } from './contracts.js';
-import targets from './headless-targets.json' with { type: 'json' };
+import { installedGames, localTarget } from './local-library.js';
 
 const text = data => ({ type: 'text', text: JSON.stringify(data) });
 const image = frame => ({ type: 'image', mimeType: 'image/png', data: Buffer.from(frame.png).toString('base64') });
 
 // Only the operator chooses the module and the games root. A player can
 // select a listed edition, never an arbitrary path or a runtime binding.
-export async function headlessBackend({ directory, games, dataDir, revision, condition }) {
+export async function headlessBackend({ directory, games, archives = games, dataDir, revision, condition }) {
   const { createHeadlessPool, inputCapabilities, inputProfile, planGestures } = await import(pathToFileURL(path.join(directory, 'agent-backbone/src/headless.js')));
   requireThat(typeof inputProfile === 'function' && typeof planGestures === 'function',
     'ScummWEB gesture protocol v2 is required');
-  const installed = new Map((await readdir(games, { withFileTypes: true }))
-    .filter(entry => entry.isDirectory() && Object.hasOwn(targets, entry.name))
-    .map(({ name }) => [targets[name], name]));
+  const editions = () => installedGames(directory, games, archives);
   const sourceRevision = { ...revision, repository: 'scummweb' };
-  let pool, active, loading;
+  let pool, poolRoot, active, loading;
   const status = () => ({ phase: !active ? 'idle' : active.failed ? 'error' : active.trial?.ended ? 'ended' : 'ready',
     inputVersion: 2, viewerOpen: false, serverPid: process.pid, dataDir, sourceRevision, capabilities: inputCapabilities,
     ...(active && { ...active.log.status(), controls: active.profile.controls, menu: active.profile.menu, menuOpen: Boolean(active.menu),
@@ -131,17 +129,21 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
       requireThat(active.game === args.game && (!args.run_id || args.run_id === active.scope), 'Close the previous game');
       return;
     }
-    const target = installed.get(args.game);
+    const target = (await editions()).get(args.game);
     requireThat(target, 'Unknown headless edition');
     const profile = inputProfile(target);
     loading = new AbortController();
     let session;
     try {
-      pool ??= await createHeadlessPool(games);
+      const source = localTarget.test(target) ? archives : games;
+      if (poolRoot !== source) {
+        pool = await createHeadlessPool(source);
+        poolRoot = source;
+      }
       session = await pool.start(target, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup, { history: true });
     } finally { loading = undefined; }
     const dir = manifest.directory;
-    const run = { id: manifest.run_id, game: target, directory: '001', started: manifest.started_at,
+    const run = { id: manifest.run_id, game: target, ...(localTarget.test(target) && { slug: args.game }), directory: '001', started: manifest.started_at,
       verified: false, decisions: 0, actions: 0 };
     const live = headlessLive(dir, manifest.agent?.label ?? 'MCP', run, resume);
     let log;
@@ -249,7 +251,10 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
       if (active && !active.sealed) { active.failed = true; void active.session.close(); }
     },
     async call(name, args, manifest) {
-      if (name === 'list_games') return { content: [text({ games: [...installed.keys()].sort().map(slug => ({ slug, launchable: true })) })] };
+      if (name === 'list_games') {
+        const installed = await editions();
+        return { content: [text({ games: [...installed.keys()].sort().map(slug => ({ slug, launchable: true })) })] };
+      }
       if (active && name !== 'list_games') await replaceLost(active);
       if (name === 'status') return { content: [text(status())] };
       if (name === 'session') {

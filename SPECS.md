@@ -138,7 +138,18 @@ use a separate native win rule. Full-game results remain provisional pending
 live validation. Checkpoint tasks, deterministic stepping, enforced isolation
 and statistically powered model comparisons require later validation.
 
-The homepage shows the full ScummWEB recognized catalog independently of
+A separately linked local player reads ScummWEB's current archive selection
+on discovery and launch. Removing a game prevents new launches of that copy
+without interrupting play or deleting files. Keep browser permissions, saves
+and archive paths private. Use the same headless MCP, live view and replay
+path. Distinguish full games from demos and verify the edition for replay.
+Library membership alone establishes neither compatibility nor a grading rule.
+
+ScummWEB owns personal library membership. After an explicit connection,
+show included and recognized saved titles in My games in the same browser
+profile. Reflect additions, removals, undo and disconnection without a
+second import. Share only known catalog IDs between the two production
+origins. Keep the complete catalog available independently of
 playability, local ownership or available results. Selecting a library poster
 scrolls to that game's paused hero and preserves library filters. The hero
 title opens the game's Runs page. View runs shows the game's run count and

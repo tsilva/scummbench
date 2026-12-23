@@ -36,15 +36,16 @@ export async function prepareGateway(argv) {
   });
   const playerDir = values['player-dir'], dataDir = values['data-dir'], condition = values['stop-condition'];
   const games = values.games ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? path.join(backbone.directory, '.local/replay/games');
-  if (![games, playerDir, dataDir].every(value => value === undefined || path.isAbsolute(value)))
+  const archives = process.env.SCUMMBENCH_LIBRARY ?? games;
+  if (![games, archives, playerDir, dataDir].every(value => value === undefined || path.isAbsolute(value)))
     throw new SetupError('Use absolute paths for games, player and data directories.');
   if (condition !== undefined && (!condition || !dataDir))
     throw new SetupError('A private stop condition requires an isolated --data-dir.');
-  return { backbone, playerDir, games, dataDir, condition };
+  return { backbone, playerDir, games, archives, dataDir, condition };
 }
 
 export async function serve(argv) {
-  const { backbone, playerDir, games, dataDir, condition } = await prepareGateway(argv);
+  const { backbone, playerDir, games, archives, dataDir, condition } = await prepareGateway(argv);
   const sourceRevision = gitRevision(root), backboneRevision = gitRevision(backbone.directory);
   const declared = playerDir || !process.env.SCUMMBENCH_PLAYER ? null : playerIdentity(JSON.parse(process.env.SCUMMBENCH_PLAYER));
   let player = declared;
@@ -59,8 +60,8 @@ export async function serve(argv) {
   let meter, batches, sequence;
   const store = runStore();
   const manifestName = 'mcp-run.json';
-  const binding = digest(JSON.stringify([backbone.directory, games, dataDir, playerDir, condition]));
-  const engine = await headlessBackend({ directory: backbone.directory, games, condition,
+  const binding = digest(JSON.stringify([backbone.directory, games, dataDir, playerDir, condition, ...(archives === games ? [] : [archives])]));
+  const engine = await headlessBackend({ directory: backbone.directory, games, archives, condition,
     dataDir: dataDir ?? path.join(store, '.profile'), revision: backboneRevision });
   const version = (await json(path.join(root, 'package.json'))).version;
   let run, finishingRun, tail = Promise.resolve(), closing = false;

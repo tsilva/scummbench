@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { lstat, mkdtemp, rm } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
+import { localTarget } from './local-library.js';
 import { resolveHeadless } from './backbone.js';
 import { boundedFile, digest, json, requireThat, root } from './contracts.js';
 import { cleanEnv } from './process.js';
@@ -138,11 +139,16 @@ async function engineFor(target) {
   // to import, even when its original --scummweb checkout still exists.
   const local = await json(path.join(root, '.local/headless-replay.json')).catch(error => {
     if (error.code !== 'ENOENT') throw error;
-    return {};
+    if (!localTarget.test(target)) return {};
+    return json(path.join(root, '.local/dashboard.json')).catch(cause => {
+      if (cause.code !== 'ENOENT') throw cause;
+      return {};
+    });
   });
   const { directory: checkout } = await resolveHeadless(process.env.SCUMMWEB_DIR ?? local.scummweb);
-  const games = process.env.SCUMMBENCH_HEADLESS_GAMES ?? local.games ?? path.join(checkout, '.local/replay/games');
-  if (path.isAbsolute(games) && (await lstat(path.join(games, target))).isDirectory()
+  const archives = localTarget.test(target) ? process.env.SCUMMBENCH_LIBRARY ?? local.library : undefined;
+  const games = archives ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? local.games ?? path.join(checkout, '.local/replay/games');
+  if (path.isAbsolute(games) && (localTarget.test(target) || (await lstat(path.join(games, target))).isDirectory())
       && (await lstat(path.join(checkout, 'agent-backbone/src/headless.js'))).isFile()) return { checkout, games };
 }
 

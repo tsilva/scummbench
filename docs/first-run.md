@@ -51,6 +51,70 @@ Standalone stdio uses the same [seven gestures](agent-protocol.md#player-gesture
 scummbench mcp --games /absolute/games --player-dir /absolute/agentscumm
 ```
 
+## Use a ScummWEB library
+
+In [ScummWEB](https://scummweb.tsilva.eu/?connect=scummbench#library), choose
+**Manage library → Connect ScummBench** once. Open
+[ScummBench](https://scummbench.tsilva.eu/) in the same browser profile.
+**My games** shows included games and recognized, saved imports. Adding,
+removing or restoring a game in ScummWEB updates the open library. Turn off
+**My games** to browse the full catalog. **Disconnect ScummBench** stops sharing.
+
+This requires browser storage and shares only catalog IDs between the two
+pages. Temporary imports and titles without a matching catalog ID stay out
+of this view. The hosted dashboard does not run games or receive your files.
+
+### Connect a local player
+
+For agent play, keep the original trusted ZIPs and ISOs in one folder or
+its subfolders, one game per archive. Install the matching ScummWEB app and
+backbone dependencies. The browser and local player need separate access.
+
+1. In ScummWEB choose **Manage library → Connect local player**. Save
+   `scummweb-library.json` in the archive folder. Keep that exact filename.
+2. Set `"library": "/absolute/archives"` in ScummBench's private
+   `.local/dashboard.json` and start the dashboard. Alternatively set the
+   environment variable below on the dashboard or stdio MCP process.
+   Skip this step if the archives already share the configured games root.
+
+```sh
+SCUMMBENCH_LIBRARY=/absolute/archives scummbench dashboard
+```
+
+ScummWEB keeps the file updated with local archive fingerprints. New starts
+and `list_games` read the current selection without restarting. The local
+dashboard refreshes **Installed** when it regains focus. Removal leaves the
+original archive and running session alone. **Disconnect local player** clears
+the selection and forgets the file handle. If file access expires, choose
+**Reconnect local player** and select the same file. Until the next successful
+write, the local player sees the last saved selection.
+
+Keep the generated lookup cache `.scummbench-sync.json` private. It contains
+relative paths and archive metadata. No game files or browser saves are
+copied into the selection. Keep the same archives selected for recovery
+and engine replay. Only use folders you trust.
+
+Choose the slug from `list_games`. For example, the full game's usual slug
+is `the-secret-of-monkey-island` and its demo has a separate `-demo` slug.
+Multiple copies get distinct suffixes. Unrecognized archives use a local
+fingerprint ID. ScummVM detects the game at launch. A catalog match alone
+cannot verify the edition, engine support or completion criteria.
+
+### Manual fallback
+
+If the browser cannot write files directly, choose **Download local
+selection** and refresh the private index after changes.
+
+```sh
+scummbench library --games /absolute/archives --manifest /absolute/scummweb-selection.json
+```
+
+Alternatively use `--index` in place of `--manifest FILE` to select every ZIP
+and ISO under the folder. Both options write `.scummbench-library.json`,
+skip hidden entries and symlinks, and report missing and unreadable archives.
+An automatic selection takes precedence, even when empty. Omit both flags
+to list the effective selection.
+
 ## Choose a standalone player
 
 This separate runner requires the managed browser and a deployment serving

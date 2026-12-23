@@ -227,6 +227,13 @@ including startup when available. See [local setup](first-run.md#start-from-agen
 
 ### Checking installed editions
 
+For [linked ScummWEB archives](first-run.md#use-a-scummweb-library),
+`list_games` and new starts read the current selection. Changes leave active
+sessions alone. Use the returned
+slug for MCP and the target printed by `scummbench library --games DIR` for
+a headless batch with that same directory. Archive selection belongs to
+the operator. The player cannot supply a path, archive, URL or engine.
+
 From ScummBench, use fresh private output and the exact extracted editions.
 
 ```sh

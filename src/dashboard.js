@@ -38,6 +38,11 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, withA
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405); response.end(); return; }
     try {
       const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      if (mcp?.library && pathname === '/api/library') {
+        if (request.headers['sec-fetch-site'] !== 'same-origin') return response.writeHead(403).end();
+        const body = JSON.stringify(await mcp.library());
+        return response.writeHead(200, { 'Content-Type': 'application/json' }).end(request.method === 'HEAD' ? undefined : body);
+      }
       if (pathname === '/api/replays' || pathname.startsWith('/api/replays/')) {
         await downloads(request, response, pathname);
         return;

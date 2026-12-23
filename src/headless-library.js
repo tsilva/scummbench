@@ -2,6 +2,7 @@ import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { boundedFile, digest } from './contracts.js';
 import targets from './headless-targets.json' with { type: 'json' };
+import { localTarget } from './local-library.js';
 import { runId } from '../web/replay-model.js';
 
 // Early batches had neither UUIDs nor absolute timestamps. Derive a stable
@@ -33,7 +34,8 @@ export async function headlessRows(directory, batch) {
       const id = run.id ?? legacyId(fingerprint, run.directory);
       const started = run.started ?? new Date(end - meta.wall_ms + run.start_ms).toISOString();
       if (typeof id !== 'string' || !runId.test(id) || new Date(started).toISOString() !== started) continue;
-      const game = Object.hasOwn(targets, run.game) ? targets[run.game] : run.game.toLowerCase().replaceAll('_', '-');
+      const game = localTarget.test(run.game) && typeof run.slug === 'string' && /^[a-z0-9-]{1,100}$/.test(run.slug)
+        ? run.slug : Object.hasOwn(targets, run.game) ? targets[run.game] : run.game.toLowerCase().replaceAll('_', '-');
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
       if (live) {
         rows.push({ id, started, game, directory: dir, headless: true, agent, playable: false, live: true,

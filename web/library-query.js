@@ -157,3 +157,14 @@ export function queryLibrary(items, { search = '', genre, activity, sort = 'feat
     return compareTitles(a.title, b.title) * (field === 'name' ? sign : 1) || collator.compare(a.id, b.id);
   });
 }
+
+// The embedded ScummWEB document is read-only. Never accept names, URLs,
+// markup, archive IDs or messages from another frame on the same origin.
+export function sharedCatalog(event, frame, catalog) {
+  if (!frame || event.source !== frame || event.origin !== 'https://scummweb.tsilva.eu'
+      || event.data?.type !== 'scummweb:library-v1') return undefined;
+  const { ids } = event.data;
+  if (ids === null) return null;
+  if (!Array.isArray(ids) || ids.length > 4096 || !ids.every(id => typeof id === 'string')) return undefined;
+  return new Set(ids.filter(id => catalog.has(id)));
+}

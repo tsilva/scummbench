@@ -1,3 +1,4 @@
+import { installedGames } from './local-library.js';
 import { unfinished } from './recovery.js';
 import { actionReplies } from './action-replies.js';
 import { randomUUID } from 'node:crypto';
@@ -20,17 +21,18 @@ export async function dashboardOptions() {
   if (![playerDir, scummweb].every(p => path.isAbsolute(p))) throw new Error('Invalid dashboard checkout');
   if (local.runtime !== undefined && local.runtime !== 'headless') throw new Error('ScummBench MCP only supports headless games.');
   const games = local.games ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? path.join(scummweb, '.local/replay/games');
-  if (!path.isAbsolute(games)) throw new Error('Use an absolute games directory');
-  return { playerDir, scummweb, games };
+  const archives = local.library ?? process.env.SCUMMBENCH_LIBRARY;
+  if (!path.isAbsolute(games) || (archives !== undefined && !path.isAbsolute(archives))) throw new Error('Use absolute library paths');
+  return { playerDir, scummweb, games, archives };
 }
 
 // Streamable HTTP, JSON responses only. Each client owns a supervised gateway.
 // No player paths, launch arguments or usage reports are accepted over HTTP.
-export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(root, '.local/mcp-profiles') }) {
+export function dashboardMcp({ playerDir, scummweb, games, archives, profiles = path.join(root, '.local/mcp-profiles') }) {
   const sessions = new Map();
   let discovery, stopping = false, workers = 0;
   async function connect(directory) {
-    const env = {};
+    const env = archives ? { SCUMMBENCH_LIBRARY: archives } : {};
     for (const key of ['CODEX_HOME', 'SCUMMBENCH_RUNS_DIR']) {
       if (process.env[key]) env[key] = process.env[key];
     }
@@ -317,8 +319,14 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       }
     }
   }, 60000).unref();
+  let listing;
   return {
     handle,
+    async library() {
+      listing ??= installedGames(scummweb, games, archives).then(map => [...map.keys()].sort())
+        .finally(() => { listing = undefined; });
+      return listing;
+    },
     async close() {
       stopping = true;
       clearInterval(sweep);
