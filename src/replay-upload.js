@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { request } from 'node:http';
+import { Agent, request } from 'node:https';
 import { digest, requireThat } from './contracts.js';
 import { maxIndex, catalog, summary, validateReplay } from '../web/replay-model.js';
 
@@ -11,27 +11,20 @@ const catalogKey = 'replays/catalog.json';
 const json = 'application/json';
 const video = 'video/mp4';
 
-// This client speaks only to the scoped loopback S3 broker. The marker selects
-// its replay signer. Neither an R2 key nor a general cloud API enters this process.
-export function replayTransport(env = process.env) {
-  function local(value) {
-    const url = new URL(value);
-    requireThat(url.protocol === 'http:' && url.hostname === '127.0.0.1' && Number(url.port) >= 1024
-      && url.pathname === '/' && !url.search && !url.hash, 'Invalid broker');
-    return url;
-  }
-  const proxy = local(env.HTTP_PROXY), endpoint = local(env.SCUMMBENCH_REPLAY_ENDPOINT);
-  requireThat(env.HTTP_PROXY === env.HTTPS_PROXY && proxy.username && proxy.password
-    && !endpoint.username && !endpoint.password && proxy.port !== endpoint.port
-    && !env.NO_PROXY && !env.no_proxy, 'Separate replay broker required');
-  const auth = Buffer.from(decodeURIComponent(proxy.username) + ':' + decodeURIComponent(proxy.password)).toString('base64');
+// Runvault terminates the pinned HTTPS proxy session and signs each approved
+// operation with the replay-only key. The client never handles an R2 secret.
+export function replayTransport(env = process.env, sendRequest = request) {
+  const proxy = new URL(env.HTTPS_PROXY);
+  requireThat(proxy.protocol === 'http:' && proxy.hostname === '127.0.0.1' && Number(proxy.port) >= 1024
+    && proxy.pathname === '/' && !proxy.search && !proxy.hash && proxy.username && proxy.password
+    && env.HTTP_PROXY === env.HTTPS_PROXY && env.NODE_EXTRA_CA_CERTS && !env.NO_PROXY && !env.no_proxy
+    && env.NODE_TLS_REJECT_UNAUTHORIZED !== '0', 'Separate replay broker required');
+  const agent = new Agent({ proxyEnv: { HTTPS_PROXY: env.HTTPS_PROXY }, keepAlive: false });
+  const base = 'https://83e1ce4a70ea388693e8525a772ccefa.r2.cloudflarestorage.com/scummbench-replays/';
   return (method, key, body = Buffer.alloc(0), headers = {}) => new Promise((resolve, reject) => {
-    const path = '/scummbench-replays/' + key;
-    const req = request({ hostname: proxy.hostname, port: proxy.port, agent: false, method,
-      path: endpoint.origin + path, signal: AbortSignal.timeout(45000),
-      headers: { Host: endpoint.host, 'Content-Length': body.length, 'Proxy-Authorization': 'Basic ' + auth,
-        Authorization: 'AWS4-HMAC-SHA256 Credential=scummbench_replays_access_placeholder/auto/s3/aws4_request',
-        ...headers } }, async response => {
+    const req = sendRequest(base + key, { agent, method, signal: AbortSignal.timeout(45000),
+      headers: { ...headers, 'Content-Length': body.length, Authorization: 'Bearer scummbench_replays_placeholder' },
+    }, async response => {
       try {
         const chunks = [];
         let size = 0;
@@ -141,6 +134,23 @@ async function putVideo(send, key, handle, parts, headers) {
   } finally {
     if (!committed) await send('DELETE', key + '?' + query).catch(() => {});
   }
+}
+
+export async function initializeCatalog(send) {
+  const first = await send('GET', catalogKey);
+  if (first.status === 200) {
+    catalog(JSON.parse(first.body));
+    return { created: false };
+  }
+  requireThat(first.status === 404, 'Cannot read catalog');
+  const result = await send('PUT', catalogKey, Buffer.from('[]'), {
+    'Content-Type': json, 'Cache-Control': 'no-store', 'If-None-Match': '*',
+  });
+  requireThat([200, 412].includes(result.status), 'Catalog creation failed');
+  const confirm = await send('GET', catalogKey);
+  requireThat(confirm.status === 200, 'Catalog creation unconfirmed');
+  catalog(JSON.parse(confirm.body));
+  return { created: result.status === 200 };
 }
 
 export async function publishReplay(file, send) {

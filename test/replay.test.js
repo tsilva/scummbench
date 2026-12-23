@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import { startDashboard } from '../src/dashboard.js';
 import { liveRun } from '../src/live-run.js';
 import { digest } from '../src/contracts.js';
 import { exportReplay } from '../src/replay.js';
-import { publishReplay, replayTransport } from '../src/replay-upload.js';
+import { initializeCatalog, publishReplay, replayTransport } from '../src/replay-upload.js';
 import { validateReplay, position, publishedReplays, openPublished, replayBase } from '../web/replay-model.js';
 
 const makeDir = async t => {
@@ -132,6 +132,31 @@ async function packageFile(dir, data, size = 128) {
   return file;
 }
 
+test('catalog setup only creates a missing list and verifies concurrent creation', async () => {
+  for (const status of [200, 412]) {
+    const methods = [];
+    const send = async (method, key, body, headers) => {
+      assert.equal(key, 'replays/catalog.json');
+      methods.push(method);
+      if (method === 'GET') return methods.length === 1 ? { status: 404 } : { status: 200, body: '[]' };
+      assert.equal(body.toString(), '[]');
+      assert.deepEqual(headers, { 'If-None-Match': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return { status };
+    };
+    assert.deepEqual(await initializeCatalog(send), { created: status === 200 });
+    assert.deepEqual(await initializeCatalog(send), { created: false });
+    assert.deepEqual(methods, ['GET', 'PUT', 'GET', 'GET']);
+  }
+  for (const status of [200, 403, 500]) {
+    const methods = [];
+    await assert.rejects(initializeCatalog(async method => {
+      methods.push(method);
+      return { status, body: '{}' };
+    }));
+    assert.deepEqual(methods, ['GET']);
+  }
+});
+
 test('replay upload pins the separate broker, publishes catalog last and resists stale snapshots', async t => {
   const dir = await makeDir(t);
   const old = await packageFile(dir, fixture);
@@ -141,8 +166,9 @@ test('replay upload pins the separate broker, publishes catalog last and resists
   let conflict = true, fail = true;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url);
-    assert.ok(req.headers['proxy-authorization'] === 'Basic ' + Buffer.from('fake:session').toString('base64'));
-    assert.equal(url.host, '127.0.0.1:31001');
+    assert.equal(req.headers.authorization, 'Bearer scummbench_replays_placeholder');
+    assert.equal(url.protocol, 'https:');
+    assert.equal(url.host, '83e1ce4a70ea388693e8525a772ccefa.r2.cloudflarestorage.com');
     assert.match(url.pathname, /^\/scummbench-replays\/replays\/(catalog.json|[a-f0-9]{64}\.(mp4|json))$/);
     const key = url.pathname.split('/').at(-1);
     const item = objects.get(key);
@@ -192,8 +218,11 @@ test('replay upload pins the separate broker, publishes catalog last and resists
   t.after(() => server.close());
   assert.throws(() => replayTransport({}));
   const proxy = 'http://fake:session@127.0.0.1:' + server.address().port;
-  const send = replayTransport({ SCUMMBENCH_REPLAY_ENDPOINT: 'http://127.0.0.1:31001',
-    HTTP_PROXY: proxy, HTTPS_PROXY: proxy });
+  const env = { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NODE_EXTRA_CA_CERTS: 'fixture' };
+  assert.throws(() => replayTransport({ ...env, NO_PROXY: '*' }));
+  assert.throws(() => replayTransport({ ...env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }));
+  const send = replayTransport(env, (url, opts, callback) => request({ ...opts, agent: false,
+    hostname: '127.0.0.1', port: server.address().port, path: url }, callback));
   await assert.rejects(publishReplay(old, send), /Upload failed/);
   assert.equal(objects.has('catalog.json'), false);
   fail = false;

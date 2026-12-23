@@ -113,11 +113,19 @@ The existing results-only grant cannot publish replays.
 
 The uploader entrypoint is `node scripts/replay-upload.js FILE.scummreplay`
 inside the approved publishing environment. Its `--check` option probes the
-catalog using HEAD only. Success returns a stable dashboard URL of the form
+catalog using HEAD only and returns a JSON read-only receipt. This accepts
+an empty bucket and does not test write permissions. A successful upload
+returns a stable dashboard URL of the form
 `https://scummbench.tsilva.eu/replays.html?run=RUN_ID`. A later snapshot of the
 same run extends that link. Publishing a finished replay seals it. A duplicate
 is safe to retry. Older snapshots and identity changes are rejected.
 A failed upload leaves the local package intact. Reuse it for a retry.
+
+The CLI also accepts `--file FILE.scummreplay` for explicitly scoped file
+access. For initial setup, use `--init-catalog` in the same publishing
+environment to create an empty JSON array only if the catalog is missing.
+It validates an existing catalog without replacing it. This lets the public
+viewer show an empty listing before the first approved upload.
 
 The publisher checks the timeline and hashes the entire video before writing.
 It uploads the MP4 and timeline separately so the viewer can seek without
@@ -137,14 +145,17 @@ snapshots. No automated deletion is performed.
    caching. Bypass caching for `replays/catalog.json`. Check shared account
    capacity against [R2 limits](https://developers.cloudflare.com/r2/platform/limits/)
    and [included usage](https://developers.cloudflare.com/r2/pricing/).
-2. Provision bucket-specific signing material through the trusted secret
-   workflow. Enroll a dedicated scoped R2 publisher and restricted client
-   with the `scummbench_replays_access_placeholder` selector. Bind the
-   loopback signing endpoint as `SCUMMBENCH_REPLAY_ENDPOINT` and the session
-   proxy through HTTP_PROXY and HTTPS_PROXY. Do not copy source keys into the
-   environment or use the results publisher. Restrict the client to the
-   approved package and reviewed uploader code. Require matching runtime,
-   route and signer approvals before running a real upload.
+2. Use a separate [bucket-scoped Object Read & Write credential](https://developers.cloudflare.com/r2/api/tokens/)
+   for publication. Store the access key ID and secret access key in the
+   broker's secret manager. The Runvault `scummbench-replays` route expects
+   `SCUMMBENCH_REPLAYS_R2_CREDENTIAL` under `/scummbench-replays` in Production
+   as a JSON object with `access_key_id` and `secret_access_key`. Keep the
+   account provisioning token separate. Run the restricted Node client with
+   a scoped loopback session in `HTTP_PROXY` and `HTTPS_PROXY` and the private
+   proxy certificate in `NODE_EXTRA_CA_CERTS`. The client sends the public
+   `scummbench_replays_placeholder` marker over HTTPS. Only the broker signs
+   the request. Limit filesystem reads to the approved package, reviewed
+   client and runtime. Verify the registration and read-only probe first.
 3. Scope access under `replays/` to catalog GET, HEAD and conditional JSON PUT,
    plus HEAD and create-only PUT for SHA-256-named JSON and MP4 objects.
    Support 16 MiB multipart video transfers and abort of the specific pending
