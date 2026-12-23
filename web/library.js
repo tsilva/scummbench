@@ -92,23 +92,30 @@ function picture(game, type, recent = false) {
   img.src = artwork + game[type];
   return wrapper;
 }
-export function gameHeader(id, tab, { label, count, live, demo = false } = {}) {
+export function gameHeader(id, tab, { label, count, live, demo = false, focused = false, fromFile = false } = {}) {
   const title = id ? gameTitle(id, label) : tab === 'live' ? 'Live runs' : 'Replays';
   document.title = title + ' · ScummBench';
   $('game-title').textContent = title;
-  const game = gamesById.get(id);
-  if ($('banner').dataset.game !== id) {
+  // Opening a local replay must not request artwork based on its contents.
+  const game = fromFile ? undefined : gamesById.get(id);
+  if ($('banner').dataset.game !== (game?.id ?? '')) {
     $('banner').querySelector('picture, img')?.remove();
     if (game) $('banner').prepend(picture(game, 'hero'));
-    $('banner').dataset.game = id || '';
+    $('banner').dataset.game = game?.id ?? '';
   }
+  document.body.classList.toggle('watching-run', focused);
+  const nav = find('.game-tabs');
+  const parent = find(focused ? '.banner-heading' : '.selection');
+  if (nav.parentElement !== parent) parent.prepend(nav);
+  $('runs-link').textContent = focused ? '‹ Back to runs' : 'Runs';
+  $('runs-link').hidden = focused && !id;
   $('replays-link').textContent = count == null ? 'Replays' : 'Replays (' + count + ')';
-  $('live-link').hidden = !local || demo;
+  $('live-link').hidden = focused || !local || demo;
   $('live-link').textContent = live == null ? 'Live' : 'Live (' + live + ')';
   for (const name of ['runs', 'replays', 'live']) {
     const link = $(name + '-link');
     link.href = gameUrl(id, name);
-    if (tab === name) link.setAttribute('aria-current', 'page');
+    if (!focused && tab === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
 }
@@ -262,8 +269,8 @@ function mountRecent(select, motion) {
   previous.onclick = () => move(-1);
   next.onclick = () => move(1);
   let signature;
-  return (results, library) => {
-    const recent = recentlyPlayed(results);
+  return (results, library, rows) => {
+    const recent = recentlyPlayed(results, rows);
     const key = JSON.stringify(recent);
     if (key === signature) return;
     signature = key;
@@ -484,8 +491,9 @@ export function mountLibrary() {
   scroll();
   return (data, rows) => {
     const results = data?.games ?? [];
+    const liveHeadless = rows?.filter(row => row.headless && row.live) ?? [];
     const active = local ? results.reduce((sum, game) => sum + game.benchmarks.reduce((total, version) =>
-      total + version.runs.filter(run => run.live).length, 0), 0) : 0;
+      total + version.runs.filter(run => run.live).length, 0), liveHeadless.length) : 0;
     $('all-live').hidden = !active;
     $('all-live').textContent = 'Live (' + active + ')';
     $('activity').querySelector('[value="replays"]').disabled = !rows;
@@ -496,10 +504,12 @@ export function mountLibrary() {
     titles = [...library.values()];
     for (const { id } of titles) {
       const runs = results.find(item => item.id === id)?.benchmarks.flatMap(item => item.runs) ?? [];
-      byGame.set(id, { live: local ? runs.filter(run => run.live).length : 0,
-        runs: data ? runs.length : undefined, replays: rows?.filter(row => row.game === id).length ?? 0 });
+      const entries = rows?.filter(row => row.game === id) ?? [];
+      const count = runs.length + entries.filter(row => row.headless).length;
+      byGame.set(id, { live: local ? runs.filter(run => run.live).length + liveHeadless.filter(row => row.game === id).length : 0,
+        runs: data || count ? count : undefined, replays: entries.filter(row => row.playable !== false).length });
     }
-    recent(results, library);
+    recent(results, library, rows);
     const requested = library.get(slideId());
     if (requested && requested.id !== selected.id) showHero(requested, true);
     else counts();

@@ -1,6 +1,8 @@
 [aria-current=page]{color:var(--green)}
-.watch-detail .watch-state{color:var(--muted)}
-.watch-detail .watch-state:before{display:none}
+.watch-stats .watch-state{color:var(--muted)}
+.watch-stats .watch-state:before{display:none}
+.watching-run .selection{border:0;padding-top:14px}
+.watching-run #recordings{margin:0}
 .library-heading,.replay-row,.controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .library-heading{justify-content:space-between;margin-top:22px}
 .library-heading h1{margin:0}
@@ -22,7 +24,6 @@
 .controls{padding:12px 0 2px;font-size:14px}
 .controls button,.controls select{border:1px solid var(--line);background:#191b18;border-radius:6px;min-height:36px;padding:6px 12px}
 .controls button:hover{border-color:var(--green)}
-.controls .play{color:#121610;background:var(--green);font-weight:650;min-width:76px}
 .controls input[type=range]{accent-color:var(--green);cursor:pointer;flex:1 1 140px;min-width:0;height:28px}
 .controls label{display:flex;align-items:center;gap:5px;color:var(--muted)}
 .controls input{accent-color:var(--green)}
@@ -32,6 +33,5 @@
   .controls{gap:7px;font-size:13px;border-top:1px solid var(--line);margin-top:8px;position:sticky;bottom:0;background:var(--bg);z-index:1}
   .controls input[type=range]{flex-basis:100%;order:-1}
   .controls button,.controls select{padding:4px 8px}
-  .controls .play{min-width:56px}
   .watch-activity li button{gap:6px;padding:10px 2px}
 }

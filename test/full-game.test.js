@@ -121,7 +121,11 @@ test('local cost charts preserve sub-cent milestones and trailing spending', asy
   const { chartGeometry, usd, hasCost } = await import('../web/chart.js');
   const run = { actions: 18, api_equivalent_usd: 0.000525, points: [{ progress: 50, actions: 4, api_equivalent_usd: 0.000175 }] };
   assert.ok(hasCost(run));
-  assert.equal(usd(run.api_equivalent_usd), '$0.000525');
+  assert.equal(usd(run.api_equivalent_usd), '$0.001');
+  assert.equal(usd(0.000000000456), '$0.000');
+  assert.equal(usd(0), '$0.000');
+  assert.equal(usd(1234.5675), '$1,234.568');
+  assert.equal(usd(2.5), '$2.500');
   assert.equal(usd(null), 'Unknown');
   const geometry = chartGeometry(640, 380, [run], true);
   assert.ok(geometry.xMax >= run.api_equivalent_usd && geometry.xMax < 0.001);

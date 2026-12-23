@@ -18,9 +18,10 @@ export function followAttempt(attempts, selectedId, followNew, gameId) {
   return playing || selected || undefined;
 }
 
-export const usd = value => value == null ? 'Unknown' : '$' + value.toLocaleString('en-US', {
-  minimumFractionDigits: 2, maximumFractionDigits: value < 0.01 ? 12 : 4,
+const dollars = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 3,
 });
+export const usd = value => value == null ? 'Unknown' : dollars.format(value);
 export const hasCost = run => Number.isFinite(run.api_equivalent_usd) && run.api_equivalent_usd >= 0
   && run.points.every((p, i) => Number.isFinite(p.api_equivalent_usd) && p.api_equivalent_usd <= run.api_equivalent_usd
     && p.api_equivalent_usd >= (run.points[i - 1]?.api_equivalent_usd ?? 0));
@@ -96,7 +97,8 @@ export class ProgressChart {
       if (actions > 0) {
         ctx.strokeStyle = '#282c26'; ctx.beginPath(); ctx.moveTo(left, plot.top); ctx.lineTo(left, plot.bottom); ctx.stroke();
       }
-      const tick = this.cost ? (actions > 0 && actions < .0001 ? '$' + actions.toExponential(1) : usd(actions)) : Math.round(actions).toLocaleString();
+      // Preserve distinct scale marks when a whole tick is below display precision.
+      const tick = this.cost ? (actions > 0 && unit < .001 ? '$' + actions.toExponential(1) : usd(actions)) : Math.round(actions).toLocaleString();
       ctx.fillText(tick, left, plot.bottom + 25, Math.min((plot.right - plot.left) * unit / xMax - 3, 100));
     }
     ctx.strokeStyle = '#b7bcb2'; ctx.beginPath(); ctx.moveTo(plot.left, plot.top); ctx.lineTo(plot.left, plot.bottom); ctx.lineTo(plot.right, plot.bottom); ctx.stroke();

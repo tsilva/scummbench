@@ -23,7 +23,9 @@ with recorded evidence. **Open a replay** opens the recording browser.
 Each game has a shareable `?game=<slug>` page. **Runs** lists attempts with
 their versions. Selecting an agent opens its evidence and selects the matching
 version. **Replays** shows recordings for this game. The loopback dashboard
-also shows **Live** for active sessions. A missing replay catalog leaves
+also shows **Live** for active sessions. Local [headless runs](replays.md#headless-runs)
+appear in the library and in a separate table under **Runs**. They never
+contribute to benchmark charts or public results. A missing replay catalog leaves
 the local file picker usable. It does not imply a verified count of zero.
 
 The chart plots verified game progress against submitted actions. Each line is
@@ -109,13 +111,15 @@ During play, select **Live** in the header to see all sessions or open a
 game and select its **Live** tab for just that game. Each card shows
 the current game, agent, short run ID, elapsed time, latest submitted step,
 progress, action count and cumulative API-equivalent USD. Select a card to
-watch the larger image and the last confirmed click. The totals stay above
-the scrolling **Recent actions** list, which shows up to 80 submissions,
-newest first. Switch to **Milestones** for progress changes with their action
-counts and costs. The time beside each action is its batch submission time.
-States change when a receipt arrives. A confirmed click can belong to an
-earlier scene. **Live**
-returns to the grid. **Runs** opens the historical charts and attempts.
+watch the larger image and the last confirmed click. The game banner shows
+the status, elapsed time and totals. **Back to runs** returns to the game's
+list of attempts. **Replays** opens its recordings.
+
+The action list shows up to 80 submissions, newest first. Times are elapsed
+since run start, so actions submitted together share a time. Each emoji
+indicates the receipt state. Hover over it for the text description.
+A confirmed click can belong to an earlier scene. Switch to **Milestones**
+on full-game runs for progress changes with their action counts and costs.
 
 For games started through the dashboard's MCP endpoint, watch exclusively
 in **Live**. Neither HTTP nor stdio opens a native viewer. Dashboard status
@@ -123,9 +127,28 @@ reports `scummbench.spectator` as `dashboard` and `viewerOpen` as false.
 The headless worker provides frozen frames and short previews during steps.
 The grid polls about once per second and the detail view up to eight times
 per second. Hidden tabs and offscreen cards pause polling. The feed can
-reconnect while metrics continue to update. Playback controls belong to the
-separate replay viewer. Live spectators have no audio or game controls.
-A missing feed never blocks play.
+reconnect while metrics continue to update. Live spectators have no audio
+or game controls. A missing feed never blocks play.
+
+Select the pause icon or drag the slider below the picture to review earlier frames.
+The action list, last confirmed click and banner totals follow the selected
+frame while new frames continue to arrive. The play icon resumes from that point.
+Select the **Go live** broadcast icon or drag the slider to the right end
+to return to the latest frame. The icon disappears when you are live.
+The slider covers frames received in this tab since opening the focused
+view, up to 4,800 samples or 48 MiB of compressed images. The oldest samples
+expire first. Reloading clears the buffer. For earlier footage, use a
+recording when available.
+
+Headless runs also appear in **Live** and have a **Watch live** link in
+**Runs**. The spectator shows turns, action count and recent actions.
+The picture holds while the agent thinks because virtual time is frozen.
+With a viewer connected, ScummWEB can sample up to six intermediate frames
+per action batch. Viewers share a short buffer that gives priority to the
+latest turn. Fast play can skip frames. The feed never waits for a browser,
+starts a verifier or encodes video. Closing the run replaces the live link
+with an on-demand replay when a trace is available. The private heartbeat
+refreshes every two seconds and expires after 15 seconds of silence.
 
 The dashboard accepts only active IDs from local results or its private
 headless catalog at
@@ -150,7 +173,10 @@ same run ID. Incomplete final usage can leave the final total unknown.
 
 For MCP and `--game` attempts, the loopback explorer can plot progress against
 cumulative API-equivalent USD. It uses reported model tokens and a saved rate
-sheet. Select **Show actions** to switch axes. When cost evidence is incomplete
+sheet. The dashboard rounds API cost amounts to three decimal places in USD.
+A small positive amount can display as `$0.000`. Missing costs stay **Unknown**.
+Chart positions and recorded totals retain their original precision.
+Select **Show actions** to switch axes. When cost evidence is incomplete
 the chart stays on actions. Inspect a run for the total, including any spending
 after the last milestone. Automatic results publication excludes costs.
 An explicitly shared replay includes available costs on its timeline.

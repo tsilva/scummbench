@@ -4,3 +4,13 @@
 .watch-card{max-width:640px;display:flex;flex-direction:column;padding:0;border:1px solid var(--line);border-radius:14px;background:#191b18;overflow:hidden}
 .watch-card:hover{border-color:var(--green)}
 .watch-card>*{width:100%}
+.watch-player{--control-height:48px;min-width:0}
+/* Keep the seek target stable when dragging away from the live edge. */
+.live-controls{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:12px;height:var(--control-height);padding-top:12px}
+.live-controls button{border:1px solid var(--line);background:#191b18;border-radius:6px;height:36px;padding:0}
+.live-controls button:enabled:hover{border-color:var(--green)}
+.live-controls .go-live{color:var(--green)}
+.go-live svg{display:block;margin:auto;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.live-controls button:disabled{color:var(--muted);background:#191b18}
+.live-controls input{width:100%;min-width:0;height:32px;margin:0;accent-color:var(--green);cursor:pointer}
+.live-controls input:focus-visible{outline:2px solid var(--green);outline-offset:2px}

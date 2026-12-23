@@ -1,5 +1,5 @@
 import { usd } from './chart.js';
-import { watchView, element, actionIcon, description } from './watch.js';
+import { watchView, element, appendAction, clock, setPlaybackIcon } from './watch.js';
 import { runId, maxIndex, openPublished, hex, parseIndex, position, through } from './replay-model.js';
 
 import { local, gameHeader, gameTitle, gameUrl, recordings } from './library.js';
@@ -8,28 +8,22 @@ const requestedGame = new URLSearchParams(location.search).get('game');
 $('about-button').onclick = () => $('about-dialog').showModal();
 gameHeader(requestedGame, 'replays');
 const selected = new URLSearchParams(location.search).get('run');
-const clock = ms => {
-  const s = Math.floor(ms / 1000);
-  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':');
-};
 const game = r => gameTitle(r.game);
-function player(r, src) {
-  const { root, screen, video, status, time, values, fill, log, milestones, marker, signal } =
-    watchView({ label: game(r) }, { id: r.id, label: r.agent, agent_version: r.version }, { detail: true, replay: true });
-  document.body.classList.add('watching-run');
+function player(r, src, { source, count } = {}) {
+  const { root, stats, screen, video, status, time, values, fill, log, milestones, marker, signal } =
+    watchView({ label: game(r) }, r, { detail: true, replay: true });
+  const fromFile = count == null;
+  gameHeader(r.game, 'replays', { focused: true, fromFile, count });
+  $('banner').append(stats);
   document.title = game(r) + ' · Replay · ScummBench';
   $('recording-library').hidden = $('message').hidden = true;
-  if (!selected) {
-    $('game-title').textContent = game(r);
-    $('banner').querySelector('img')?.remove();
-    $('runs-link').href = gameUrl(r.game);
-    $('live-link').href = gameUrl(r.game, 'live');
+  if (fromFile) {
     $('replays-link').textContent = 'All replays';
     $('replays-link').href = './replays.html';
     $('recordings').hidden = true;
   }
   $('playback').replaceChildren(root);
-  status.textContent = r.finished ? 'Unverified replay' : 'Unverified snapshot';
+  status.textContent = source === 'observations' ? 'Saved observations only · Unverified' : r.finished ? 'Unverified replay' : 'Unverified snapshot';
   status.title = 'Recorded on the player’s machine. Replay data does not establish an official score.';
   const gap = element('div', 'gap', 'Frame unavailable');
   gap.hidden = true;
@@ -38,11 +32,13 @@ function player(r, src) {
   video.muted = video.playsInline = true;
   video.preload = 'metadata';
   const controls = element('div', 'controls');
-  const play = element('button', 'play', 'Play'), prev = element('button', '', '◀'), next = element('button', '', '▶');
+  const play = element('button', 'play'), prev = element('button', 'step'), next = element('button', 'step');
+  setPlaybackIcon(play, 'Play');
+  setPlaybackIcon(prev, 'Previous action time');
+  setPlaybackIcon(next, 'Next action time');
   const slider = element('input', ''), speed = element('select', '');
   const idle = element('input', ''), label = element('label', '');
-  for (const [node, title] of [[prev, 'Previous action time'], [next, 'Next action time'],
-    [slider, 'Playback position'], [speed, 'Playback speed']]) {
+  for (const [node, title] of [[slider, 'Playback position'], [speed, 'Playback speed']]) {
     node.title = title;
     node.setAttribute('aria-label', title);
   }
@@ -88,7 +84,7 @@ function player(r, src) {
     next.disabled = state.count === r.actions.length;
     steps.forEach((step, i) => step.classList.toggle('future', r.points[i].at > at));
     gap.hidden = !r.gaps.some(([start, end]) => at >= start && at < end);
-    const click = state.recent.find(row => row.type === 'click' && row.state === 'done');
+    const click = state.recent.find(row => row.type === 'click' && (row.state === 'done' || (source && row.state === 'replayed')));
     marker.hidden = !click || !(click.x >= 0 && click.y >= 0 && click.x < video.videoWidth && click.y < video.videoHeight);
     if (!marker.hidden) {
       marker.style.left = 100 * click.x / video.videoWidth + '%';
@@ -99,8 +95,7 @@ function player(r, src) {
     lastRows = key;
     log.replaceChildren(...state.recent.map(row => {
       const { li, jump } = button(row);
-      jump.append(element('small', '', '#' + row.n), element('small', 'watch-time', clock(row.at)),
-        actionIcon(row.type), element('span', '', description(row)), element('small', row.state, row.state));
+      appendAction(jump, row, row.at);
       return li;
     }));
     if (!state.count) log.append(element('li', 'watch-empty', 'No actions yet'));
@@ -114,8 +109,7 @@ function player(r, src) {
   next.onclick = () => seek(r.actions[through(r.actions, at)]?.at ?? r.duration);
   slider.oninput = () => seek(Number(slider.value));
   speed.onchange = () => { video.playbackRate = Number(speed.value); };
-  video.onplay = () => { play.textContent = 'Pause'; };
-  video.onpause = () => { play.textContent = 'Play'; };
+  video.onplay = video.onpause = () => setPlaybackIcon(play, video.paused ? 'Play' : 'Pause');
   video.ontimeupdate = () => {
     render();
     if (idle.checked && !video.paused && !video.seeking) {
@@ -133,7 +127,9 @@ function player(r, src) {
     gap.textContent = 'Replay video unavailable';
     play.disabled = true;
   };
+  if (source === 'observations') status.title = 'Continuous playback unavailable. Showing the saved agent screenshots on the game clock.';
   video.src = src;
+  if (local && source) video.play().catch(() => { /* The browser may require another click. */ });
   render();
 }
 
@@ -146,7 +142,7 @@ $('file').onchange = async () => {
   } catch { $('message').textContent = 'Invalid or incomplete replay file.'; }
 };
 
-async function openFile(file, item) {
+async function openFile(file, item, options) {
   const header = new DataView(await file.slice(0, 44).arrayBuffer());
   const length = header.getUint32(8);
   if (new TextDecoder().decode(header.buffer.slice(0, 8)) !== 'SCUMMR01' || length > maxIndex) throw new Error();
@@ -155,11 +151,14 @@ async function openFile(file, item) {
   const video = file.slice(44 + length, undefined, 'video/mp4');
   if (video.size !== replay.size) throw new Error();
   if (item && (item.id !== replay.id || item.game !== replay.game)) throw new Error('Changed recording');
-  player(replay, URL.createObjectURL(video));
+  player(replay, URL.createObjectURL(video), options);
 }
 
+let previousRows;
 async function load() {
-  const rows = await recordings();
+  const rows = (await recordings()).filter(row => row.playable !== false);
+  if (!selected && JSON.stringify(rows) === previousRows) return;
+  previousRows = JSON.stringify(rows);
   if (document.body.classList.contains('watching-run')) return;
   const item = selected && runId.test(selected) && rows.find(row => row.id === selected);
   const id = requestedGame || item?.game;
@@ -167,18 +166,21 @@ async function load() {
   gameHeader(id, 'replays', { count: list.length });
   const selector = $('recordings');
   selector.hidden = !list.length;
+  selector.replaceChildren();
+  $('list').replaceChildren();
   selector.add(new Option('All replays', ''));
   selector.onchange = () => location.assign(gameUrl(id, 'replays', selector.value));
   $('message').textContent = list.length ? '' : local ? 'No recordings yet.' : 'No replays published yet.';
   for (const row of list) {
-    const label = (row.agent || '#' + row.id.slice(0, 8)) + ' · ' + row.started.slice(0, 10);
+    const label = row.headless ? row.agent + ' · #' + row.id.slice(0, 8) + ' · ' + new Date(row.started).toLocaleString()
+      : (row.agent || '#' + row.id.slice(0, 8)) + ' · ' + row.started.slice(0, 10);
     selector.add(new Option(label, row.id));
     const group = element('div', 'recording');
     const link = element('a', 'replay-row');
     link.href = gameUrl(row.game, 'replays', row.id);
     link.append(element('strong', '', game(row)), element('span', 'muted', label));
     if (row.duration) link.append(element('span', '', clock(row.duration)));
-    link.append(element('b', '', row.finished === false ? 'Watch snapshot ↗' : 'Watch replay ↗'));
+    link.append(element('b', '', row.headless ? '▶ Play' : row.finished === false ? 'Watch snapshot ↗' : 'Watch replay ↗'));
     group.append(link);
     if (local) {
       const download = element('a', 'download', 'Download ↓');
@@ -192,17 +194,32 @@ async function load() {
   selector.value = selected;
   $('recording-library').hidden = true;
   if (local) {
-    $('message').textContent = 'Preparing replay…';
+    $('message').textContent = item.headless ? 'Preparing headless replay… The first playback may take a moment.' : 'Preparing replay…';
     const response = await fetch('./api/replays/' + selected + '.scummreplay', { cache: 'no-store' });
-    if (!response.ok) throw new Error('Recording unavailable');
-    await openFile(await response.blob(), item);
+    if (!response.ok) {
+      $('recording-library').hidden = false;
+      $('message').textContent = response.status === 409 ? await response.text() : 'This replay is unavailable.';
+      return;
+    }
+    await openFile(await response.blob(), item, { source: response.headers.get('X-Replay-Source'), count: list.length });
   } else {
     $('message').textContent = 'Loading replay…';
     const { replay, src } = await openPublished(item);
-    player(replay, src);
+    player(replay, src, { count: list.length });
   }
 }
-load().catch(() => {
-  $('recording-library').hidden = false;
-  $('message').textContent = selected ? 'This replay is unavailable.' : local ? 'Local recordings are unavailable.' : 'Published replays are unavailable.';
-});
+async function refresh() {
+  try { await load(); }
+  catch {
+    previousRows = undefined;
+    $('recording-library').hidden = false;
+    $('message').textContent = selected ? 'This replay is unavailable.' : local ? 'Local recordings are unavailable.' : 'Published replays are unavailable.';
+  }
+  if (local && !selected && !document.body.classList.contains('watching-run')) {
+    setTimeout(() => {
+      if (!document.hidden) refresh();
+      else document.addEventListener('visibilitychange', refresh, { once: true });
+    }, 5000);
+  }
+}
+refresh();

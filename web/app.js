@@ -10,7 +10,7 @@ const watching = isLocal && parameters.has('watch') && parameters.get('demo') !=
 const home = !watching && !parameters.get('game') && !parameters.has('benchmark') && parameters.get('demo') !== '1';
 const library = home ? mountLibrary() : null;
 $('details').hidden = home;
-if (!home) gameHeader(parameters.get('game'), watching ? 'live' : 'runs');
+if (!home) gameHeader(parameters.get('game'), watching ? 'live' : 'runs', { focused: watching && !!parameters.get('watch') });
 if (watching) {
   $('results').hidden = $('game-runs').hidden = $('context').hidden = true;
   document.querySelector('.version-control').hidden = true;
@@ -23,10 +23,11 @@ async function refreshRecordings() {
   try {
     const rows = await recordings();
     if (state.demo) return;
+    if (JSON.stringify(rows) === JSON.stringify(replayRows)) return;
     replayRows = rows;
-    if (home) render();
+    if (home || isLocal) render();
     else {
-      const count = rows.filter(row => !state.game || row.game === state.game).length;
+      const count = rows.filter(row => row.playable !== false && (!state.game || row.game === state.game)).length;
       $('replays-link').textContent = 'Replays (' + count + ')';
       for (const cell of document.querySelectorAll('[data-recording]')) replayLink(cell, cell.dataset.recording);
       if (inspectedId) dialogReplay(inspectedId);
@@ -63,7 +64,8 @@ let spectator;
 // public module graph independent of private dashboard assets.
 export function attachSpectator(mount) {
   if (!watching || state.data.publication) return;
-  spectator = mount(parameters);
+  const update = mount(parameters);
+  spectator = (data, demo, stale) => update(data, demo, stale, replayRows);
   spectator(state.data, state.demo, feedStale);
 }
 let loadRevision = 0, preferCost = true;
@@ -91,12 +93,13 @@ function acceptUpdate(data) {
   if (feedStale) spectator?.(data, false);
   markFresh(data);
   pendingData = null;
+  if (isLocal && !watching) refreshRecordings();
   if (state.data.revision === data.revision) return;
   // A closed picker can retain keyboard focus indefinitely after selection.
   if (document.activeElement?.matches('select') && (!CSS.supports('selector(:open)') || document.activeElement.matches(':open'))) { pendingData = data; return; }
   const open = $('accessible-data').open;
   state.data = data; render();
-  if (isLocal) refreshRecordings(); $('accessible-data').open = open;
+  $('accessible-data').open = open;
 }
 const live = new LiveResults({ fetchResults, onData: acceptUpdate,
   onError: () => {
@@ -160,18 +163,50 @@ function renderAttempts(attempts, charted) {
   }
 }
 
+function renderHeadless(entries) {
+  $('headless-runs').hidden = !entries.length;
+  const rows = $('headless-rows');
+  rows.replaceChildren();
+  for (const entry of entries.sort((a, b) => Number(!!b.live) - Number(!!a.live) || b.started.localeCompare(a.started))) {
+    const row = rows.insertRow();
+    const seconds = Math.floor(entry.duration / 1000);
+    const duration = entry.live ? 'Live' : entry.duration == null ? 'Unknown' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    for (const value of [entry.agent + ' · #' + entry.id.slice(0, 8), new Date(entry.started).toLocaleString(),
+      entry.decisions ?? 'Unknown', entry.actions ?? 'Unknown', duration]) row.insertCell().textContent = value;
+    const cell = row.insertCell();
+    if (entry.live) {
+      row.classList.add('playing');
+      cell.append(Object.assign(document.createElement('a'), {
+        href: gameUrl(entry.game, 'live', entry.id), textContent: 'Watch live',
+      }));
+      continue;
+    }
+    if (entry.failed) cell.append('Failed ');
+    if (entry.playable) {
+      const play = document.createElement('a');
+      play.href = gameUrl(entry.game, 'replays', entry.id);
+      play.textContent = '▶ Play';
+      play.setAttribute('aria-label', 'Play replay for run ' + entry.id.slice(0, 8));
+      cell.append(play);
+    } else if (!entry.failed) cell.textContent = 'Unavailable';
+  }
+}
+
 function render() {
   // Recordings can load before results. Only a successful feed can confirm zero runs.
   if (home) { library(state.data === unavailableResults ? null : state.data, replayRows); return; }
   const available = state.data.games;
   const scoped = state.game ? available.filter(game => game.id === state.game) : available;
-  const active = scoped.flatMap(game => game.benchmarks.flatMap(version => version.runs.filter(run => run.live)));
-  const count = state.demo ? undefined : replayRows?.filter(row => !state.game || row.game === state.game).length;
   if (watching) {
-    gameHeader(state.game, 'live', { label: scoped[0]?.label, count, live: active.length });
     spectator?.(state.data, state.demo, feedStale);
     return;
   }
+  const active = scoped.flatMap(game => game.benchmarks.flatMap(version => version.runs.filter(run => run.live)));
+  const recordingsForGame = state.demo ? undefined : replayRows?.filter(row => !state.game || row.game === state.game);
+  const count = recordingsForGame?.filter(row => row.playable !== false).length;
+  const headless = isLocal ? recordingsForGame?.filter(row => row.headless) ?? [] : [];
+  const liveCount = active.length + headless.filter(row => row.live).length;
+  renderHeadless(headless);
   const attempts = isLocal && !state.demo ? fullGameAttempts(scoped) : [];
   const target = followAttempt(attempts, followedId, followNew && !$('run-dialog').open, preferredGame)
     ?? (!state.benchmark && attempts.find(item => !state.game || item.game.id === state.game));
@@ -180,7 +215,7 @@ function render() {
   state.game = game?.id ?? state.game; state.benchmark = benchmark?.id;
   followedId = runs.find(run => run.live)?.id;
   const playing = !!followedId;
-  gameHeader(state.game, 'runs', { label: game?.label, count, live: active.length, demo: state.demo });
+  gameHeader(state.game, 'runs', { label: game?.label, count, live: liveCount, demo: state.demo });
   setOptions($('benchmark'), game?.benchmarks ?? [], benchmark?.id, 'No benchmark versions');
   $('context').textContent = benchmark?.context ?? '';
   $('benchmark').hidden = !game?.benchmarks.length;
@@ -188,7 +223,7 @@ function render() {
   $('data-source').title = state.demo ? 'Switch to recorded results' : sourceHelp(state.data);
   const charted = runs.filter(run => run.points.length);
   document.querySelector('.chart-heading').hidden = !charted.length;
-  $('chart-wrap').hidden = !charted.length; $('empty').hidden = !!charted.length;
+  $('chart-wrap').hidden = !charted.length; $('empty').hidden = !!charted.length || (!benchmark && !!headless.length);
   $('accessible-data').hidden = !runs.length;
   $('accessible-data').open = !!runs.length && !charted.length;
   $('empty-title').textContent = playing ? 'Waiting for native progress' : runs.length ? 'Recovered measurements' : benchmark ? 'No runs for this version yet' : 'No results yet';
@@ -318,6 +353,11 @@ $('recorded-button').addEventListener('click', () => { $('about-dialog').close()
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('click', event => { if (event.target === dialog) { const box = dialog.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close(); } });
 await load(state.demo);
+if (watching) {
+  // Headless attempts are independent of benchmark revisions.
+  setInterval(() => { if (!document.hidden) refreshRecordings(); }, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshRecordings(); });
+}
 document.fonts.ready.then(() => chart.draw());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) live.refresh(); });
 document.addEventListener('focusout', () => queueMicrotask(() => {

@@ -4,8 +4,38 @@ export function element(tag, className, text) {
   if (text != null) node.textContent = text;
   return node;
 }
+export function clock(ms) {
+  const seconds = Math.floor(ms / 1000);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, '0')).join(':');
+}
+
+export function actionTime(ms) {
+  if (!Number.isFinite(ms)) return 'Unknown';
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(s / 3600), minutes = Math.floor(s / 60) % 60;
+  return (hours ? hours + 'h ' : '') + (hours || minutes ? minutes + 'm ' : '') + s % 60 + 's';
+}
+
+const receipts = {
+  done: '✅', submitted: '⏳', replayed: '🔁', skipped: '⏭️',
+  stopped: '🛑', failed: '❌', error: '⚠️', unknown: '❔',
+};
+export function appendAction(target, row, ms) {
+  const receipt = element('small', 'receipt', receipts[row.state] ?? receipts.unknown);
+  receipt.title = row.state;
+  receipt.setAttribute('role', 'img');
+  receipt.setAttribute('aria-label', row.state);
+  target.append(element('small', '', '#' + row.n), element('small', 'watch-time', actionTime(ms)),
+    actionIcon(row.type), element('span', '', description(row)), receipt);
+}
+
 export function description(row) {
   const title = row.type[0].toUpperCase() + row.type.slice(1).replace('_', ' ');
+  if (row.type === 'mouse') {
+    const buttons = ['Left', 'Right', 'Middle'].filter((_, bit) => row.buttons & (1 << bit));
+    return (buttons.join('+') || (row.x == null ? 'Release' : 'Move')) + (row.x == null ? '' : ' (' + row.x + ', ' + row.y + ')');
+  }
   if (row.x != null) return title + ' (' + row.x + ', ' + row.y + ')';
   if (row.ms != null) return 'Wait ' + row.ms / 1000 + 's';
   if (row.ticks != null) return 'Wait ' + row.ticks + ' ticks';
@@ -19,19 +49,38 @@ const actionIcons = {
   screenshot: 'M3 7h5l2-3h4l2 3h5v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   key: 'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M8 14h8',
 };
-export function actionIcon(type) {
+function actionIcon(type) {
+  const key = { wait_ticks: 'wait', mouse: 'click', keyboard: 'key' }[type] ?? type;
+  return iconPath(actionIcons[key] ?? 'M5 12h14m-6-6 6 6-6 6');
+}
+
+const playbackIcons = {
+  Play: 'M6 4v16l14-8z',
+  Pause: 'M5 4h5v16H5zM14 4h5v16h-5z',
+  'Go live': 'M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M8 8a5.66 5.66 0 0 0 0 8M16 8a5.66 5.66 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14',
+  'Previous action time': 'M5 5h2v14H5zM19 5v14L8 12z',
+  'Next action time': 'M17 5h2v14h-2zM5 5v14l11-7z',
+};
+export function setPlaybackIcon(button, label) {
+  if (button.title === label) return;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.replaceChildren(iconPath(playbackIcons[label]));
+}
+
+function iconPath(d) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('viewBox', '0 0 24 24');
   icon.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS(icon.namespaceURI, 'path');
-  path.setAttribute('d', actionIcons[type === 'wait_ticks' ? 'wait' : type] ?? 'M5 12h14m-6-6 6 6-6 6');
+  path.setAttribute('d', d);
   icon.append(path);
   return icon;
 }
 
 function activityViews(log, milestones, signal) {
   const controls = element('div', 'watch-views');
-  const actions = element('button', '', 'Recent actions');
+  const actions = element('button', '', 'Actions');
   const progress = element('button', '', 'Milestones');
   controls.append(actions, progress);
   function show(list) {
@@ -51,12 +100,7 @@ function activityViews(log, milestones, signal) {
 
 export function watchView(game, run, { detail, replay = false }) {
   const root = element(detail ? 'article' : 'button', detail ? 'watch-detail' : 'watch-card');
-  const title = element('div', 'watch-title');
-  const identity = element('div', 'watch-id');
-  identity.append(element(detail ? 'h1' : 'strong', '', game.label),
-    element('span', '', [run.label, run.agent_version, '#' + run.id.slice(0, 8)].filter(Boolean).join(' · ')));
   const time = element('span', 'watch-clock', '');
-  title.append(identity);
   const screen = element('div', 'watch-screen');
   const video = element(replay ? 'video' : 'canvas', 'watch-video');
   video.setAttribute('aria-label', (replay ? 'Recorded gameplay for ' : 'Live gameplay for ') + game.label);
@@ -64,12 +108,9 @@ export function watchView(game, run, { detail, replay = false }) {
   const marker = element('span', 'watch-click');
   marker.hidden = true;
   screen.append(video, marker);
-  if (detail) title.append(status);
-  else screen.append(status);
-  title.append(time);
   const main = element('div', 'watch-main');
   const metrics = element('div', 'watch-metrics');
-  const labels = detail ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost'];
+  const labels = run.headless ? ['Turns', 'Actions', 'Mode'] : detail ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost'];
   const values = labels.map(label => {
     const field = element('span', ''), value = element('b', '');
     field.append(element('small', '', label), value);
@@ -82,14 +123,31 @@ export function watchView(game, run, { detail, replay = false }) {
   const activity = element('div', 'watch-activity');
   const summary = element('span', '', 'Waiting for first action');
   const signal = element('small', 'watch-signal');
+  const stats = element('div', 'watch-stats');
   if (detail) {
-    activity.append(metrics, bar, activityViews(log, milestones, signal), signal, log, milestones);
+    const state = element('div', 'watch-session');
+    state.append(status, time);
+    stats.append(state, metrics);
+    if (run.headless) {
+      log.tabIndex = 0;
+      log.setAttribute('aria-label', 'Recent actions');
+      activity.append(signal, log);
+    } else {
+      stats.append(bar);
+      activity.append(activityViews(log, milestones, signal), signal, log, milestones);
+    }
     main.append(screen, activity);
-    root.append(title, main);
+    root.append(main);
   } else {
+    const title = element('div', 'watch-title');
+    const identity = element('div', 'watch-id');
+    identity.append(element('strong', '', game.label),
+      element('span', '', [run.label, run.agent_version, '#' + run.id.slice(0, 8)].filter(Boolean).join(' · ')));
+    title.append(identity, time);
+    screen.append(status);
     activity.append(summary, element('b', '', 'Watch ↗'));
-    root.append(title, screen, metrics, bar, activity);
+    root.append(title, screen, metrics, ...(run.headless ? [] : [bar]), activity);
   }
 
-  return { root, screen, video, status, marker, time, values, fill, log, milestones, signal, summary };
+  return { root, stats, screen, video, status, marker, time, values, fill, log, milestones, signal, summary };
 }

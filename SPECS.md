@@ -125,7 +125,9 @@ title without changing their links or combining their evidence.
 
 The results page presents one chart with stepped lines
 at verified milestones and dated individual runs. The local explorer supports
-cumulative API cost when available and preserves the actions view. Results from different games
+cumulative API cost when available and preserves the actions view. Display API
+costs in USD rounded to three decimal places. Keep the underlying measurements
+at full precision. Results from different games
 or benchmark versions stay separate. Verified ending evidence establishes
 completion; unfinished attempts have no actions-to-finish value. Sample data is
 explicitly labelled and remains separate from recorded results. See
@@ -141,7 +143,11 @@ native windows on launch, restart and resume. Keep the frame source private
 and exclude native window controls from HTTP discovery and execution.
 Standalone player MCP also suppresses native windows. Use existing
 ScummWEB frames, recent sanitized actions and receipts, milestone progress and
-cumulative API-equivalent USD. Spectators must never generate game input,
+cumulative API-equivalent USD. A focused viewer can scrub buffered frames while
+live updates continue and return to the latest frame. Keep the action list and
+metrics synchronized with playback. Show the game title and run statistics in
+the banner with a link back to the game's runs. Show time since run start and
+accessible receipt emoji beside each action. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block
 play or grading. Final results still require independent
 evidence checks. Recorded results also refresh from registered archive receipts. Missing progress is reported rather than inferred. Unknown or

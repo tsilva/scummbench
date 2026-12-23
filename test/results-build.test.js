@@ -94,7 +94,7 @@ test('public build preserves unknown metrics and rejects extra output or linked 
     }
     assert.doesNotMatch(html, /spectator\.(js|css)/);
     assert.doesNotMatch(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /spectator\.(js|css)/);
-    for (const name of ['spectator.js', 'spectator.css']) {
+    for (const name of ['spectator.js', 'spectator.css', 'live-timeline.js']) {
       await assert.rejects(readFile(path.join(root, 'dist', name)), { code: 'ENOENT' });
     }
     assert.equal(JSON.parse(await readFile(path.join(root, 'dist/build-info.json'))).commit, 'a'.repeat(40));

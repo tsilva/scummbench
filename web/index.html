@@ -205,8 +205,7 @@
     </div>
     <div id="details" hidden>
     <section class="banner" id="banner">
-      <a href="./#library">‹ Back to library</a>
-      <h1 id="game-title"></h1>
+      <div class="banner-heading"><h1 id="game-title"></h1></div>
     </section>
     <div class="detail-body">
       <div class="selection">
@@ -239,13 +238,23 @@
         <button id="sample-button" class="primary-button">Explore sample runs</button>
       </div>
     </section>
-    <section id="game-runs" aria-labelledby="runs-title" hidden>
+    <section id="game-runs" class="attempts" aria-labelledby="runs-title" hidden>
       <h2 id="runs-title">Runs</h2>
       <div class="table-scroll">
         <table>
           <caption class="visually-hidden">Newest first. Select an agent to inspect that run. Different versions are scored separately.</caption>
           <thead><tr><th>Agent</th><th>Date</th><th>Progress</th><th>Actions</th><th>Outcome</th><th id="price-heading">Total API cost</th><th id="version-heading">Version</th><th>Replay</th></tr></thead>
           <tbody id="attempt-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="headless-runs" class="attempts" aria-labelledby="headless-title" hidden>
+      <h2 id="headless-title">Headless runs</h2>
+      <p class="muted">Watch local, unscored attempts live. Play builds a replay when the run is over.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Agent</th><th>Started</th><th>Turns</th><th>Actions</th><th>Game time</th><th>Watch</th></tr></thead>
+          <tbody id="headless-rows"></tbody>
         </table>
       </div>
     </section>
