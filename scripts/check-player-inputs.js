@@ -16,7 +16,7 @@ assert([web, games, output].every(p => p && path.isAbsolute(p)), 'Use absolute S
 await mkdir(output, { mode: 0o700 });
 const client = new McpClient(process.execPath, [path.join(root, 'src/cli.js'), 'mcp', '--scummweb', web, '--games', games,
   '--data-dir', path.join(output, 'profile')], { env: { SCUMMBENCH_RUNS_DIR: output } });
-const call = (name, args) => client.request('tools/call', { name, arguments: args }, 90000);
+const call = (name, args) => client.call(name, args);
 const session = (operation, rest) => call('session', { operation, ...rest });
 const read = async file => JSON.parse(await readFile(file));
 // Recheck each private recording with ScummWEB, separately from the player.
@@ -99,6 +99,8 @@ async function check(target) {
   assert.equal(trace.input.error, null);
   const events = trace.input.events;
   assert(firstVisible, 'Blank opening frame');
+  const arrow = events.find(e => e[1] === 1 && e[2] === 273);
+  if (arrow) assert(arrow[4] & 4, 'Shift missing from ArrowUp chord');
   for (const kind of [1, 4, 6, 13, 20]) {
     const count = type => events.filter(e => e[1] === type).length;
     assert.equal(count(kind), count(kind + 1), 'Unbalanced event ' + kind);
@@ -111,7 +113,7 @@ async function check(target) {
   assert(at(13, 91, 74), 'Middle click');
   assert(events.filter(e => e[1] === (mapped ? 20 : 4)).length >= 5, 'Missing click');
   assert(events.some(e => e[1] === 1), 'No native keyboard input');
-  if (target.startsWith('zork')) {
+  if (status.controls.includes('submit')) {
     const text = events.filter(e => e[1] === 1 && e[3] && e[3] < 128).map(e => String.fromCharCode(e[3])).join('');
     assert(text.includes('a.A!?\r'), 'Typed text changed');
   }

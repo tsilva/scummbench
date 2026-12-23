@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, root, json } from './contracts.js';
-import { McpClient } from './process.js';
+import { McpClient, clientTimeout } from './process.js';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -157,7 +157,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
   async function forward(session, name, args, entry) {
     const start = name === 'session' && args.operation === 'start';
     const status = name === 'session' && args.operation === 'status';
-    const result = await session.client.request('tools/call', { name, arguments: args }, 90000,
+    const result = await session.client.request('tools/call', { name, arguments: args }, clientTimeout(name, args),
       id => { if (entry) entry.id = id; });
     // The gateway already bound the private feed. Errors can include a
     // nested runtime status even when the requested tool was not status.

@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import path from 'node:path';
-import { McpClient, textResult } from './process.js';
+import { McpClient, gatewayTimeout, textResult } from './process.js';
 import { root } from './contracts.js';
 import { usageReporter } from './codex-usage.js';
 import { actionReplies } from './action-replies.js';
@@ -125,7 +125,7 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
         await accounting;
       }
       requireThat(!cancelled.has(request.id), 'Cancelled before dispatch');
-      const result = await client.request(request.method, request.params, 60000, id => pending.set(request.id, id));
+      const result = await client.request(request.method, request.params, gatewayTimeout(name, request.params?.arguments), id => pending.set(request.id, id));
       if (request.method === 'tools/call' && name === 'status' && !result.isError) {
         lastStatus = textResult(result);
         return content({ ...lastStatus, mcp_runtime: snapshot() });

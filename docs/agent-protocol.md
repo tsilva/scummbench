@@ -49,6 +49,14 @@ key regardless of case. Use `kt` for case-sensitive text. Holds are 1 to
 durations are virtual milliseconds subject to tick boundaries. The pointer
 stays at its destination. The old `m` and `k` tuples are rejected.
 
+Slow engines can take longer than a minute to load or advance. The supervisor
+allows 210 seconds for a start and 600 seconds for a batch. The dashboard
+and bundled client add a 30-second margin. External clients should allow
+at least 240 seconds for starts and 630 seconds for batches. A shorter
+client timeout can leave the engine running. Check status and recover the
+last result before sending another action. These wall-clock limits leave
+the virtual time budget unchanged.
+
 A menu preview uses a disposable copy of the game and leaves the live game
 parked. While status shows `menuOpen: true`, only screenshots, a left click
 and Escape are valid. The preview shows whatever the game draws at that

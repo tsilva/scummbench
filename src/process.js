@@ -12,6 +12,19 @@ export function commandArguments(value) {
 }
 
 export class TimeoutError extends Error {}
+
+// Engine startup, a whole turn and a control RPC have different costs.
+// Leave room for dispatch, accounting and the reply at each outer layer.
+export function gatewayTimeout(name, args) {
+  if (name === 'act') return 600_000;
+  if (name === 'session' && args?.operation === 'start') return 210_000;
+  if (name === 'session' && args?.operation === 'resume') return 3_600_000;
+  return 60_000;
+}
+
+export function clientTimeout(name, args) {
+  return gatewayTimeout(name, args) + 30_000;
+}
 export class ProtocolError extends Error {}
 
 export function cleanEnv() {
@@ -112,7 +125,8 @@ export class McpClient {
       else pending.resolve(message.result);
     }
   }
-  request(method, params = {}, timeoutMs = 60000, onRequestId) {
+  request(method, params = {}, timeoutMs, onRequestId) {
+    timeoutMs ??= method === 'tools/call' ? clientTimeout(params.name, params.arguments) : 60_000;
     if (this.failure) return Promise.reject(this.failure);
     const id = ++this.id;
     return new Promise((resolve, reject) => {
