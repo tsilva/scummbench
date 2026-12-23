@@ -1,5 +1,42 @@
 import { through } from './replay-model.js';
 
+// Estimate the next decision from recent submission gaps, weighting the
+// newest gap most. A long interruption shouldn't stretch subsequent turns.
+function turnDuration(rows) {
+  const turns = [...Map.groupBy(rows, row => row.turn).values()].slice(-6);
+  let cadence;
+  for (let i = 1; i < turns.length; i++) {
+    const gap = Math.min(10000, Math.max(0, turns[i][0].at - turns[i - 1][0].at));
+    cadence = cadence == null ? gap : (cadence + gap) / 2;
+  }
+  return Math.min(1500 * turns.at(-1).length, Math.max(250, (cadence ?? 3000) * 0.8));
+}
+
+// Pace only the live overlay. Keep one schedule per turn across receipt
+// updates. A new submission immediately replaces any remaining steps.
+export class LiveActionPacer {
+  observe(rows, now) {
+    const latest = rows.at(-1);
+    if (latest?.turn !== this.turn) {
+      this.turn = latest?.turn;
+      this.start = now;
+      this.count = rows.filter(row => row.turn === this.turn).length;
+      this.duration = latest && (this.initialized || latest.state === 'submitted') ? turnDuration(rows) : 0;
+    }
+    this.initialized = true;
+  }
+
+  limit(at) {
+    if (!this.duration || at >= this.start + this.duration) return Infinity;
+    return Math.max(0, Math.floor((at - this.start) * this.count / this.duration));
+  }
+}
+
+export function waitingForAgent({ live, connected, ready, rows, actions, selection }) {
+  return live && connected && ready && !selection?.length &&
+    actions <= (rows.at(-1)?.n ?? 0) && !rows.some(row => row.state === 'submitted');
+}
+
 // Only the focused viewer keeps history. Hold compressed frames, sharing
 // identical consecutive images while the game waits for the next turn.
 function sameImage(a, b) {

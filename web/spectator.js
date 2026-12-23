@@ -2,7 +2,7 @@ import { actionOverlay } from './action-overlay.js';
 import { attachSpectator } from './app.js';
 import { gameHeader, gameTitle, gameUrl } from './library.js';
 import { LiveResults } from './live-results.js';
-import { LiveTimeline } from './live-timeline.js';
+import { LiveActionPacer, LiveTimeline, waitingForAgent } from './live-timeline.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, description, setPlaybackIcon } from './watch.js';
 
@@ -54,6 +54,11 @@ function watch(item, detail, select) {
   const start = Date.parse(run.started_at);
   const elapsed = () => Math.max(0, Date.now() - start);
   const timeline = detail ? new LiveTimeline() : null;
+  const pacer = detail ? new LiveActionPacer() : null;
+  const waiting = element('span', 'watch-waiting', 'Waiting for agent');
+  waiting.hidden = true;
+  waiting.setAttribute('role', 'status');
+  video.after(waiting);
   const controls = detail ? liveControls(screen, timeline, render) : null;
   const updateLog = detail ? actionLog(log, at => {
     if (timeline.mode !== 'paused') timeline.toggle();
@@ -85,17 +90,24 @@ function watch(item, detail, select) {
     return poller;
   }
 
-  let stopped = false, drawing = false, shownImage, wantedImage, connected, previewUntil = 0;
+  let stopped = false, drawing = false, shownImage, wantedImage, connected, lastBatch;
   function placeMarker() {
     if (!shownImage || !detail) return;
     overlay(highlighted, updateLog.selection, video.width, video.height, timeline.mode !== 'paused');
   }
   function following() { return !timeline || timeline.mode === 'live'; }
+  function updateWaiting() {
+    const show = waitingForAgent({ live: following(), connected: !!connected,
+      ready: !!shownImage && lastBatch != null && !signal.textContent,
+      rows, actions: data.actions, selection: updateLog?.selection });
+    if (waiting.hidden === show) waiting.hidden = !show;
+  }
   function health() {
     const label = following() ? connected == null ? 'Connecting' : connected ? 'Live' : 'Reconnecting'
       : timeline.mode === 'paused' ? 'Paused' : 'Playing';
     if (status.textContent !== label) status.textContent = label;
     status.classList.toggle('connected', following() && !!connected);
+    if (!connected) waiting.hidden = true;
   }
 
   // Coalesce rapid scrubs and discard a decode that finished after a seek.
@@ -115,6 +127,7 @@ function watch(item, detail, select) {
         video.getContext('2d').drawImage(frame, 0, 0);
         shownImage = image;
         placeMarker();
+        updateWaiting();
       } finally { frame.close(); }
     } catch {
       if (!stopped && image === wantedImage) { connected = false; health(); }
@@ -126,11 +139,11 @@ function watch(item, detail, select) {
   function showActivity(metrics, batch) {
     const previous = highlighted;
     if (detail) {
-      // Fast turns can finish between polls. Preview the full path first.
       highlighted = updateLog(batch, timeline.at, timeline.mode === 'paused',
-        timeline.current ? timeline.start : Infinity, timeline.end, following() && timeline.at < previewUntil);
+        timeline.current ? timeline.start : Infinity, timeline.end, following() ? pacer.limit(timeline.at) : Infinity);
       placeMarker();
     }
+    updateWaiting();
     if (shownData === metrics && shownRows === batch && previous === highlighted) return;
     const latest = batch.at(-1);
     // Both the metrics heartbeat and the action poll may trail a frame.
@@ -173,24 +186,24 @@ function watch(item, detail, select) {
   }
   const frames = poll('frame', detail ? 125 : 750, image => {
     connected = true;
-    if (!detail) { health(); draw(image); return; }
+    if (!detail) { health(); draw(image); updateWaiting(); return; }
     timeline.append(elapsed(), image, data, rows);
     render();
   }, () => { connected = false; health(); });
-  let lastBatch;
   const actions = poll('actions', detail ? 125 : 1500, batch => {
     const recovered = !!signal.textContent;
     signal.textContent = '';
     const signature = JSON.stringify(batch);
     if (!recovered && signature === lastBatch) return;
-    if (timeline && following() && lastBatch != null && batch.at(-1)?.turn !== rows.at(-1)?.turn) {
-      previewUntil = elapsed() + 125;
-    }
     lastBatch = signature;
     rows = detail ? timedActions(batch.map(row => ({ ...row, at: Math.max(0, Date.parse(row.timestamp) - start),
       estimated: run.headless && row.stepMs > 0, received: row.received == null ? null : row.received - start }))) : batch;
+    pacer?.observe(rows, elapsed());
     if (following()) showActivity(data, rows);
-  }, () => { summary.textContent = signal.textContent = 'Action feed unavailable'; });
+  }, () => {
+    waiting.hidden = true;
+    summary.textContent = signal.textContent = 'Action feed unavailable';
+  });
   function refresh() {
     if (document.hidden || !visible) return;
     frames.refresh();

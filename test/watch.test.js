@@ -225,6 +225,33 @@ test('submitted paths stay whole until a later step is sampled or execution is c
   log.stop();
 });
 
+test('live pacing holds the same steps on screen and in the list without advancing ahead of execution', t => {
+  const { intersect } = viewer(t);
+  const log = new Node(), layer = new Node(), draw = actionOverlay(layer);
+  const update = actionLog(log, () => {});
+  const pending = timedActions([1, 2, 3].map(n => ({ n, turn: 1, type: 'click', x: n, y: 1,
+    at: 100, state: 'submitted' })));
+  const done = pending.map(row => ({ ...row, state: 'done', received: 200 }));
+  const check = (rows, limit, expected) => {
+    const current = update(rows, 500, false, 0, 500, limit);
+    draw(current, update.selection, 100, 100, true);
+    intersect(log.children[0], true);
+    const buttons = log.children[0].children[1].children.map(li => li.children[0]);
+    assert.deepEqual(buttons.map(b => b['aria-pressed']), rows.map(r => expected.includes(r.n)));
+    assert.deepEqual(update.selection.map(row => row.n), expected);
+    assert.equal(layer.children.filter(n => n.className === 'action-pin').length, expected.length);
+    if (expected.length) assert.equal(buttons[expected[0] - 1]['aria-current'], 'time');
+  };
+  check(pending, 2, [1, 2, 3]);
+  check(done, 0, [1, 2, 3]);
+  check(done, 1, [2, 3]);
+  check(done, 2, [3]);
+  check(done, Infinity, []);
+  assert.equal(update(done, 500, true, 0, 500, 0).n, 3);
+  assert.equal(update.selection, null);
+  update.stop();
+});
+
 test('replay path follows the playback clock in both directions before the batch receipt', t => {
   viewer(t);
   const done = timedActions([0, 150, 150].map((stepMs, i) => ({ n: i + 1, turn: 1,

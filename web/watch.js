@@ -232,7 +232,7 @@ export function actionLog(log, jump) {
     }
   }
 
-  function update(rows, at, isPaused, first, last, preview = false) {
+  function update(rows, at, isPaused, first, last, maxCompleted = Infinity) {
     position = at;
     if (pinned && (!isPaused || pinnedAt !== at || at < first || at > last)) {
       pinned = inspecting = null;
@@ -247,12 +247,12 @@ export function actionLog(log, jump) {
     end = last;
     if (!pinned) {
       const items = isPaused ? null : groups.get(shown.at(-1)?.turn)?.items;
-      highlight(items, items && !preview ? completedSteps(items, at) : 0);
+      highlight(items, items ? Math.min(maxCompleted, completedSteps(items, at)) : 0);
     }
     // Playback and pointers also follow actions scrolled out of view.
     const previous = current;
-    current = pinned;
-    if (!pinned) {
+    current = pinned ?? (Number.isFinite(maxCompleted) ? update.selection?.[0] : null);
+    if (!current) {
       for (const row of shown) {
         if (row.seekAt <= at && (!current || row.seekAt >= current.seekAt)) current = row;
       }

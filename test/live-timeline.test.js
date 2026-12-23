@@ -1,7 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveTimeline } from '../web/live-timeline.js';
+import { LiveActionPacer, LiveTimeline, waitingForAgent } from '../web/live-timeline.js';
 import { actionTime, clock, stepTime, timedActions } from '../web/watch.js';
+
+test('live pacing responds to slow and fast decisions without queuing or restarting on receipts', () => {
+  const pacer = new LiveActionPacer();
+  const rows = [];
+  function submit(turn, at) {
+    for (let i = 0; i < 4; i++) rows.push({ turn, at, state: 'done' });
+    pacer.observe(rows, at + 100);
+  }
+  submit(1, 0);
+  assert.equal(pacer.limit(100), Infinity); // don't replay old history on load
+  submit(2, 1000);
+  assert.equal(pacer.limit(1100), 0);
+  assert.equal(pacer.limit(1500), 2);
+  assert.equal(pacer.limit(1900), Infinity);
+  submit(3, 8000);
+  assert.equal(pacer.limit(8900), 1);
+  pacer.observe(structuredClone(rows), 9200);
+  assert.equal(pacer.limit(9700), 2);
+  submit(4, 9800);
+  assert.equal(pacer.limit(9900), 0);
+  assert.equal(pacer.limit(10700), 1);
+  assert.equal(pacer.limit(12300), Infinity);
+});
+
+test('pacing is bounded after long stalls and gives the first live input time on screen', () => {
+  const pacer = new LiveActionPacer();
+  pacer.observe([], 0);
+  const first = { turn: 1, at: 100, state: 'done' };
+  pacer.observe([first], 125);
+  assert.equal(pacer.limit(1000), 0);
+  assert.equal(pacer.limit(1625), Infinity);
+  const next = Object.freeze({ turn: 2, at: 100000, state: 'submitted' });
+  pacer.observe([first, ...Array(8).fill(next)], 100000);
+  assert.equal(pacer.limit(107999), 7);
+  assert.equal(pacer.limit(108000), Infinity);
+});
+
+test('waiting requires a healthy live edge with no outstanding actions or visible path', () => {
+  const idle = { live: true, connected: true, ready: true, actions: 0, rows: [] };
+  assert.equal(waitingForAgent(idle), true);
+  const done = { ...idle, actions: 2, rows: [{ n: 1, state: 'done' }, { n: 2, state: 'done' }], selection: [] };
+  assert.equal(waitingForAgent(done), true);
+  for (const change of [{ live: false }, { connected: false }, { ready: false }, { actions: 3 },
+    { selection: done.rows }, { rows: [{ n: 1, state: 'submitted' }, done.rows[1]] }]) {
+    assert.equal(waitingForAgent({ ...done, ...change }), false);
+  }
+});
 
 test('live seeks hold the frame, counts and receipts while new data arrives', () => {
   const timeline = new LiveTimeline();

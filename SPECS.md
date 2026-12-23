@@ -180,7 +180,11 @@ and keep rendering work bounded as runs grow. Selecting an action pauses
 playback, seeks within available footage and highlights that action and
 all later actions in the same turn. Only highlighted steps appear on the
 game screen. Show the whole numbered path when a turn arrives, clearing
-its steps as execution progresses. Selecting a turn header pauses playback,
+its steps as execution progresses. In live view, use recent decision intervals
+to extend fast action highlights into idle time. Never advance ahead of
+execution, delay the next turn or change recorded timings. Indicate when
+the connected live view is waiting for agent actions.
+Selecting a turn header pauses playback,
 highlights every action in that turn and shows the complete diagram.
 Let viewers step through its actions. Distinguish pending gestures from
 confirmed ones and drags from inferred links between positions.

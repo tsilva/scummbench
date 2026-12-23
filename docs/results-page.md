@@ -126,8 +126,17 @@ for the separate execution counts.
 
 During playback, the viewer shows the whole path when a turn arrives.
 Amber numbers mark submitted actions awaiting confirmation. Each step
-stays visible until the next step starts or the turn finishes. When step
-timing is unavailable, several steps may clear together.
+stays visible at least until the next step starts or the turn finishes.
+In a focused live view, the viewer uses recent gaps between decisions to
+spread fast steps across roughly 80% of the expected interval, up to 1.5
+seconds per step and eight seconds per turn. New turns appear immediately.
+This only affects the live highlights. Game time, recorded timestamps and
+replay speed stay unchanged. Without individual step times, several steps
+may clear together in a replay.
+
+**Waiting for agent** appears when the live view has caught up and the
+action feed has no pending submissions. It clears when a turn arrives,
+when you leave the live edge or when either feed becomes unavailable.
 
 Select a turn header, including the count or time, to pause and highlight
 every action in the turn. The chevron only expands or collapses the list.
