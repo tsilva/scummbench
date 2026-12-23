@@ -3,7 +3,7 @@
 ## External MCP players
 
 ScummBench exposes one player interface over dashboard HTTP and standalone
-stdio. Both use the local headless engine and expose exactly three tools.
+stdio. Both use the local headless engine and expose four tools.
 
 - `list_games({})` lists the available editions. Use a launchable slug.
 - `session` handles lifecycle. Call `{"operation":"status"}` to verify
@@ -14,6 +14,7 @@ stdio. Both use the local headless engine and expose exactly three tools.
   An explicit close ends the game. HTTP and stdio support [reconnection](#recovering-a-dashboard-game).
 - `act` accepts only `actions`. The connection manages session and request IDs.
   Use `session(operation="recover")` to [inspect a recorded turn](#action-log-and-recovery).
+- `observe` reads [recent gameplay](#recent-gameplay) as PNGs or an MP4 without input.
 
 Repeating `start` on the same game and run returns the current session.
 Omitting `game` keeps the active game. Dashboard HTTP still requires the
@@ -87,6 +88,55 @@ ID shares its result. Conflicting and expired action IDs are rejected. A
 new ID is a new action even when its arguments match. Recovery cannot prove
 that a lost request reached the server.
 
+### Recent gameplay
+
+Check `history` on start, status or resume. Time zero is the first player
+image after warmup and startup. The engine samples the game surface on
+virtual ticks at up to 8 FPS. The last 60000 ms are available within a
+64 MiB pixel budget per session. Large surfaces can shorten the window.
+Use the advertised `earliest_ms` and `now_ms`. Older backbones without
+`history` support only the current view.
+
+When history is enabled, successful `act` replies end with a JSON text block.
+For example, after a click, a screenshot and a wait, it might read
+
+```json
+{"turn_start_ms":4000,"action_end_ms":[4200,4200,9300],"earliest_ms":0,"now_ms":9300,"fps":8}
+```
+
+Each end time is the actual parked boundary after that gesture. A screenshot
+takes no time. A gesture starts at the preceding end time or the turn start.
+On a partial turn only confirmed boundaries are available. Recovery includes
+the original `timing` when recorded. A terminal reply puts it in the phase
+block. The ordinary screenshot sequence and duplicate handling stay the same.
+
+| Call | Result |
+| --- | --- |
+| `observe({})` | Exact current view, including an open menu |
+| `observe({"at_ms":4650})` | A single past image |
+| `observe({"from_ms":4200,"to_ms":9200,"fps":2})` | Ten ordered PNGs |
+| `observe({"from_ms":4200,"fps":4,"format":"video"})` | An embedded H.264 MP4 through the current time |
+
+A range includes its start and excludes its end. Omit `to_ms` to use
+`now_ms`. The default is `format: "frames"` at 2 FPS. Request 0.5 to 8 FPS.
+Samples start at `from_ms` and use the latest retained image at or before
+each requested instant. The first JSON block gives the actual `sample_ms`
+in media order. Gaps can repeat a sample. The final video frame lasts one
+frame period, so a partial period can extend the playback duration.
+Past samples exclude disposable menu previews.
+
+A reply can contain up to 64 PNGs or one MP4, with up to 12 MiB of binary
+media. Use shorter ranges or lower FPS if needed. Video requires FFmpeg
+with libx264 on the host and a client that accepts embedded MCP resources
+with `mimeType: "video/mp4"` and a base64 `blob`. PNGs need no encoder install.
+The private journal stores a digest for each derived clip.
+
+Reading history never changes the current image, advances time, starts a
+turn or sends input. Use `["w",ms]` to advance. A successful read counts as
+one observation. On resume the engine reconstructs the recent window while
+verifying the original actions. Closing discards the buffer. Use replay for
+completed games. The separate development batch protocol is unchanged.
+
 ### Action log and recovery
 
 Each session numbers turns and actions from 1. A turn contains all gestures
@@ -153,8 +203,8 @@ In `mcp-run.json`, `usage.submitted_turns` and `submitted_actions` include all
 logged turns and gestures. `decisions` counts turns with at least one executed
 or stopped gesture. `gestures` and recovery's `completed` count only fully
 executed gestures in their respective session and turn. `stopped`, `failed`, `skipped` and `unknown`
-count the other outcomes. `observations` counts opening views and captures
-before duplicate suppression. `game_ms` comes from the final engine clock
+count the other outcomes. `observations` counts opening views, successful
+`observe` calls and action captures before duplicate suppression. `game_ms` comes from the final engine clock
 including startup when available. See [local setup](first-run.md#start-from-agentscumm).
 
 ### Checking installed editions

@@ -41,7 +41,7 @@ playthrough records its agent package version and clean starting commit, includi
 resume revisions, separately from ScummWEB and benchmark contract versions.
 
 ScummBench exposes one [player MCP](docs/agent-protocol.md#external-mcp-players)
-with `list_games`, `session` and `act`. All player MCP sessions run headlessly.
+with `list_games`, `session`, `act` and `observe`. All player MCP sessions run headlessly.
 Input v2 provides complete hover, click, drag, key or chord, text, wait and
 capture gestures. ScummWEB handles motion and timing. Validate the entire
 batch before dispatch. Never carry held input between gestures. Bindings
@@ -51,6 +51,12 @@ Return an opening image, intermediate requested captures and one final view
 per batch. A duplicate may return an unchanged marker. A lone screenshot
 always returns the image. Keep identifiers and receipts out of routine
 responses. The engine clock freezes between turns. Closing ends the game.
+On compatible engines, keep a rolling minute of player-visible frames at
+up to 8 samples per virtual second, subject to a per-session memory limit.
+Report the available interval and actual gesture completion times relative
+to the opening view. A single read-only observation tool returns timestamped
+frames or an on-demand video clip. History reads must preserve the clock,
+input state and replay evidence. Never pace the engine to a media clock.
 Record decisions, gestures and virtual time separately. One private,
 append-only action log supplies the MCP trajectory, live dashboard, replay
 timeline, recovery and action metrics. Number each submitted gesture once
@@ -89,7 +95,7 @@ The local dashboard lists headless attempts automatically, including earlier
 batches. The Live tab shows concurrent headless games and recent sanitized
 actions during play. Watching must preserve the agent's inputs, observations
 and virtual game clock. After play, the same run links to its on-demand replay.
-Keep video generation out of gameplay and label observation-only playback.
+Keep video encoding out of the action path and label observation-only playback.
 Diagnostics have no score, cost estimate, benchmark registration or automatic publication.
 The batch process format remains available for existing local players.
 

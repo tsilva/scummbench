@@ -288,7 +288,7 @@ function dashboardClients(url) {
     let sequence = 10;
     const rpc = async (method, params) => (await (await request({ jsonrpc: '2.0', id: sequence++, method, params }, id)).json()).result;
     const { tools } = await rpc('tools/list');
-    assert.deepEqual(tools.map(t => t.name), ['list_games', 'session', 'act']);
+    assert.deepEqual(tools.map(t => t.name), ['list_games', 'session', 'act', 'observe']);
     const session = tools.find(tool => tool.name === 'session');
     assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'status', 'recover', 'close', 'reload', 'resume']);
     assert.equal(session.inputSchema.properties.previous_session_id.type, 'string');

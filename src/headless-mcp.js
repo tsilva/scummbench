@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { startTrial } from './headless-trial.js';
+import { observeHistory } from './observe.js';
 import { headlessLive } from './headless-live.js';
 import { actionLog } from './action-log.js';
 import { requireThat } from './contracts.js';
@@ -25,6 +26,7 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
   const status = () => ({ phase: !active ? 'idle' : active.failed ? 'error' : active.trial?.ended ? 'ended' : 'ready',
     inputVersion: 2, viewerOpen: false, serverPid: process.pid, dataDir, sourceRevision, capabilities: inputCapabilities,
     ...(active && { ...active.log.status(), controls: active.profile.controls, menu: active.profile.menu, menuOpen: Boolean(active.menu),
+      history: active.sealed ? undefined : active.frame.history,
       sessionId: active.sessionId, runId: active.scope, game: active.game,
       dimensions: { width: active.frame.width, height: active.frame.height } }) });
   async function advance(state, action, plan, shots, preview) {
@@ -71,7 +73,7 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
     try {
       const { profile, run } = current;
       loading = new AbortController();
-      const session = await pool.start(run.game, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup);
+      const session = await pool.start(run.game, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup, { history: true });
       Object.assign(current, { session, frame: session.first, menu: undefined, overlay: undefined });
       // The private parent evaluator survived. Only the new worker needs
       // to consume the historical samples.
@@ -136,7 +138,7 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
     let session;
     try {
       pool ??= await createHeadlessPool(games);
-      session = await pool.start(target, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup);
+      session = await pool.start(target, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup, { history: true });
     } finally { loading = undefined; }
     const dir = manifest.directory;
     const run = { id: manifest.run_id, game: target, directory: '001', started: manifest.started_at,
@@ -179,7 +181,7 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
     }
     const timed = actions.map((action, i) => ({ ...action, duration: plans?.[i].ms ?? 0 }));
     let preview;
-    try { preview = await log.submit(timed); }
+    try { preview = await log.submit(timed, active.frame.history?.now_ms); }
     catch (cause) {
       active.failed = true;
       await session.close();
@@ -218,13 +220,13 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
       error = 'Game stopped during input. Check status and recover this turn. Do not replay the batch.';
     }
     try {
-      const completed = await log.finish({ error, failure, ended: trial?.ended, stoppedMs, shots,
+      const { completed, timing } = await log.finish({ error, failure, ended: trial?.ended, stoppedMs, shots,
         frame: active.frame, visible: active.overlay ?? active.frame });
       if (plans) await trial?.end(actions, completed, Boolean(error), stoppedMs);
       if (session.lost && !active.failed) await replaceLost(active);
-      if (error) return { isError: true, gestureError: { error, completed, recovery: log.status().recovery }, content: shots };
-      if (trial?.ended) return { content: [text({ phase: 'ended' }), ...shots] };
-      return { content: shots };
+      if (error) return { isError: true, gestureError: { error, completed, timing, recovery: log.status().recovery }, content: shots };
+      if (trial?.ended) return { content: [text({ phase: 'ended' }), ...shots], timing };
+      return { content: shots, timing };
     } catch (cause) {
       active.failed = true;
       throw cause;
@@ -258,7 +260,14 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
         else throw Error('Unsupported session operation');
         return { content: [text(status())] };
       }
-      if (name === 'observe' && active && !active.sealed) {
+      if (name === 'observe' && active && !active.sealed && !active.failed) {
+        if (args.session_id !== undefined) {
+          const { session_id, ...options } = args;
+          requireThat(session_id === active.sessionId, 'Wrong session');
+          const result = await observeHistory(active, options);
+          if (!result.isError) await active.log.observe();
+          return result;
+        }
         await active.log.observe();
         return { content: [image(active.overlay ?? active.frame)] };
       }

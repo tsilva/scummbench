@@ -44,7 +44,7 @@ test('headless uses only the public player protocol', async t => {
     path.join(root, 'test/fixtures/backend'), '--games', games, '--data-dir', path.join(dir, 'profile')]);
   t.after(() => client.close());
   assert.equal((await client.connect()).serverInfo.name, 'scummbench');
-  assert.deepEqual((await client.request('tools/list')).tools.map(t => t.name), ['list_games','session','act']);
+  assert.deepEqual((await client.request('tools/list')).tools.map(t => t.name), ['list_games','session','act','observe']);
   const session = (operation, rest = {}) => client.call('session', { operation, ...rest });
   const act = (...actions) => client.call('act', { actions });
   assert.equal((await client.call('observe')).isError, true);
@@ -60,7 +60,7 @@ test('headless uses only the public player protocol', async t => {
   assert.deepEqual(info.controls, []);
   assert.equal(info.menu, false);
   assert.equal(info.viewerOpen, false);
-  assert.deepEqual(info.scummbench.tools, ['list_games', 'session', 'act']);
+  assert.deepEqual(info.scummbench.tools, ['list_games', 'session', 'act', 'observe']);
   assert.ok(!info.sourceRevision.mcp_tools);
   assert.equal((await session('open_viewer')).isError, true);
   assert.equal((await session('save', { slot: 1 })).isError, true);

@@ -68,7 +68,16 @@ export async function serve(argv) {
     if (!run || run.status !== 'in_progress') return Promise.resolve();
     const selected = run;
     tail = tail.then(async () => {
+      // Clips are derived on demand. Keep their digest and timing in the
+      // private audit log without persisting an unbounded second recording.
       const normalized = structuredClone(event);
+      if (event.params?.name === 'observe') {
+        for (const { resource } of normalized.result?.content ?? []) {
+          if (resource?.mimeType !== 'video/mp4') continue;
+          resource.sha256 = digest(Buffer.from(resource.blob, 'base64'));
+          delete resource.blob;
+        }
+      }
       if (normalized.result?.content) normalized.result.content = await archiveContent(normalized.result.content, selected.directory);
       const row = { timestamp: new Date().toISOString(), ...normalized };
       await appendFile(path.join(selected.directory, 'mcp.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600, flush: true });

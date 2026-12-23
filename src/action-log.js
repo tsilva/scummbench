@@ -76,14 +76,14 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     await append({ type: 'observation', tick: frame.tick, image, ...(!index.length && { fixture: frame.fixture, opening: proof(frame, null, true) }) });
     live.observe(visible.png, states, stoppedMs);
   }
-  async function submit(actions) {
+  async function submit(actions, startMs) {
     requireThat(!pending && index.length < 10000, 'Action log unavailable');
     const turn = index.length + 1, first = usage.submitted_actions + 1;
     const timestamp = new Date().toISOString();
     const submission = await append({ type: 'submission', turn, first, timestamp, actions });
     index.push({ submission });
     if (actions.some(a => a.type !== 'screenshot')) lastInputTurn = turn;
-    pending = { turn, first, actions, completed: 0 };
+    pending = { turn, first, actions, completed: 0, startMs, ends: [] };
     return live.submit(actions, first - 1, turn, timestamp);
   }
   async function finish({ error, failure, ended, stoppedMs, shots, frame, visible }) {
@@ -95,12 +95,13 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     const states = actions.map((_, i) => i < completed ? 'executed' : i === completed ? next : 'skipped');
     if (next === 'unknown' && completed < actions.length) unknown = pending.first + completed;
     const captures = await archiveContent(shots, directory);
-    const outcome = { type: 'outcome', turn, states, captures, error,
+    const timing = frame.history && { ...frame.history, turn_start_ms: pending.startMs, action_end_ms: pending.ends };
+    const outcome = { type: 'outcome', turn, states, captures, error, timing,
       ...(ended && { phase: 'ended' }), stopped_ms: stoppedMs, timestamp: new Date().toISOString() };
     index[turn - 1].outcome = await append(outcome);
     pending = undefined;
     await checkpoint(frame, visible, states, stoppedMs);
-    return completed;
+    return { completed, timing };
   }
   // The same replay path handles a new gateway and a dead engine thread.
   // Rebuild all offsets and counters from disk. Never dispatch a gesture
@@ -131,7 +132,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       } else if (row.type === 'submission') {
         check(!pending && !outcome && row.turn === index.length + 1 && row.first === usage.submitted_actions + 1
           && row.actions.length && row.actions.length <= 32 && row.turn <= 10000);
-        pending = { ...row, completed: 0 };
+        pending = { ...row, completed: 0, startMs: driver.frame.history?.now_ms, ends: [] };
         index.push({ submission: location });
         if (row.actions.some(a => a.type !== 'screenshot')) lastInputTurn = row.turn;
         stoppedMs = undefined;
@@ -142,6 +143,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
         check(pending && row.turn === pending.turn && row.n === pending.first + pending.completed && stoppedMs == null);
         const advanced = await driver.step(pending.completed, shots, pending.actions[pending.completed].duration);
         check(JSON.stringify(row.proof) === JSON.stringify(proof(driver.frame, driver.overlay, advanced)));
+        if (driver.frame.history) pending.ends.push(driver.frame.history.now_ms);
         if (driver.frame.stop?.interrupted) stoppedMs = driver.frame.stop.elapsed_ms;
         else { pending.completed++; confirmed = row.n; }
       } else if (row.type === 'outcome') {
@@ -149,6 +151,9 @@ export async function actionLog(directory, run, usage, live, resume = false) {
           && row.stopped_ms === stoppedMs && row.states.every((state, i) => i < pending.completed ? state === 'executed'
             : i > pending.completed ? state === 'skipped' : stoppedMs != null ? state === 'stopped'
               : ['unknown', 'failed', 'skipped'].includes(state)));
+        if (row.timing) check(row.timing.turn_start_ms === pending.startMs &&
+          row.timing.now_ms === driver.frame.history?.now_ms &&
+          JSON.stringify(row.timing.action_end_ms) === JSON.stringify(pending.ends));
         if (row.states.includes('unknown')) unknown = pending.first + pending.completed;
         index[row.turn - 1].outcome = location;
         outcome = row;
@@ -182,9 +187,9 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     if (!entry?.outcome) return { isError: true, content: [{ type: 'text',
       text: JSON.stringify({ error: 'No recorded outcome for this turn' }) }] };
     const { first, actions } = await read(entry.submission);
-    const { states, error, phase, captures, stopped_ms } = await read(entry.outcome);
+    const { states, error, phase, captures, stopped_ms, timing } = await read(entry.outcome);
     const summary = { turn, first, actions: actions.map(({ duration, ...action }) => action),
-      states, completed: states.filter(state => state === 'executed').length, stopped_ms, error, phase };
+      states, completed: states.filter(state => state === 'executed').length, stopped_ms, error, phase, timing };
     const content = [{ type: 'text', text: JSON.stringify(summary) }];
     for (const { sha256 } of captures) {
       const bytes = await boundedFile(path.join(directory, 'screenshots', sha256 + '.png'), 16 * 1024 * 1024);
@@ -210,6 +215,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       requireThat(pending.completed < pending.actions.length, 'Unexpected gesture confirmation');
       const n = pending.first + pending.completed;
       await append({ type: 'checkpoint', turn: pending.turn, n, proof: proof(frame, overlay, advanced) });
+      if (frame.history) pending.ends.push(frame.history.now_ms);
       if (!frame.stop?.interrupted) { pending.completed++; confirmed = n; }
     },
     get completed() { return pending.completed; },

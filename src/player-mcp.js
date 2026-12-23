@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { observeTool, validObservation } from './observe.js';
 import { digest } from './contracts.js';
 import { textResult } from './process.js';
 
@@ -17,10 +18,11 @@ export function playerCatalog() {
       inputSchema: schema({ operation: { type: 'string', enum: operations }, game: { type: 'string' },
         previous_session_id: { type: 'string', description: 'Original sessionId for resume only.' },
         turn: { type: 'integer', minimum: 1, maximum: 10000, description: 'Recover only.' }, run_id: { type: 'string' }, restart: { type: 'boolean' } }, ['operation']) },
-    { name: 'act', description: '1–32 stateless gestures at screenshot pixels. ["mm",x,y] hover, ["mc",x,y,mode?] left/right/middle/double/long/menu, ["md",x1,y1,x2,y2,button?] drag, ["kp",key,ms?] press one key or chord array including advertised @aliases, ["kt",text] type ASCII (newline submits), ["w",ms] wait. Input releases automatically. Menu where supported then click icon or Escape. Each turn ends with a screenshot. It’s automatic unless ["s"] is last. Use ["s"] for intermediate views. Captures arrive in order. Duplicates return "unchanged". A lone ["s"] always returns an image. 8 explicit captures, 20 seconds total.',
+    { name: 'act', description: '1–32 stateless gestures at screenshot pixels. ["mm",x,y] hover, ["mc",x,y,mode?] left/right/middle/double/long/menu, ["md",x1,y1,x2,y2,button?] drag, ["kp",key,ms?] press one key or chord array including advertised @aliases, ["kt",text] type ASCII (newline submits), ["w",ms] wait. Input releases automatically. Menu where supported then click icon or Escape. Each turn ends with a screenshot. It’s automatic unless ["s"] is last. Use ["s"] for intermediate views. Captures arrive in order. Duplicates return "unchanged". A lone ["s"] always returns an image. 8 explicit captures, 20 seconds total. With history, the trailing timing block gives turn_start_ms, ordered action_end_ms and now_ms.',
       inputSchema: schema({ actions: { type: 'array', minItems: 1, maxItems: 32,
         items: { type: 'array', minItems: 1, maxItems: 6, items: { anyOf: [{ type: 'string' }, { type: 'integer' },
-          { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string' } }] } } } }, ['actions']) }
+          { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string' } }] } } } }, ['actions']) },
+    observeTool
   ] };
 }
 
@@ -73,6 +75,11 @@ export function playerConnection() {
       const result = await dispatch(name, args);
       return result.isError ? failure('Game catalog unavailable') : result;
     }
+    if (name === 'observe') {
+      if (current?.phase !== 'ready') return failure('Start a game and wait for ready');
+      if (!validObservation(args)) return failure('Use at_ms or from_ms with optional to_ms, fps and format');
+      return dispatch('observe', { session_id: current.sessionId, ...args });
+    }
     if (name === 'act') {
       if (!fields(args, ['actions'])) return failure('Expected actions only');
       if (current?.phase !== 'ready') return failure('Start a game and wait for ready');
@@ -88,13 +95,14 @@ export function playerConnection() {
       }
       if (result.content[0]?.text === JSON.stringify({ phase: 'ended' })) {
         current.phase = 'ended';
-        return { content: [text({ phase: 'ended' }), ...pictures(result)] };
+        return { content: [text({ phase: 'ended', timing: result.timing }), ...pictures(result)] };
       }
       const content = pictures(result, actions.length === 1 && actions[0].type === 'screenshot');
       if (content.length !== actions.filter(a => a.type === 'screenshot').length + Number(actions.at(-1).type !== 'screenshot')) {
         previous = undefined;
         return { isError: true, content: [text({ error: 'Incomplete capture. Check the game before further input.' }), ...content] };
       }
+      if (result.timing) content.push(text(result.timing));
       return { content };
     }
     if (name !== 'session' || !operations.includes(args?.operation))
@@ -150,7 +158,7 @@ export function playerConnection() {
     delete sourceRevision.mcp_version;
     scummbench.tools = catalog.tools.map(tool => tool.name);
     const content = [text({ phase, sessionId, runId, game, dimensions, sourceRevision, scummbench, dataDir, serverPid,
-      recovery: status.recovery, lastTurn: status.lastTurn, lastInputTurn: status.lastInputTurn, lastAction: status.lastAction,
+      history: status.history, recovery: status.recovery, lastTurn: status.lastTurn, lastInputTurn: status.lastInputTurn, lastAction: status.lastAction,
       controls: status.controls, menu: status.menu, menuOpen: status.menuOpen, inputVersion: status.inputVersion,
       instanceId, mcp_runtime, viewerOpen, runtime: 'headless' })];
     if (initial && phase === 'ready') {
