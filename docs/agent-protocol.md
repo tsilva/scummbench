@@ -131,6 +131,24 @@ with libx264 on the host and a client that accepts embedded MCP resources
 with `mimeType: "video/mp4"` and a base64 `blob`. PNGs need no encoder install.
 The private journal stores a digest for each derived clip.
 
+For Codex clients that can read images but cannot inspect embedded MP4s,
+prefer `format: "frames"` for routine play. To evaluate the actual video
+path, run `node scripts/codex-video.js PORT` with the local ScummBench
+dashboard port. Point a fresh client's ScummBench MCP URL at the printed
+loopback endpoint for that session. For example, with the HTTP server
+already configured as `scummbench`, substitute the printed URL in
+`codex -c 'mcp_servers.scummbench.url="URL"'`. Stop the adapter after closing
+its game. Existing connections stay on their original endpoint.
+
+The adapter passes each request to the dashboard once. For successful video
+reads it pipes the returned MP4 through local FFmpeg and sends one PNG per
+`sample_ms` in order, preserving repeated samples. Metadata includes
+`decoded_as` and `mp4_sha256` for comparison with the journal. This tests
+video encoding and visual understanding through image inputs. It cannot
+establish native MP4 support. Keep requests to 64 samples and 12 MiB of
+decoded PNGs or less. A decode failure returns a tool error without a
+second observation. Try a shorter interval or request frames directly.
+
 Reading history never changes the current image, advances time, starts a
 turn or sends input. Use `["w",ms]` to advance. A successful read counts as
 one observation. On resume the engine reconstructs the recent window while
