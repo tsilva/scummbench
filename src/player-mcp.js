@@ -10,13 +10,14 @@ const fields = (args, names) => args && typeof args === 'object' && !Array.isArr
   && Object.keys(args).every(key => names.includes(key));
 
 export function playerCatalog() {
-  const operations = ['start', 'status', 'recover', 'close', 'reload'];
+  const operations = ['start', 'status', 'recover', 'close', 'reload', 'resume'];
   return { tools: [
     { name: 'list_games', description: 'List installed games.', inputSchema: schema({}), annotations: { readOnlyHint: true } },
-    { name: 'session', description: 'Start a local game with its prepared run_id to receive the first image. Close before changing games. Recover reads the last action result without input. Reload only while idle.',
+    { name: 'session', description: 'Start a local game with its prepared run_id to receive the first image. Close before changing games. Recover reads the latest or specified turn with gesture states and captures, without input. Status reports lastTurn and lastInputTurn. Resume an unfinished game with run_id and previous_session_id after disconnect. Inspect recovery and recover the last turn before sending new input. Reload only while idle.',
       inputSchema: schema({ operation: { type: 'string', enum: operations }, game: { type: 'string' },
-        run_id: { type: 'string' }, restart: { type: 'boolean' } }, ['operation']) },
-    { name: 'act', description: '1–32 stateless gestures at screenshot pixels. ["mm",x,y] hover, ["mc",x,y,mode?] left/right/middle/double/long/menu, ["md",x1,y1,x2,y2,button?] drag, ["kp",key,ms?] press one key or chord array including advertised @aliases, ["kt",text] type ASCII (newline submits), ["w",ms] wait, ["s"] capture. Input releases automatically. Returns ordered captures and a final frame or unchanged. A trailing s is the final capture. A lone s always returns an image. Menu where supported then click icon or Escape. 8 explicit captures, 20 seconds total.',
+        previous_session_id: { type: 'string', description: 'Original sessionId for resume only.' },
+        turn: { type: 'integer', minimum: 1, maximum: 10000, description: 'Recover only.' }, run_id: { type: 'string' }, restart: { type: 'boolean' } }, ['operation']) },
+    { name: 'act', description: '1–32 stateless gestures at screenshot pixels. ["mm",x,y] hover, ["mc",x,y,mode?] left/right/middle/double/long/menu, ["md",x1,y1,x2,y2,button?] drag, ["kp",key,ms?] press one key or chord array including advertised @aliases, ["kt",text] type ASCII (newline submits), ["w",ms] wait. Input releases automatically. Menu where supported then click icon or Escape. Each turn ends with a screenshot. It’s automatic unless ["s"] is last. Use ["s"] for intermediate views. Captures arrive in order. Duplicates return "unchanged". A lone ["s"] always returns an image. 8 explicit captures, 20 seconds total.',
       inputSchema: schema({ actions: { type: 'array', minItems: 1, maxItems: 32,
         items: { type: 'array', minItems: 1, maxItems: 6, items: { anyOf: [{ type: 'string' }, { type: 'integer' },
           { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string' } }] } } } }, ['actions']) }
@@ -58,7 +59,7 @@ export function decodeActions(tuples, dimensions) {
 }
 
 export function playerConnection() {
-  let current, initial = false, previous, last;
+  let current, initial = false, previous;
   const catalog = playerCatalog();
   const operations = catalog.tools.find(tool => tool.name === 'session').inputSchema.properties.operation.enum;
   const pictures = (result, force = false) => result.content.filter(b => b.type === 'image').map(block => {
@@ -73,38 +74,48 @@ export function playerConnection() {
       return result.isError ? failure('Game catalog unavailable') : result;
     }
     if (name === 'act') {
-      if (!fields(args, ['actions'])) return last = failure('Expected actions only');
+      if (!fields(args, ['actions'])) return failure('Expected actions only');
       if (current?.phase !== 'ready') return failure('Start a game and wait for ready');
       let actions;
       try { actions = decodeActions(args.actions, current.dimensions); }
-      catch (error) { return last = failure(error.message); }
-      last = undefined;
+      catch (error) { return failure(error.message); }
       const result = await dispatch('act', { actions, session_id: current.sessionId, request_id: randomUUID() });
       if (result.isError) {
         previous = undefined;
         const report = result.gestureError;
-        return last = { isError: true, content: [text(report ?? { error: 'Batch failed. Check session status and capture before further input.' }),
+        return { isError: true, content: [text(report ?? { error: 'Batch failed. Check session status and capture before further input.' }),
           ...result.content.filter(block => block.type === 'image')] };
       }
       if (result.content[0]?.text === JSON.stringify({ phase: 'ended' })) {
         current.phase = 'ended';
-        return last = { content: [text({ phase: 'ended' }), ...pictures(result)] };
+        return { content: [text({ phase: 'ended' }), ...pictures(result)] };
       }
       const content = pictures(result, actions.length === 1 && actions[0].type === 'screenshot');
       if (content.length !== actions.filter(a => a.type === 'screenshot').length + Number(actions.at(-1).type !== 'screenshot')) {
         previous = undefined;
-        return last = { isError: true, content: [text({ error: 'Incomplete capture. Check the game before further input.' }), ...content] };
+        return { isError: true, content: [text({ error: 'Incomplete capture. Check the game before further input.' }), ...content] };
       }
-      return last = { content };
+      return { content };
     }
     if (name !== 'session' || !operations.includes(args?.operation))
       return failure('Unsupported tool or session operation');
     const op = args.operation;
-    const allowed = op === 'start' ? ['game', 'run_id', 'restart'] : [];
+    const allowed = op === 'start' ? ['game', 'run_id', 'restart'] : op === 'recover' ? ['turn'] : op === 'resume' ? ['run_id', 'previous_session_id'] : [];
     if (!fields(args, ['operation', ...allowed])) return failure('Invalid session fields');
-    if (op === 'recover') return last ?? failure('No retained action result');
+    if (op === 'recover') {
+      if (!current?.sessionId || (args.turn !== undefined && (!integer(args.turn, 10000) || !args.turn)))
+        return failure('Recover requires a live session and an optional positive turn');
+      return dispatch('session', { operation: 'recover', session_id: current.sessionId, turn: args.turn });
+    }
+    if (op === 'resume') {
+      if (current?.sessionId || ![args.run_id, args.previous_session_id].every(value =>
+        typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)))
+        return failure('Resume requires an idle connection and both original IDs');
+      const restored = await dispatch('session', args);
+      if (restored.isError) return failure('Could not verify the original session');
+      previous = undefined;
+    }
     if (op === 'reload') {
-      last = undefined;
       await reload();
       current = undefined; previous = undefined; initial = false;
     }
@@ -115,10 +126,11 @@ export function playerConnection() {
         return failure('Invalid game, restart or run_id');
       if (op === 'start' && current?.sessionId && (args.run_id && args.run_id !== current.runId
         || args.game && args.game !== current.game)) return failure('Close the current session first');
-      if (op === 'close' || args.restart || !current) last = undefined;
-      current = previous = undefined;
-      const launch = await dispatch('session', args);
+      const parameters = op === 'start' && current?.sessionId
+        ? { ...args, game: args.game ?? current.game, run_id: args.run_id ?? current.runId } : args;
+      const launch = await dispatch('session', parameters);
       if (launch.isError) return failure('Session change failed. Check the local edition and clean Git checkout.');
+      current = previous = undefined;
       initial = op === 'start';
       if (!initial) return { content: [text({ phase: 'idle' })] };
     }
@@ -129,7 +141,7 @@ export function playerConnection() {
       current = undefined;
       return failure('Missing ScummBench mediation');
     }
-    if (current && current.sessionId !== status.sessionId) previous = last = undefined;
+    if (current && current.sessionId !== status.sessionId) previous = undefined;
     current = status;
     const { phase, sessionId, runId, game, dimensions, scummbench, dataDir, serverPid,
       instanceId, mcp_runtime, viewerOpen } = status;
@@ -138,6 +150,7 @@ export function playerConnection() {
     delete sourceRevision.mcp_version;
     scummbench.tools = catalog.tools.map(tool => tool.name);
     const content = [text({ phase, sessionId, runId, game, dimensions, sourceRevision, scummbench, dataDir, serverPid,
+      recovery: status.recovery, lastTurn: status.lastTurn, lastInputTurn: status.lastInputTurn, lastAction: status.lastAction,
       controls: status.controls, menu: status.menu, menuOpen: status.menuOpen, inputVersion: status.inputVersion,
       instanceId, mcp_runtime, viewerOpen, runtime: 'headless' })];
     if (initial && phase === 'ready') {

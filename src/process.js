@@ -105,10 +105,12 @@ export class LineProcess {
 export class McpClient {
   constructor(command, args, options) {
     this.process = new LineProcess(command, args, options); this.id = 0; this.pending = new Map();
+    this.expired = new Set();
     this.reading = this.read().catch(error => {
       this.failure = error;
       for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
+      this.expired.clear();
     });
   }
   async read() {
@@ -118,6 +120,9 @@ export class McpClient {
         if (message.id !== undefined) this.process.send({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Server requests are not supported' } });
         continue;
       }
+      // Timing out a local wait does not cancel the remote operation. Consume
+      // its one eventual response, still rejecting duplicates and unknown IDs.
+      if (this.expired.delete(message.id)) continue;
       const pending = this.pending.get(message.id);
       if (!pending) throw new ProtocolError('Unexpected MCP response ID');
       this.pending.delete(message.id);
@@ -132,6 +137,7 @@ export class McpClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        this.expired.add(id);
         reject(new TimeoutError('MCP request timed out'));
       }, timeoutMs);
       const finish = callback => value => { clearTimeout(timer); callback(value); };

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -6,6 +6,12 @@ export const root = fileURLToPath(new URL('../', import.meta.url));
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const json = async file => JSON.parse(await readFile(file, 'utf8'));
 export function requireThat(value, message) { if (!value) throw new Error(message); }
+
+export async function boundedFile(file, limit) {
+  const stat = await lstat(file);
+  requireThat(stat.isFile() && stat.size > 0 && stat.size <= limit, 'Invalid headless file');
+  return readFile(file);
+}
 
 // This deliberately small validator implements only the vocabulary used by our
 // checked-in schema. Reject unknown schema keywords rather than silently ignore.

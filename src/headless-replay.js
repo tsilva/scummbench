@@ -4,13 +4,13 @@ import { lstat, mkdtemp, rm } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { resolveHeadless } from './backbone.js';
-import { digest, json, requireThat, root } from './contracts.js';
-import { boundedFile } from './headless-library.js';
+import { boundedFile, digest, json, requireThat, root } from './contracts.js';
 import { cleanEnv } from './process.js';
 import { frameMs } from './recording.js';
 import { packageReplay } from './replay.js';
 import { hash } from '../web/replay-model.js';
 import { headlessSchedule } from './headless-timing.js';
+import { clickVariant } from './spectator.js';
 
 // Agent thinking time is outside the engine clock. Align each submitted
 // batch with its frozen observation and its receipt with the following one.
@@ -22,32 +22,64 @@ export function headlessTimeline(entry, recording, trajectory) {
     && checks.at(-1)[1] - checks[0][1] === elapsed, 'Invalid engine clock');
   const frames = [], actions = [];
   const schedule = headlessSchedule();
-  let batch, turn = 0;
+  let batch, states, stoppedMs, ended = false, journal = false, turn = 0;
   for (const row of trajectory) {
-    if (row.type === 'decision') turn++;
+    if (row.type === 'clock') requireThat(row.elapsed === elapsed && !batch, 'Inconsistent game time');
+    if (row.type === 'submission') {
+      requireThat(!ended && !batch && frames.length && (journal || !turn) && row.turn === turn + 1 && row.first === actions.length + 1
+        && Array.isArray(row.actions) && row.actions.length > 0 && row.actions.length <= 32, 'Invalid submission');
+      journal = true;
+      turn = row.turn;
+      batch = row.actions;
+    }
+    if (row.type === 'outcome') {
+      requireThat(journal && batch && !states && row.turn === turn && Array.isArray(row.states)
+        && row.states.length === batch.length && row.states.every((state, i) =>
+          state === 'skipped' || ((!i || row.states[i - 1] === 'executed') && ['executed', 'stopped', 'failed', 'unknown'].includes(state))),
+      'Invalid gesture outcome');
+      states = row.states;
+      ended = row.phase === 'ended';
+      stoppedMs = row.stopped_ms;
+      const index = states.indexOf('stopped');
+      requireThat(index < 0 ? stoppedMs === undefined : ended && !row.error && Number.isSafeInteger(stoppedMs)
+        && stoppedMs >= 0 && batch[index].duration > 0 && batch[index].mode !== 'menu'
+        && batch[index].type !== 'screenshot' && (batch[index].type !== 'wait' || stoppedMs < batch[index].ms),
+      'Invalid interrupted gesture');
+    }
+    if (row.type === 'decision') {
+      requireThat(!journal, 'Mixed trajectory formats');
+      turn++;
+    }
     if (row.type === 'decision' && row.decision.type === 'act') {
       requireThat(!batch && frames.length && Array.isArray(row.decision.actions) && row.decision.actions.length > 0
         && row.decision.actions.length <= 32, 'Invalid batch');
       batch = row.decision.actions;
     }
     if (row.type !== 'observation') continue;
+    requireThat(!journal || (batch && states), 'Missing gesture outcome');
     const previous = frames.at(-1);
+    const executed = states ? batch.filter((_, i) => states[i] === 'executed') : batch;
     const held = previous && row.tick === previous.tick && previous.sha256 === row.image?.sha256
-      && batch?.every(a => a.type === 'screenshot' || a.mode === 'menu' || (a.type === 'key' && a.duration === 0) || (a.type === 'wait' && a.ms === 0));
+      && executed?.every(a => a.type === 'screenshot' || a.mode === 'menu' || (a.type === 'key' && a.duration === 0) || (a.type === 'wait' && a.ms === 0));
     requireThat(Number.isSafeInteger(row.tick) && frames.length <= 10000 && (held || row.tick > (previous?.tick ?? 0)) && row.tick <= tick
       && typeof row.image.sha256 === 'string' && hash.test(row.image.sha256), 'Invalid frame');
     const at = checks[row.tick - 1][1] - checks[0][1];
-    const offsets = batch && schedule(batch)(at - previous.at);
+    if (stoppedMs != null) requireThat(row.tick === tick && !held && stoppedMs <= at - previous.at,
+      'Invalid terminal tick');
+    const offsets = executed && schedule(executed)(at - previous.at - (stoppedMs ?? 0));
+    if (stoppedMs != null) offsets.push(at - previous.at - stoppedMs);
     for (const [index, { type, x, y, ms, buttons, from_x, from_y }] of (batch ?? []).entries()) {
       requireThat(['keyboard', 'screenshot', 'key'].includes(type)
         || (type === 'mouse' && Number.isInteger(buttons) && buttons >= 0 && buttons <= 7
           && ((x === undefined && y === undefined) || (Number.isFinite(x) && Number.isFinite(y)))) || (type === 'wait' && Number.isSafeInteger(ms) && ms >= 0 && ms <= 10000)
         || (type === 'drag' && [x, y, from_x, from_y].every(Number.isFinite))
         || (['click', 'move'].includes(type) && Number.isFinite(x) && Number.isFinite(y)), 'Invalid headless action');
-      actions.push({ n: actions.length + 1, turn, type, at: previous.at, stepMs: offsets[index], received: at, state: 'replayed',
-        ...(type === 'wait' ? { ms } : x === undefined ? {} : { x, y }), ...(type === 'drag' && { from_x, from_y }), ...(type === 'mouse' && { buttons }) });
+      actions.push({ n: actions.length + 1, turn, type, ...clickVariant(batch[index]), at: previous.at, stepMs: offsets[index] ?? at - previous.at,
+        received: at, state: !states || states[index] === 'executed' ? 'replayed' : states[index],
+        ...(type === 'wait' ? { ms: states?.[index] === 'stopped' ? stoppedMs : ms } : x === undefined ? {} : { x, y }),
+        ...(type === 'drag' && { from_x, from_y }), ...(type === 'mouse' && { buttons }) });
     }
-    batch = null;
+    batch = states = null;
     if (!held) frames.push({ tick: row.tick, sha256: row.image.sha256, at });
   }
   requireThat(!batch && frames.at(-1)?.tick === tick && (entry.actions == null || actions.length === entry.actions),
@@ -120,7 +152,7 @@ export async function renderHeadless(entry) {
   const { directory, game, id, started, target } = entry;
   const trace = await boundedFile(path.join(directory, 'recording.json'), 64 * 1024 * 1024);
   const events = await boundedFile(path.join(directory, 'trajectory.jsonl'), 32 * 1024 * 1024);
-  const key = digest(JSON.stringify([2, id, game, started, entry.agent, digest(trace), digest(events)]));
+  const key = digest(JSON.stringify([3, id, game, started, entry.agent, digest(trace), digest(events)]));
   const file = mode => path.join(directory, '.' + mode + '-' + key + '.scummreplay');
   const cached = async mode => {
     const stat = await lstat(file(mode)).catch(() => null);

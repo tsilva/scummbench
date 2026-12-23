@@ -109,6 +109,7 @@ export function gameHeader(id, tab, { label, count, live, demo = false, focused 
   if (nav.parentElement !== parent) parent.prepend(nav);
   $('runs-link').textContent = focused ? '‹ Back to runs' : 'Runs';
   $('runs-link').hidden = focused && !id;
+  $('replays-link').hidden = focused && !fromFile;
   $('replays-link').textContent = count == null ? 'Replays' : 'Replays (' + count + ')';
   $('live-link').hidden = focused || !local || demo;
   $('live-link').textContent = live == null ? 'Live' : 'Live (' + live + ')';

@@ -157,7 +157,7 @@ test('production supervisor reloads clean source and survives actual gateway and
   assert.notEqual(after.serverPid, before.serverPid);
   assert.notEqual(after.mcp_runtime.gateway_pid, before.mcp_runtime.gateway_pid);
   assert.equal(after.dataDir, before.dataDir);
-  textResult(await client.call('session', { operation: 'start' }));
+  const started = textResult(await client.call('session', { operation: 'start' }));
   const failed = await client.call('act', { actions: [['w', 10]] });
   assert.equal(failed.isError, true);
 
@@ -165,8 +165,16 @@ test('production supervisor reloads clean source and survives actual gateway and
   const gone = pid => { try { process.kill(pid, 0); return false; } catch (error) { if (error.code === 'ESRCH') return true; throw error; } };
   for (let i = 0; i < 40 && !gone(after.mcp_runtime.gateway_pid); i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(gone(after.mcp_runtime.gateway_pid));
+  const assertRestored = state => {
+    assert.equal(state.phase, 'ready');
+    assert.equal(state.sessionId, started.sessionId);
+    assert.equal(state.runId, started.runId);
+    assert.equal(state.scummbench.run_id, started.scummbench.run_id);
+    assert.deepEqual(state.recovery, { reason: 'gateway', turn: 1, restoredThrough: 0, tick: 1, lastUnknown: 1 });
+  };
   const recovered = await status();
   assert.equal(recovered.mcp_runtime.generation, 3);
+  assertRestored(recovered);
   // The replacement gateway hosts the engine in-process.
   process.kill(recovered.mcp_runtime.gateway_pid, 'SIGKILL');
   for (let i = 0; i < 40 && !gone(recovered.serverPid); i++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -175,4 +183,9 @@ test('production supervisor reloads clean source and survives actual gateway and
   assert.equal(recoveredAgain.mcp_runtime.pid, before.mcp_runtime.pid);
   assert.equal(recoveredAgain.mcp_runtime.generation, 4);
   assert.equal(recoveredAgain.dataDir, before.dataDir);
+  assertRestored(recoveredAgain);
+  const receipt = await runtime('recover');
+  assert.equal(receipt.isError, true);
+  assert.deepEqual(JSON.parse(receipt.content[0].text).states, ['unknown']);
+  assert.equal(textResult(await runtime('close')).phase, 'idle');
 });

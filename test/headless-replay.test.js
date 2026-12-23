@@ -86,6 +86,7 @@ test('headless action offsets follow input holds and waits without changing the 
   ];
   const { actions } = headlessTimeline({ target: 'sky', actions: 4 }, trace, rows);
   assert.deepEqual(actions.map(a => a.stepMs), [0, 16, 116, 292]);
+  assert.equal(actions[2].variant, 'double');
   assert.ok(actions.every(a => a.turn === 2 && a.at === 0 && a.received === 500));
   assert.ok(actions.every(a => !('hold_ms' in a) && !('count' in a)));
 });

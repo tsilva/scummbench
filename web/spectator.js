@@ -1,3 +1,4 @@
+import { actionOverlay } from './action-overlay.js';
 import { attachSpectator } from './app.js';
 import { gameHeader, gameTitle, gameUrl } from './library.js';
 import { LiveResults } from './live-results.js';
@@ -8,14 +9,13 @@ import { watchView, element, actionLog, timedActions, clock, stepTime, descripti
 function liveControls(screen, timeline, render) {
   const player = element('div', 'watch-player');
   const controls = element('div', 'live-controls');
-  const play = element('button', 'play'), live = element('button', 'go-live');
+  const play = element('button', 'play');
   setPlaybackIcon(play, 'Pause');
-  setPlaybackIcon(live, 'Go live');
   const slider = element('input', '');
   Object.assign(slider, { type: 'range', step: 'any', min: 0, max: 0, disabled: true });
   slider.setAttribute('aria-label', 'Live playback position');
-  play.disabled = live.hidden = true;
-  controls.append(play, slider, live);
+  play.disabled = true;
+  controls.append(play, slider);
   screen.replaceWith(player);
   player.append(screen, controls);
 
@@ -28,13 +28,9 @@ function liveControls(screen, timeline, render) {
   }
   play.onclick = () => { timeline.toggle(); render(); };
   slider.oninput = () => { timeline.seek(slider.valueAsNumber); render(); };
-  live.onclick = () => { timeline.seek(timeline.end); render(); };
   function update() {
     play.disabled = false;
     setPlaybackIcon(play, timeline.mode === 'paused' ? 'Play' : 'Pause');
-    const following = timeline.mode === 'live';
-    if (following && document.activeElement === live) play.focus({ preventScroll: true });
-    live.hidden = following;
     slider.disabled = timeline.start === timeline.end;
     slider.min = timeline.start;
     slider.max = timeline.end;
@@ -59,7 +55,12 @@ function watch(item, detail, select) {
   const elapsed = () => Math.max(0, Date.now() - start);
   const timeline = detail ? new LiveTimeline() : null;
   const controls = detail ? liveControls(screen, timeline, render) : null;
-  const updateLog = detail ? actionLog(log, at => { timeline.seekAction(at); render(); }) : null;
+  const updateLog = detail ? actionLog(log, at => {
+    if (timeline.mode !== 'paused') timeline.toggle();
+    timeline.seekAction(at);
+    render();
+  }) : null;
+  const overlay = detail ? actionOverlay(marker) : null;
   if (detail) document.getElementById('banner').append(stats);
   else root.onclick = () => select(run.id);
   let rows = [], visible = detail, data = run;
@@ -86,16 +87,7 @@ function watch(item, detail, select) {
 
   let stopped = false, drawing = false, shownImage, wantedImage, connected;
   function placeMarker() {
-    const click = timeline?.mode === 'paused' && highlighted?.type === 'click' && highlighted.state === 'done'
-      ? highlighted : shownRows?.findLast(row => row.type === 'click' && row.state === 'done'
-        && row.seekAt <= (timeline?.at ?? Infinity));
-    marker.hidden = !detail || !shownImage || !click || !(click.x >= 0 && click.y >= 0
-      && click.x < video.width && click.y < video.height);
-    if (!marker.hidden) {
-      marker.style.left = 100 * click.x / video.width + '%';
-      marker.style.top = 100 * click.y / video.height + '%';
-      marker.title = 'Last confirmed click · #' + click.n;
-    }
+    if (shownImage && detail) overlay(highlighted, updateLog.turn, video.width, video.height);
   }
   function following() { return !timeline || timeline.mode === 'live'; }
   function health() {
@@ -133,8 +125,8 @@ function watch(item, detail, select) {
   function showActivity(metrics, batch) {
     const previous = highlighted;
     if (detail) {
-      highlighted = updateLog(batch, timeline.at, timeline.mode === 'paused', timeline.start, timeline.end);
-      if (previous !== highlighted) placeMarker();
+      highlighted = updateLog(batch, timeline.at, timeline.mode === 'paused', timeline.current ? timeline.start : Infinity, timeline.end);
+      placeMarker();
     }
     if (shownData === metrics && shownRows === batch && previous === highlighted) return;
     const latest = batch.at(-1);
@@ -147,10 +139,12 @@ function watch(item, detail, select) {
     }
     if (shownData !== metrics) {
       shownData = metrics;
-      const progress = metrics.points.at(-1)?.progress;
-      if (!metrics.headless) values[0].textContent = progress == null ? 'Pending' : progress + '%';
-      values[2].textContent = metrics.headless ? 'Headless' : usd(metrics.api_equivalent_usd);
-      if (!metrics.headless) fill.style.width = (progress ?? 0) + '%';
+      if (!metrics.headless) {
+        const progress = metrics.points.at(-1)?.progress;
+        values[0].textContent = progress == null ? 'Pending' : progress + '%';
+        values[2].textContent = usd(metrics.api_equivalent_usd);
+        fill.style.width = (progress ?? 0) + '%';
+      }
       if (detail && !metrics.headless) {
         milestones.replaceChildren(...metrics.points.slice().reverse().map(point => {
           const li = element('li', '');
@@ -163,11 +157,7 @@ function watch(item, detail, select) {
     }
     if (shownRows === batch) return;
     shownRows = batch;
-    if (!detail) {
-      summary.textContent = latest ? '#' + latest.n + '  ' + description(latest) + ' · ' + latest.state : 'Waiting for first action';
-      return;
-    }
-    placeMarker();
+    if (!detail) summary.textContent = latest ? '#' + latest.n + '  ' + description(latest) + ' · ' + latest.state : 'Waiting for first action';
   }
   function render() {
     const frame = timeline.current;
@@ -206,6 +196,7 @@ function watch(item, detail, select) {
     stopped = true;
     clearInterval(timer);
     controls?.stop();
+    updateLog?.stop();
     stats.remove();
     document.removeEventListener('visibilitychange', refresh);
     observer?.disconnect();
@@ -240,7 +231,7 @@ function mount(params) {
     const focused = !!selected;
     const game = focused ? all.find(item => item.run.id === selected)?.game : gameId && all[0]?.game;
     const id = gameId || game?.id;
-    const count = recordings?.filter(row => row.playable !== false && (!id || row.game === id)).length;
+    const count = focused ? undefined : recordings?.filter(row => row.playable !== false && (!id || row.game === id)).length;
     gameHeader(id, 'live', { focused, label: game?.label, count, live: active.length });
     grid.classList.toggle('focused', focused);
     const list = active.filter(item => !selected || item.run.id === selected);

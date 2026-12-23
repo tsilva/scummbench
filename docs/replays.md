@@ -16,7 +16,10 @@ observations cannot be converted into continuous recordings.
    your browser. This works on the public viewer too. Selecting a file never
    sends it to the server.
 3. Pause and select an individual action to jump to its time. Turns start
-   expanded and the selected action stays highlighted while paused.
+   expanded and the selected action stays highlighted while paused. Select a
+   turn number for its [action diagram](results-page.md) and step controls.
+   Pointers use the recorded outcomes at each step's time. The list shows
+   when receipts arrived, which can be later than the action itself.
    You can also scrub, change speed or select a milestone. Previous and
    next move between submission times.
    **Skip idle** appears when there are unchanged scenes over five seconds.
@@ -49,6 +52,25 @@ Each game’s **Runs** tab lists these unscored attempts separately.
 Choose **Watch live** during play. The focused live view offers **Play replay**
 when the trace is ready, even if other games in the batch are still running. A failed
 attempt without an engine trace stays visible without a Play link.
+
+For MCP games, the live dashboard and replay timeline use the same
+[submitted gesture IDs and outcomes](agent-protocol.md#action-log-and-recovery).
+Totals include every submitted gesture. A confirmed gesture appears as
+`done` live and `replayed` in playback. A gesture interrupted by a terminal
+tick appears as `stopped` in both. Its timing uses the recorded elapsed
+duration. A held input ends with the recording, without a synthetic release.
+Failed, skipped and uncertain gestures
+retain their labels and consume no extra replay time. Only the engine trace
+drives video reconstruction. Older decision-based traces remain readable.
+
+For new interactive runs the opening trajectory row includes a private
+`fixture` inventory. `version` holds the glue and Wasm hashes, `host` the
+replay host and input module hashes, `args` the engine arguments, and `index`
+the virtual file paths, sizes and hashes for the plugin, data, configuration
+and starting assets. The SHA-256 of the compact JSON array
+`[version, host, args, index]` must match `recording.input.identity`. This
+inventory identifies the required inputs without redistributing them.
+Never load code or choose local paths from a supplied recording.
 
 Use the same trusted input-enabled ScummWEB checkout and extracted game
 editions used for gameplay. The defaults are the sibling ScummWEB checkout
@@ -98,6 +120,8 @@ USD. Times are milliseconds from run start. Playback begins at the first
 available frame. Unknown metrics stay unknown. Checksums support integrity
 checks, not participant attestation.
 
+The optional click field `variant` identifies `right`, `middle`, `double`,
+`long` or `menu`. A click without this field uses the generic pointer.
 Actions in a batch share a submission time. New indexes include a positive
 `turn` number and can include `stepMs`, the offset from submission to the
 first frame sampled for that action or its scheduled start on the headless

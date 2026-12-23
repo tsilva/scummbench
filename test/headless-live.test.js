@@ -89,6 +89,13 @@ test('headless sessions stream only their own sanitized activity until closed, t
     first.channel.observe(png('ff'));
     const batch = await (await fetch(first.url + 'actions', options)).json();
     assert.deepEqual(batch.slice(-2).map(row => [row.turn, row.stepMs]), [[4, 0], [4, 125]]);
+    const burst = first.channel.submit([{ type: 'wait', ms: 100 }, { type: 'click', x: 1, y: 1 },
+      { type: 'wait', ms: 10000 }], 4, 5);
+    burst(png('30'));
+    first.channel.observe(png('ff'), ['executed', 'failed', 'skipped']);
+    const partial = await (await fetch(first.url + 'actions', options)).json();
+    assert.deepEqual(partial.slice(-3).map(row => [row.n, row.stepMs, row.state]),
+      [[5, 0, 'done'], [6, 125, 'failed'], [7, 125, 'skipped']]);
     assert.deepEqual(await readdir(first.dir), ['headless.json']);
     for (const file of ['recording.json', 'trajectory.jsonl']) await writeFile(path.join(first.dir, file), '{}');
     await first.channel.stop();

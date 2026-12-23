@@ -10,7 +10,40 @@
 .watch-state{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:6px;background:#101210e8;font-size:11px;text-transform:uppercase;letter-spacing:.07em;font-weight:700;color:white}
 .watch-state:before{content:'';width:7px;height:7px;border-radius:50%;background:#ffbf69}
 .watch-state.connected:before{background:var(--green)}
-.watch-click{position:absolute;width:18px;height:18px;border:2px solid #fff;box-shadow:0 0 0 2px #151515b3,inset 0 0 0 2px #151515b3;border-radius:50%;transform:translate(-50%,-50%)}
+.watch-glass,.action-overlay,.action-route{position:absolute;inset:0}
+.watch-display{display:flex;border-radius:7px;padding:3px;background:#20231e;margin-right:auto}
+.watch-display button{padding:5px 9px;border:0;border-radius:5px;background:none;color:var(--muted);font-size:12px;font-weight:600}
+.watch-display button[aria-pressed=true]{color:#142110;background:var(--green)}
+.watch-detail .watch-screen.crt{border-radius:4% / 5%;background:linear-gradient(150deg,#4e4e4b,#252624 52%,#383834);box-shadow:inset 0 2px 2px #ffffff3d,inset 0 -3px 2px #080909,0 3px 7px #0009}
+.crt .watch-glass{inset:5% 6% 7%;isolation:isolate;background:#000;border-radius:7% / 10%;box-shadow:0 0 0 5px #141514,0 2px 0 6px #ffffff24,0 -2px 0 6px #101010}
+/* Match ScummWEB's canvas mask on the game image only. */
+.crt .watch-video{
+  mask-image: linear-gradient(#000 35%, rgb(0 0 0 / 76%) 80%, #000);
+  mask-size: 100% 3px;
+  mask-size: 100% clamp(2px, round(nearest, 0.45%, 1px), 6px);
+}
+.crt .action-overlay{z-index:1}
+.crt .watch-video,.crt .watch-glass:after{border-radius:inherit}
+.crt .watch-glass:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 38% -18%,#fff2,transparent 48%),radial-gradient(ellipse,transparent 58%,#05080665 95%);box-shadow:inset 0 0 14px #000b}
+.crt:before,.crt:after{content:'';position:absolute;bottom:2.1%;height:1.25%}
+.crt:before{left:36%;width:28%;background:repeating-linear-gradient(90deg,#121311 0 2px,#ffffff12 2px 3px,transparent 3px 5px)}
+.crt:after{right:6%;aspect-ratio:1;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
+.action-overlay{pointer-events:none;container-type:inline-size;color:var(--green)}
+.action-route,.action-pin svg{width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #0009)}
+.action-pin{position:absolute;width:clamp(30px,6cqw,46px);aspect-ratio:1;transform:translate(-25%,-25%)}
+.action-pin svg{display:block;transform-origin:25% 25%;scale:var(--flip-x,1) var(--flip-y,1)}
+.action-pin[data-right]{--flip-x:-1}
+.action-pin[data-bottom]{--flip-y:-1}
+.action-badge{display:inline-flex;align-items:center;padding:2px;gap:4px;background:#0e120ff5;color:#fffceb;box-shadow:0 1px 3px #0008;border-radius:6px;white-space:nowrap;font-size:clamp(10px,1.7cqw,13px);font-weight:600;line-height:1.4}
+.action-pin .action-badge{position:absolute;left:25%;bottom:95%;transform:translateX(-50%)}
+.action-pin[data-left] .action-badge{transform:none}
+.action-pin[data-right] .action-badge{transform:translateX(-100%)}
+.action-pin[data-top] .action-badge{top:100%;bottom:auto}
+.action-badge b{background:var(--green);color:#12200d;padding:1px 4px;border-radius:4px}
+.action-badge span{padding:1px 4px}
+.action-events{position:absolute;top:5%;left:4%;right:4%;display:flex;gap:4px;flex-wrap:wrap;max-height:25%;overflow:hidden}
+.action-events .action-badge{padding:4px}
+.action-events svg{width:16px;height:16px;stroke:var(--green);stroke-width:1.8;fill:none;stroke-linecap:round}
 .watch-metrics{display:grid;grid-template-columns:1fr .9fr 1.65fr;gap:8px;padding:18px}
 .watch-metrics span{display:grid;gap:5px;align-content:space-between}
 .watch-metrics b{font-size:20px;letter-spacing:-.04em;color:var(--text)}
@@ -31,6 +64,7 @@
 .watch-stats .watch-state.connected{color:var(--green)}
 .watch-stats .watch-clock{font-size:15px;color:var(--text);white-space:nowrap}
 .watch-stats .watch-metrics{grid-template-columns:repeat(3,auto);gap:clamp(22px,3vw,58px);padding:0}
+.watch-metrics.headless{grid-template-columns:repeat(2,auto)}
 .watch-stats .watch-metrics b{font-size:clamp(22px,2.1vw,36px);line-height:1.15;overflow-wrap:anywhere}
 .watch-stats .watch-metrics span:last-child{text-align:right}
 .watch-detail{padding-top:18px}
@@ -49,7 +83,7 @@
 .watch-log,.watch-milestones{overflow:auto;scrollbar-width:thin;scrollbar-color:#555c50 transparent}
 .watch-log:focus-visible,.watch-milestones:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .watch-milestones li{padding:10px 6px;border-bottom:1px solid #2b2e29;font-size:14px}
-.watch-log{font-variant-numeric:tabular-nums;overflow-anchor:none}
+.watch-log{--action-height:27px;font-variant-numeric:tabular-nums;overflow-anchor:none}
 .watch-log details{border-bottom:1px solid #2b2e29}
 .watch-log summary{display:flex;align-items:center;gap:10px;padding:0 10px;min-height:31px;cursor:pointer;list-style:none;user-select:none}
 .watch-log summary::-webkit-details-marker{display:none}
@@ -60,12 +94,20 @@
 .watch-log summary b{color:var(--text);font-size:13px;font-weight:650;letter-spacing:-.01em;min-width:7ch}
 .watch-log summary small,.watch-log time{font-size:12px;font-weight:450;color:var(--muted)}
 .watch-log time{margin-left:auto;white-space:nowrap}
-.watch-log details:has([aria-current]) summary{background:linear-gradient(100deg,#1d281a,#161b15);box-shadow:inset 2px 0 var(--green)}
-.watch-log details:has([aria-current]) summary :is(b,time){color:var(--green)}
-.watch-log details:has([aria-current]) summary::before{border-color:var(--green)}
+.watch-log details[data-current] summary{background:linear-gradient(100deg,#1d281a,#161b15);box-shadow:inset 2px 0 var(--green)}
+.watch-log details[data-current] summary :is(b,time){color:var(--green)}
+.watch-log details[data-current] summary::before{border-color:var(--green)}
+.watch-log .turn-map{display:flex;align-items:center;gap:5px;min-height:31px;padding:0;border:0;background:none}
+.watch-log .turn-map[aria-pressed=true] svg,.watch-log .turn-map:enabled:hover svg{stroke:var(--green)}
+.watch-log .turn-map[aria-pressed=true] b{text-decoration:underline;text-underline-offset:3px}
+.watch-log .turn-map:disabled svg{opacity:.4}
+.turn-steps{display:flex;justify-content:space-between;align-items:center;gap:5px;padding:3px 6px;background:#1c221a;font-size:12px}
+.turn-steps button{background:none;color:var(--green);border:0;font-size:22px;line-height:1;width:32px;height:28px}
+.watch-log .turn-steps button:disabled{opacity:.3}
 .watch-log .issue{color:#ffa488;font-size:12px;font-weight:550}
 .watch-log ol{padding-bottom:3px}
-.watch-log button{display:flex;width:100%;align-items:center;text-align:left;background:none;border:0;color:var(--text);padding:0 10px 0 31px;min-height:27px;gap:9px;font-size:13px;font-weight:450}
+.watch-log ol:empty{height:calc(var(--actions) * var(--action-height) + 3px)}
+.watch-log ol button{display:flex;width:100%;align-items:center;text-align:left;background:none;border:0;color:var(--text);padding:0 10px 0 31px;min-height:var(--action-height);gap:9px;font-size:13px;font-weight:450}
 .watch-log button:disabled{opacity:1}
 .watch-log button[aria-current]{background:#83c65212;color:var(--green)}
 .watch-log button[aria-current] :is(time,small){color:var(--green)}
@@ -97,7 +139,7 @@
   .watching-run .banner{align-items:stretch;flex-direction:column;gap:12px}
   .watch-stats::before{inset:-27px calc(-1 * var(--gutter)) -30px;background:linear-gradient(transparent,#080b0ae6 24%)}
   .watch-stats .watch-metrics{justify-content:space-between;gap:8px}
-  .watch-session{justify-content:space-between}
+  .watch-session{justify-content:space-between;gap:8px;flex-wrap:wrap}
   .watch-stats .watch-clock{font-size:13px}
   .watch-stats .watch-state{font-size:10px}
 }
@@ -107,10 +149,10 @@
 }
 @media(max-width:380px){
   .watch-log summary{gap:7px;padding:0 8px}
-  .watch-log button{padding:0 7px 0 14px;gap:6px;font-size:12px}
+  .watch-log ol button{padding:0 7px 0 14px;gap:6px;font-size:12px}
 }
 @media(pointer:coarse){
-  .watch-log summary{min-height:36px}
-  .watch-log button{min-height:32px}
+  .watch-log summary,.watch-log .turn-map,.turn-steps button,.watch-display button{min-height:36px}
+  .watch-log{--action-height:32px}
 }
 @media(max-width:500px){.watch-title{padding:13px}.watch-nav{margin-bottom:15px}.watch-metrics{padding:14px}.watch-metrics small{font-size:12px}.watch-id strong{font-size:16px}}

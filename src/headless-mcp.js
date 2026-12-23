@@ -1,10 +1,10 @@
-import { appendFile, readdir, writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { startTrial } from './headless-trial.js';
 import { headlessLive } from './headless-live.js';
-import { archiveContent } from './runner.js';
+import { actionLog } from './action-log.js';
 import { requireThat } from './contracts.js';
 import targets from './headless-targets.json' with { type: 'json' };
 
@@ -24,30 +24,107 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
   let pool, active, loading;
   const status = () => ({ phase: !active ? 'idle' : active.failed ? 'error' : active.trial?.ended ? 'ended' : 'ready',
     inputVersion: 2, viewerOpen: false, serverPid: process.pid, dataDir, sourceRevision, capabilities: inputCapabilities,
-    ...(active && { controls: active.profile.controls, menu: active.profile.menu, menuOpen: Boolean(active.menu),
+    ...(active && { ...active.log.status(), controls: active.profile.controls, menu: active.profile.menu, menuOpen: Boolean(active.menu),
       sessionId: active.sessionId, runId: active.scope, game: active.game,
       dimensions: { width: active.frame.width, height: active.frame.height } }) });
+  async function advance(state, action, plan, shots, preview) {
+    if (action.type === 'screenshot') shots.push(image(state.overlay ?? state.frame));
+    else if (action.mode === 'menu') {
+      state.overlay = await state.session.menu(plan);
+      state.menu = action;
+    } else {
+      if (plan.ms) {
+        const frame = await state.session.act([plan], preview);
+        requireThat(frame.width === state.session.first.width && frame.height === state.session.first.height, 'Game dimensions changed');
+        state.frame = frame;
+      }
+      state.menu = state.overlay = undefined;
+      return Boolean(plan.ms);
+    }
+    return false;
+  }
+  async function restore(state, reason, trial) {
+    let actions, plans;
+    const driver = {
+      get frame() { return state.frame; },
+      get overlay() { return state.overlay; },
+      picture: () => image(state.overlay ?? state.frame),
+      plan(batch) {
+        actions = batch;
+        // Invalid preflight submissions can be present, but may never
+        // have any confirmed steps.
+        try { plans = planGestures(state.run.game, batch, state.frame, state.menu); }
+        catch { plans = undefined; }
+      },
+      async step(i, shots, duration) {
+        requireThat(plans && plans[i].ms === duration, 'Gesture schedule changed');
+        const advanced = await advance(state, actions[i], plans[i], shots);
+        if (advanced) await trial?.sample(state.frame);
+        return advanced;
+      }
+    };
+    await state.log.replay(driver, reason);
+  }
+  async function replaceLost(current) {
+    if (current.failed || current.sealed || !current.session.lost) return;
+    await current.session.close();
+    try {
+      const { profile, run } = current;
+      loading = new AbortController();
+      const session = await pool.start(run.game, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup);
+      Object.assign(current, { session, frame: session.first, menu: undefined, overlay: undefined });
+      // The private parent evaluator survived. Only the new worker needs
+      // to consume the historical samples.
+      await restore(current, 'worker');
+    } catch (error) {
+      current.failed = true;
+      await current.session.close();
+      throw error;
+    } finally { loading = undefined; }
+  }
+  async function record(current) {
+    await replaceLost(current);
+    const { session, run, dir } = current;
+    try {
+      if (current.failed) { run.failure = 'engine'; return; }
+      const recording = await session.finish();
+      requireThat(recording.tick === current.frame.tick, 'Recording ended on a different tick');
+      current.log.verifyRecording(recording);
+      await writeFile(path.join(dir, 'recording.json'), JSON.stringify(recording) + '\n',
+        { flag: 'wx', mode: 0o600, flush: true });
+      await current.log.clock(recording.elapsed);
+    } catch (error) { run.failure = 'recording'; throw error; }
+    finally { await session.close(); }
+  }
+  // Release the engine at the terminal tick. Keep the indexed journal and
+  // spectator available for read-only recovery until the session closes.
+  async function finalizeTrial(journal, saveManifest) {
+    const current = active;
+    requireThat(current?.trial?.ended && !current.sealed, 'No pending trial');
+    current.sealed = true;
+    try {
+      await journal.catch(() => { current.failed = true; });
+      await record(current);
+      requireThat(!current.failed, 'Incomplete terminal evidence');
+      requireThat(await current.live.finalize(), 'Missing final headless metadata');
+      await saveManifest();
+      await current.trial.commit();
+    } catch (error) {
+      current.failed = true;
+      current.run.failure ??= 'evidence';
+      await Promise.allSettled([current.live.finalize(), current.trial.incomplete()]);
+      throw error;
+    }
+  }
   async function finish() {
     const current = active;
     if (!current) return;
     active = undefined;
-    const { session, live, run, dir } = current;
     try {
-      if (current.failed) { run.failure = 'engine'; return; }
-      const recording = await session.finish();
-      await writeFile(path.join(dir, 'recording.json'), JSON.stringify(recording) + '\n', { flag: 'wx', mode: 0o600 });
-      run.game_ms = recording.elapsed;
-      Object.assign(current.manifest.usage, { game_ms: recording.elapsed, decisions: run.decisions, gestures: run.actions });
-    } catch (error) { run.failure = 'recording'; throw error; }
-    finally { await Promise.all([session.close(), live.stop(), current.trial?.close()]); }
+      if (!current.sealed) await record(current);
+    } finally { await Promise.all([current.live.stop(), current.log.close(), current.trial?.close()]); }
   }
-  async function checkpoint() {
-    const { frame, live, dir, record } = active;
-    const [saved] = await archiveContent([image(frame)], dir);
-    await record({ type: 'observation', tick: frame.tick, image: saved });
-    live.observe((active.overlay ?? frame).png);
-  }
-  async function start(args, manifest) {
+  async function start(args, manifest, resume = false) {
     if (active) {
       requireThat(active.game === args.game && (!args.run_id || args.run_id === active.scope), 'Close the previous game');
       return;
@@ -59,102 +136,132 @@ export async function headlessBackend({ directory, games, dataDir, revision, con
     let session;
     try {
       pool ??= await createHeadlessPool(games);
-      session = await pool.start(target, profile.warmup, loading.signal, Boolean(condition), profile.startup);
+      session = await pool.start(target, profile.warmup, loading.signal, condition ? { condition } : false, profile.startup);
     } finally { loading = undefined; }
     const dir = manifest.directory;
     const run = { id: manifest.run_id, game: target, directory: '001', started: manifest.started_at,
       verified: false, decisions: 0, actions: 0 };
-    const live = headlessLive(dir, manifest.agent?.label ?? 'MCP', run);
-    const record = row => appendFile(path.join(dir, 'trajectory.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
-    active = { manifest, profile, game: args.game, scope: args.run_id ?? randomUUID(), sessionId: randomUUID(), session, dir, run, live, record, frame: session.first };
+    const live = headlessLive(dir, manifest.agent?.label ?? 'MCP', run, resume);
+    let log;
+    try { log = await actionLog(dir, run, manifest.usage, live, resume); }
+    catch (error) { await Promise.all([session.close(), live.stop()]); throw error; }
+    active = { profile, game: args.game, scope: manifest.run_scope ?? args.run_id ?? randomUUID(), sessionId: manifest.mechanics_session_id ?? randomUUID(), session, dir, run, live, log, frame: session.first };
     try {
       if (condition) {
         active.trial = await startTrial({ directory, dataDir, condition, sessionId: active.sessionId,
-          game: active.game, target, sourceRevision });
+          game: active.game, target, sourceRevision, resume });
         await active.trial.sample(active.frame);
       }
-      await checkpoint();
-    } catch (error) { active.failed = true; await finish(); throw error; }
+      if (resume) {
+        await restore(active, 'gateway', active.trial);
+        await active.trial?.restored(log);
+      } else await log.initial(active.frame);
+    } catch (error) {
+      if (resume) {
+        const trial = active.trial;
+        active = undefined;
+        await Promise.allSettled([session.close(), log.close(), live.stop(), trial?.abandon()]);
+      } else { active.failed = true; await finish(); }
+      throw error;
+    }
   }
   async function act({ session_id, request_id, actions }) {
-    requireThat(active && !active.failed && !active.trial?.ended && session_id === active.sessionId && active.run.decisions < 10000,
-      'Expected an active headless session within the turn limit');
-    const { session, run, live, record, trial } = active;
+    requireThat(active && !active.failed && !active.trial?.ended && session_id === active.sessionId
+      && active.log.status().lastTurn < 10000, 'Expected an active headless session within the turn limit');
+    const { session, run, log, trial } = active;
     const shots = [];
-    const reject = (error, completed) => ({ isError: true, gestureError: { error, completed }, content: shots });
-    let plans;
+    let plans, error, failure, stoppedMs;
     try {
       plans = planGestures(run.game, actions, active.frame, active.menu);
-    } catch (error) {
-      return reject(/^Invalid action at index [0-9]+: /.test(error.message) ? error.message : 'Unsupported gesture', 0);
+    } catch (cause) {
+      error = /^Invalid action at index [0-9]+: /.test(cause.message) ? cause.message : 'Unsupported gesture';
+      // Preflight rejected the whole schedule. No gesture was attempted.
     }
-    const timed = actions.map((action, i) => ({ ...action, duration: plans[i].ms }));
-    const preview = live.submit(timed, run.actions, run.decisions + 1);
-    let delivered = 0;
-    let previewFailed = false;
-    await trial?.begin(request_id, actions);
-    try {
-      for (const [index, action] of actions.entries()) {
-        const plan = plans[index];
-        if (action.type === 'screenshot') {
-          shots.push(image(active.overlay ?? active.frame));
-        } else if (action.mode === 'menu') {
-          try { active.overlay = await session.menu(plan); }
-          catch (error) {
-            if (active.failed) throw error;
-            // Only the disposable copy saw the press. Keep the live
-            // session and any earlier successful gestures recoverable.
-            previewFailed = true;
-            break;
-          }
-          active.menu = action;
-        } else {
-          active.menu = active.overlay = undefined;
-          if (plan.ms) {
-            const frame = await session.act([plan], preview);
-            requireThat(frame.width === session.first.width && frame.height === session.first.height, 'Game dimensions changed');
-            active.frame = frame;
-          }
-        }
-        delivered++;
-        if (plan.ms && !active.menu) await trial?.sample(active.frame);
-        if (trial?.ended) break;
-      }
-      if (!delivered) {
-        live.observe(active.frame.png);
-        return reject('Menu preview unavailable. The game is still parked.', 0);
-      }
-      if (actions[delivered - 1].type !== 'screenshot') shots.push(image(active.overlay ?? active.frame));
-      await record({ type: 'decision', turn: ++run.decisions, decision: { type: 'act', actions: timed.slice(0, delivered) } });
-      run.actions += delivered;
-      await checkpoint();
-      if (previewFailed) return reject('Menu preview unavailable. Earlier gestures completed.', delivered);
-      if (trial?.ended) return { content: [text({ phase: 'ended' }), ...shots] };
-      return { content: shots };
-    } catch {
-      // An unknown partial gesture cannot be resumed. Terminate only this
-      // isolated engine, preserving the confirmed prefix for diagnosis.
+    const timed = actions.map((action, i) => ({ ...action, duration: plans?.[i].ms ?? 0 }));
+    let preview;
+    try { preview = await log.submit(timed); }
+    catch (cause) {
       active.failed = true;
       await session.close();
-      return reject('Game stopped during input. Do not replay the batch.', delivered);
-    } finally { await trial?.end(actions, delivered, active.failed || previewFailed); }
+      throw cause;
+    }
+    try {
+      if (plans) await trial?.begin(request_id, actions);
+      for (const [index, plan] of (plans ?? []).entries()) {
+        if (active.failed) throw Error('Cancelled');
+        const action = actions[index];
+        failure = 'unknown';
+        let advanced;
+        try { advanced = await advance(active, action, plan, shots, preview); }
+        catch (cause) {
+          if (active.failed || session.lost || action.mode !== 'menu') throw cause;
+          failure = 'failed';
+          error = log.completed ? 'Menu preview unavailable. Earlier gestures completed.'
+            : 'Menu preview unavailable. The game is still parked.';
+          break;
+        }
+        const interrupted = advanced && active.frame.stop?.interrupted;
+        await log.confirm(active.frame, active.overlay, advanced);
+        failure = undefined;
+        if (advanced) await trial?.sample(active.frame);
+        if (interrupted) {
+          requireThat(trial?.ended, 'Unverified interruption');
+          stoppedMs = active.frame.stop.elapsed_ms;
+          failure = undefined;
+        }
+        if (trial?.ended) break;
+      }
+      if (stoppedMs != null || (log.completed && actions[log.completed - 1].type !== 'screenshot'))
+        shots.push(image(active.overlay ?? active.frame));
+    } catch {
+      if (!session.lost) active.failed = true;
+      error = 'Game stopped during input. Check status and recover this turn. Do not replay the batch.';
+    }
+    try {
+      const completed = await log.finish({ error, failure, ended: trial?.ended, stoppedMs, shots,
+        frame: active.frame, visible: active.overlay ?? active.frame });
+      if (plans) await trial?.end(actions, completed, Boolean(error), stoppedMs);
+      if (session.lost && !active.failed) await replaceLost(active);
+      if (error) return { isError: true, gestureError: { error, completed, recovery: log.status().recovery }, content: shots };
+      if (trial?.ended) return { content: [text({ phase: 'ended' }), ...shots] };
+      return { content: shots };
+    } catch (cause) {
+      active.failed = true;
+      throw cause;
+    } finally {
+      if (active.failed) await session.close();
+    }
   }
   return {
-    finish, status,
+    finish, status, finalizeTrial,
+    resume: manifest => start({ game: manifest.game_id }, manifest, true),
+    async suspend() {
+      const current = active;
+      requireThat(current && !current.failed && !current.sealed && !current.trial?.ended, 'Cannot suspend');
+      active = undefined;
+      await Promise.all([current.session.close(), current.live.stop(), current.log.close(), current.trial?.abandon()]);
+    },
+    get terminalPending() { return active?.trial?.ended && !active.sealed; },
     cancel() {
       loading?.abort();
-      if (active) { active.failed = true; void active.session.close(); }
+      if (active && !active.sealed) { active.failed = true; void active.session.close(); }
     },
     async call(name, args, manifest) {
       if (name === 'list_games') return { content: [text({ games: [...installed.keys()].sort().map(slug => ({ slug, launchable: true })) })] };
+      if (active && name !== 'list_games') await replaceLost(active);
       if (name === 'status') return { content: [text(status())] };
       if (name === 'session') {
+        if (args.operation === 'recover' && active && args.session_id === active.sessionId)
+          return active.log.recover(args.turn);
         if (args.operation === 'start') await start(args, manifest);
         else if (args.operation === 'close') await finish();
         else throw Error('Unsupported session operation');
         return { content: [text(status())] };
       }
-      if (name === 'observe' && active) return { content: [image(active.overlay ?? active.frame)] };
+      if (name === 'observe' && active && !active.sealed) {
+        await active.log.observe();
+        return { content: [image(active.overlay ?? active.frame)] };
+      }
       if (name === 'act') return act(args);
       throw Error('Unsupported operation');
     }

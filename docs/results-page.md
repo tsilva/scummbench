@@ -111,21 +111,38 @@ During play, select **Live** in the header to see all sessions or open a
 game and select its **Live** tab for just that game. Each card shows
 the current game, agent, short run ID, elapsed time, latest submitted step,
 progress, action count and cumulative API-equivalent USD. Select a card to
-watch the larger image and the last confirmed click. The game banner shows
+watch the larger image and the current action. The game banner shows
 the status, elapsed time and totals. **Back to runs** returns to the game's
-list of attempts. **Replays** opens its recordings.
+list of attempts, where **Replays** opens its recordings.
 
 Live and replay viewers group up to 80 recent actions by turn. The newest
-turn appears first, with its actions in execution order. Each turn starts
-expanded. Select its header to collapse or reopen it. Each emoji indicates
-the receipt state. Hover over it for the text description.
+turn appears first, with its actions in submission order. Each turn starts
+expanded. Action rows load as you scroll and are released when far out of
+view. Use the chevron to collapse or reopen a turn. Each emoji indicates
+the receipt state. Hover over it for the text description. MCP action and
+turn numbers count submissions. Failed, skipped and uncertain gestures keep
+their numbers. See [action outcomes](agent-protocol.md#action-log-and-recovery)
+for the separate execution counts.
+
+Select **Turn** and its number to pause and inspect that turn. The numbers
+on the image match the action list. A green pointer marks a click, a light
+pointer marks a move and a hand marks a drag destination. A solid line
+connects the endpoints of a drag. Dashed arrows show the order of positions
+without claiming the mouse followed that path. Actions without a confirmed
+position appear along the edge. Key names and typed text stay private.
+Use the arrows inside the turn to step through individual actions, including
+those that share a frame. Resume or scrub to leave the diagram.
+
+**CRT** adds a curved bezel and ScummWEB's scanline pattern to the game
+image. **Clean** shows it edge to edge without scanlines. Pointers and
+diagrams stay sharp in both modes. Neither mode alters the recording.
 
 Pause and select an action to jump to its elapsed time without resuming.
 The list stays in place so you can compare nearby actions. Live jumps are
 limited to the footage buffered in this tab. An ≈ marks an estimated time,
 including steps mapped onto a compressed headless preview. Several actions
 can share a frame.
-A confirmed click can belong to an earlier scene. Switch to **Milestones**
+A turn can span several scenes. Switch to **Milestones**
 on full-game runs for progress changes with their action counts and costs.
 
 For games started through the dashboard's MCP endpoint, watch exclusively
@@ -138,10 +155,9 @@ reconnect while metrics continue to update. Live spectators have no audio
 or game controls. A missing feed never blocks play.
 
 Select the pause icon or drag the slider below the picture to review earlier frames.
-The action list, last confirmed click and banner totals follow the selected
+The action list, pointer and banner totals follow the selected
 frame while new frames continue to arrive. The play icon resumes from that point.
-Select the **Go live** broadcast icon or drag the slider to the right end
-to return to the latest frame. The icon disappears when you are live.
+Drag the slider all the way to the right to resume live playback, even while paused.
 The slider covers frames received in this tab since opening the focused
 view, up to 4,800 samples or 48 MiB of compressed images. The oldest samples
 expire first. Reloading clears the buffer. For earlier footage, use a
@@ -161,7 +177,7 @@ The dashboard accepts only active IDs from local results or its private
 headless catalog at
 `/api/live/<run-id>/frame` and `/api/live/<run-id>/actions`. Each running
 gateway or runner answers through a private local socket. Only the current
-JPEG or headless PNG and a bounded list of action types, numeric arguments, timestamps
+JPEG or headless PNG and a bounded list of action types, click variants, numeric arguments, timestamps
 and receipt states cross that socket. The browser never receives a viewer
 capability or typed keys. No additional MCP observations, agent calls or
 frame recordings are made by opening a spectator. The independent local recorder samples existing frames. Older runners can show metrics without a stream.

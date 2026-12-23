@@ -28,6 +28,16 @@ const fixture = { schema: 1, id: randomUUID(), game: 'queen', agent: 'tester', v
   usage: [{ at: 450, cost: 0.02, tokens: [100, 10, 4] }, { at: 500, cost: null, tokens: null }],
   gaps: [], idle: [] };
 
+test('only allowlisted click variants can enter a replay', () => {
+  const replay = action => ({ ...fixture, actions: [{ ...fixture.actions[0], ...action }] });
+  for (const variant of ['right', 'middle', 'double', 'long', 'menu']) {
+    validateReplay(replay({ type: 'click', variant }));
+  }
+  assert.throws(() => validateReplay(replay({ variant: 'double' })));
+  assert.throws(() => validateReplay(replay({ type: 'click', variant: 'private' })));
+  assert.throws(() => validateReplay(replay({ type: 'click', mode: 'right' })));
+});
+
 test('scrubbing follows submission, receipt, milestone and usage clocks in both directions', () => {
   const r = validateReplay(fixture);
   assert.equal(position(r, 480).cost, 0.02);

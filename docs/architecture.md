@@ -14,10 +14,21 @@ the selected checkout at game start or accepts a standalone declaration. The gat
 and records the ScummWEB session ID independently of the benchmark ID and
 conversation ID. The player retains control of when to start and stop.
 A repeated start that reuses a game keeps the same run and meter. Restarting,
-changing games, closing the game or losing the worker finalizes the previous
-record when possible. The dashboard can [transfer a live worker](agent-protocol.md#recovering-a-dashboard-game)
-to a new HTTP connection without resetting its meter or forwarding inputs.
+changing games or explicitly closing a game finalizes the previous record.
+A disconnected or interrupted attempt retains its private run directory.
+[Session recovery](agent-protocol.md#recovering-a-dashboard-game) can transfer a
+live HTTP connection or rebuild the game from disk. A replacement claims the
+next owner generation exclusively after checking the prior process has exited.
+The supervisor restores accounting separately from game input.
 Closing the spectator alone preserves the session.
+
+The [MCP action log](agent-protocol.md#action-log-and-recovery) lives in the
+private trajectory. The gateway appends a numbered submission before input,
+a synced checkpoint per gesture, then an outcome and observation. It updates the dashboard and action metrics
+from these events. Recovery looks up saved turns by byte range and verifies
+the records and captures before returning them to the owning session.
+Replay projects the same events into sanitized rows. Transport deduplication,
+model usage and private grading evidence remain separate.
 
 ```mermaid
 flowchart LR

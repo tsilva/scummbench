@@ -117,3 +117,15 @@ test('loopback dashboard isolates concurrent live images and actions, then drops
   assert.equal((await fetch(urls[0] + 'actions')).status, 404);
   assert.equal((await fetch(urls[1] + 'frame')).status, 200);
 });
+
+test('mouse variants are sanitized before the live feed and recording', () => {
+  let recorded;
+  const feed = actionFeed({ submit: rows => { recorded = rows; } });
+  feed.submit([{ type: 'click', mode: 'menu' }, { type: 'click', mode: 'right' },
+    { type: 'click', button: 'middle' }, { type: 'click', count: 2 },
+    { type: 'click', hold_ms: 500 }, { type: 'click', mode: 'private' },
+    { type: 'keyboard', text: 'private', mode: 'menu' }], 0, now(), {});
+  assert.deepEqual(feed.recent.map(r => r.variant), ['menu', 'right', 'middle', 'double', 'long', undefined, undefined]);
+  assert.deepEqual(recorded, feed.recent);
+  assert.doesNotMatch(JSON.stringify(recorded), /private|hold_ms|count|mode/);
+});

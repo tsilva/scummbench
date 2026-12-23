@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -32,8 +32,17 @@ export async function archiveContent(content, directory) {
     requireThat(['image/jpeg', 'image/png'].includes(block.mimeType) && typeof block.data === 'string', 'Unsupported image format');
     const bytes = Buffer.from(block.data, 'base64'), hash = digest(bytes);
     const relative = `screenshots/${hash}.${block.mimeType === 'image/png' ? 'png' : 'jpg'}`;
-    try { await writeFile(path.join(directory, relative), bytes, { flag: 'wx', mode: 0o600 }); }
-    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const destination = path.join(directory, relative);
+    // Publish only complete images. A crash during a write must never leave
+    // a partial file at a content-addressed path used by later receipts.
+    const temporary = path.join(directory, 'screenshots', '.' + randomUUID());
+    try {
+      await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600, flush: true });
+      await link(temporary, destination).catch(async error => {
+        if (error.code !== 'EEXIST') throw error;
+        requireThat(digest(await readFile(destination)) === hash, 'Changed image');
+      });
+    } finally { await rm(temporary, { force: true }); }
     archived.push({ type: 'image', mimeType: block.mimeType, path: relative, sha256: hash });
   }
   return archived;

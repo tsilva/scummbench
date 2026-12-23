@@ -381,15 +381,23 @@ test('headless dashboard MCP isolates clients and preserves the worker and usage
   lost.end(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call',
     params: { name: 'act', arguments: { actions: [['w', 123]] } } }));
   await once(lost, 'finish');
+  // A local socket flush doesn't guarantee server acceptance. Drop the unread
+  // reply only after this request reaches the gateway.
+  const journal = path.join(current.scummbench.run_directory, 'mcp.jsonl');
+  for (let i = 0; i < 200 && !(await readFile(journal, 'utf8')).includes('"ms":123'); i++)
+    await new Promise(resolve => setTimeout(resolve, 20));
   lost.destroy();
+  assert.match(await readFile(journal, 'utf8'), /"ms":123/);
   const recovered = await b.call('session', resume);
   const restored = textResult(recovered);
-  assert.deepEqual(restored, current);
+  assert.deepEqual(restored, { ...current, lastTurn: 3, lastInputTurn: 3, lastAction: 5 });
   assert.equal((await a.end()).status, 404);
   assert.equal((await request(init, a.id)).status, 404);
   const saved = await b.call('session', { operation: 'recover' });
   const screenshot = await b.call('act', { actions: [['s']] });
-  assert.deepEqual(saved, screenshot);
+  assert.deepEqual(textResult(saved), { turn: 3, first: 5, actions: [{ type: 'wait', ms: 123 }],
+    states: ['executed'], completed: 1 });
+  assert.deepEqual(saved.content.slice(1), screenshot.content);
   assert.equal(Buffer.from(screenshot.content[0].data, 'base64')[0], 4);
 
   // A host can also explicitly tear down the HTTP transport while the
@@ -399,7 +407,8 @@ test('headless dashboard MCP isolates clients and preserves the worker and usage
   const c = await initialize();
   assert.equal((await c.call('session', start)).isError, true);
   await writeFile(rollout, usage(3), { flag: 'a' });
-  assert.deepEqual(textResult(await c.call('session', resume)), current);
+  assert.deepEqual(textResult(await c.call('session', resume)), { ...restored, lastTurn: 4, lastAction: 6 });
+  assert.deepEqual(await c.call('session', { operation: 'recover', turn: 3 }), saved);
   assert.deepEqual(await c.call('act', { actions: [['s']] }), screenshot);
   await c.call('session', { operation: 'close' });
   assert.equal((await c.call('session', resume)).isError, true);
@@ -418,8 +427,8 @@ test('headless dashboard MCP isolates clients and preserves the worker and usage
   assert.equal((await c.end()).status, 204);
 });
 
-test('an unclaimed dashboard game expires and releases its worker and run scope', async t => {
-  const { temp, bench, scope } = await dashboardFixture(t);
+test('an expired dashboard worker releases its slot and resumes from disk with the original usage cursor', async t => {
+  const { temp, bench, scope, rollout, usage } = await dashboardFixture(t);
   const { dashboardMcp, dashboardOptions } = await import(pathToFileURL(path.join(bench, 'src/dashboard-mcp.js')));
   const original = process.env;
   process.env = { ...original, SCUMMBENCH_RUNS_DIR: path.join(temp, 'runs'), CODEX_HOME: temp };
@@ -432,17 +441,23 @@ test('an unclaimed dashboard game expires and releases its worker and run scope'
   const a = await initialize(), b = await initialize();
   const start = { operation: 'start', game: 'beneath-a-steel-sky', run_id: scope };
   const current = textResult(await a.call('session', start));
+  await writeFile(rollout, usage(2), { flag: 'a' });
+  const before = await a.call('act', { actions: [['w', 300], ['s']] });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   assert.equal((await a.end()).status, 204);
   t.mock.timers.tick(10 * 60_000);
   t.mock.timers.reset();
-  assert.equal((await b.call('session', { operation: 'resume', run_id: scope,
-    previous_session_id: current.sessionId })).isError, true);
-  const fresh = textResult(await b.call('session', start));
-  assert.notEqual(fresh.sessionId, current.sessionId);
-  assert.notEqual(fresh.scummbench.run_id, current.scummbench.run_id);
+  await writeFile(rollout, usage(3), { flag: 'a' });
+  const restored = textResult(await b.call('session', { operation: 'resume', run_id: scope,
+    previous_session_id: current.sessionId }));
+  assert.notEqual(restored.serverPid, current.serverPid);
+  assert.equal(restored.sessionId, current.sessionId);
+  assert.equal(restored.scummbench.run_id, current.scummbench.run_id);
+  assert.equal(restored.recovery.restoredThrough, 2);
+  assert.deepEqual((await b.call('session', { operation: 'recover' })).content.slice(1), before.content);
   await b.call('session', { operation: 'close' });
   const stopped = await json(path.join(current.scummbench.run_directory, 'mcp-run.json'));
   assert.equal(stopped.status, 'stopped');
-  assert.equal(stopped.model_usage.api_equivalent_usd, null);
+  assert.equal(stopped.model_usage.input_tokens, 200);
+  assert.equal(stopped.usage.gestures, 2);
 });

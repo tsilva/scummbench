@@ -1,5 +1,5 @@
 import { createServer, get } from 'node:http';
-import { mkdir, rmdir, lstat } from 'node:fs/promises';
+import { mkdir, rmdir, lstat, unlink } from 'node:fs/promises';
 import { once } from 'node:events';
 
 // Only the run process sees ScummWEB's viewer capability. The local dashboard
@@ -53,7 +53,7 @@ async function currentFrame({ port, prefix, session, game }, sample) {
   return image;
 }
 
-export function spectator({ run_id: id, game, headlessFrame }, actions, recorder, sample) {
+export function spectator({ run_id: id, game, headlessFrame, reclaim }, actions, recorder, sample) {
   let viewer, pending, owned = false, stopped = false;
   function readFrame() {
     pending ??= currentFrame(viewer, sample).finally(() => { pending = undefined; });
@@ -78,7 +78,18 @@ export function spectator({ run_id: id, game, headlessFrame }, actions, recorder
   server.on('error', () => {}); // Spectating is optional, including on unsupported hosts.
   const ready = (async () => {
     if (!uuid.test(id)) return;
-    if (!windows) { await mkdir(folder(id), { mode: 0o700 }); owned = true; }
+    if (!windows) {
+      if (reclaim) {
+        // Only called after exclusive ownership of a dead run is acquired.
+        const stat = await lstat(folder(id)).catch(() => null);
+        if (stat?.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077)) {
+          if ((await lstat(socket(id)).catch(() => null))?.isSocket()) await unlink(socket(id));
+          await rmdir(folder(id));
+        }
+      }
+      await mkdir(folder(id), { mode: 0o700 });
+      owned = true;
+    }
     server.listen(socket(id));
     server.unref();
     await once(server, 'listening');
@@ -115,6 +126,16 @@ export async function spectatorResource(id, resource, headless = false) {
   return { type, data };
 }
 
+// Only fixed display labels cross the spectator and replay boundary.
+export function clickVariant(item) {
+  if (item?.type !== 'click') return {};
+  if (['right', 'middle', 'double', 'long', 'menu'].includes(item.mode)) return { variant: item.mode };
+  if (['right', 'middle'].includes(item.button)) return { variant: item.button };
+  if (item.count === 2) return { variant: 'double' };
+  if (Number.isFinite(item.hold_ms) && item.hold_ms > 0) return { variant: 'long' };
+  return {};
+}
+
 // Deliberately omit keys, arbitrary strings, request IDs, errors and native
 // control receipts. Concurrent MCP batches can finish out of submission order.
 export function actionFeed(recorder) {
@@ -125,7 +146,7 @@ export function actionFeed(recorder) {
     sequence = turn;
     const rows = items.map((item, index) => {
       const type = types.has(item?.type) ? item.type : 'unknown';
-      const row = { n: offset + index + 1, turn, timestamp, type, state: 'submitted' };
+      const row = { n: offset + index + 1, turn, timestamp, type, state: 'submitted', ...clickVariant(item) };
       const fields = { mouse: ['x', 'y', 'buttons'], click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
         wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'] };
       for (const field of fields[type] ?? []) if (Number.isFinite(item[field])) row[field] = item[field];
@@ -170,14 +191,15 @@ export function actionFeed(recorder) {
     });
     recorder?.finish(batch, event.timestamp);
   }
-  function completeStep(offsets = []) {
-    // One headless act() has returned its next observation. This confirms
-    // input processing only, never puzzle success or benchmark progress.
+  function completeStep(offsets = [], states, stoppedMs) {
+    // MCP supplies journal outcomes. The separate diagnostic runner
+    // only reports an observation after completing the whole batch.
     const batch = batches.get(undefined)?.rows;
     if (!batch) return;
     batches.delete(undefined);
     for (const [i, row] of batch.entries()) {
-      row.state = 'done';
+      row.state = !states || states[i] === 'executed' ? 'done' : states[i];
+      if (row.state === 'stopped' && row.type === 'wait') row.ms = stoppedMs;
       if (offsets[i] != null) row.stepMs = offsets[i];
     }
   }

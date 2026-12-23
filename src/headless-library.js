@@ -1,14 +1,8 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { digest, requireThat } from './contracts.js';
+import { boundedFile, digest } from './contracts.js';
 import targets from './headless-targets.json' with { type: 'json' };
 import { runId } from '../web/replay-model.js';
-
-export async function boundedFile(file, limit) {
-  const stat = await lstat(file);
-  requireThat(stat.isFile() && stat.size > 0 && stat.size <= limit, 'Invalid headless file');
-  return readFile(file);
-}
 
 // Early batches had neither UUIDs nor absolute timestamps. Derive a stable
 // local link from the immutable batch and slot, even if the store moves.
@@ -43,14 +37,14 @@ export async function headlessRows(directory, batch) {
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
       if (live) {
         rows.push({ id, started, game, directory: dir, headless: true, agent, playable: false, live: true,
-          actions: count(run.actions), decisions: count(run.decisions) });
+          actions: count(run.submitted ?? run.actions), decisions: count(run.turns ?? run.decisions) });
         continue;
       }
       const trace = await lstat(path.join(dir, 'recording.json')).catch(() => null);
       const events = await lstat(path.join(dir, 'trajectory.jsonl')).catch(() => null);
       const playable = !!(trace?.isFile() && trace.size && events?.isFile() && events.size);
       rows.push({ id, started, game, directory: dir, target: run.game, headless: true, agent, playable,
-        actions: count(run.actions), decisions: count(run.decisions), duration: count(run.game_ms), failed: !!run.failure });
+        actions: count(run.submitted ?? run.actions), decisions: count(run.turns ?? run.decisions), duration: count(run.game_ms), failed: !!run.failure });
     } catch { /* An incomplete attempt must not hide its siblings. */ }
   }
   return rows;

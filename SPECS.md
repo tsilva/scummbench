@@ -10,6 +10,8 @@ funding either. Local consistency checks alone never establish official eligibil
 
 An MCP player initiates play. Starting a game creates a benchmark session
 automatically. Reusing an active game preserves the session and its accounting.
+Resolve omitted game fields against the active session. Changing the game or
+run scope requires a close. Only an explicit restart can replace a live attempt.
 Starting the local dashboard also serves MCP over loopback HTTP. Each connection
 isolates the worker, profile, history and accounting. AgentSCUMM needs no launcher.
 ScummBench records the current clean player version and Git commit on every new
@@ -49,12 +51,31 @@ Return an opening image, intermediate requested captures and one final view
 per batch. A duplicate may return an unchanged marker. A lone screenshot
 always returns the image. Keep identifiers and receipts out of routine
 responses. The engine clock freezes between turns. Closing ends the game.
-Record decisions, gestures and virtual time separately.
-After HTTP transport loss, the original player can reconnect to the live
-dashboard game. Preserve the worker, pending menu, game clock, evidence and
-meter. Only one connection controls the game at a time. Recover the last
-response without input. Duplicate requests on the same transport must
+Record decisions, gestures and virtual time separately. One private,
+append-only action log supplies the MCP trajectory, live dashboard, replay
+timeline, recovery and action metrics. Number each submitted gesture once
+within a session. Preserve confirmed execution, known failures, skipped
+gestures and uncertain delivery separately, including on partial turns.
+Private native trials freeze on the first matching completed tick, including
+during startup and timed input. Record a partially executed gesture as stopped
+with its elapsed game time. Skip the suffix and replay only the recorded input
+through that tick. A terminal worker cannot accept another gesture.
+Finalize the recording, clock and metrics before confirming native success.
+Retain read-only recovery until close. A failed finalization must preserve
+the detected match as incomplete evidence wherever storage permits.
+Keep keys and typed text out of spectator and replay data.
+Sync the opening frame, submissions and individual gesture checkpoints during
+play. An interrupted MCP session survives worker loss, idle eviction and host
+reconnection. Rebuild the same attempt from its original start and verify
+the runtime, native input, virtual clock, tick and image evidence through
+each confirmed gesture. Reject divergence and preserve uncertain and skipped
+delivery without reissuing either. Report the restored boundary to the agent.
+Preserve pending menus, evidence and accounting. Count restored actions once.
+Only one connection controls the game at a time. Recover the latest or a selected
+turn and its captures without input. Duplicate requests on the same transport must
 never dispatch twice. Recovery cannot start a new attempt.
+Discard a late response to a timed-out request once without disturbing the
+connection or silently resending input.
 AgentSCUMM owns no runtime, native window or spectator.
 
 The opt-in [headless diagnostic](docs/agent-protocol.md#headless-development-batches)
@@ -154,8 +175,12 @@ live updates continue and return to the latest frame. Keep the action list and
 metrics synchronized with playback. Show the game title and run statistics in
 the banner with a link back to the game's runs. In live and replay views,
 group actions by submitted turn, expanded by default, with elapsed times and
-accessible receipt emoji. While paused, selecting an action seeks within
-available footage and keeps playback paused. Distinguish estimated times
+accessible receipt emoji. Load action rows as they approach the visible area
+and keep rendering work bounded as runs grow. While paused, selecting an
+action seeks within available footage and keeps playback paused. Show the
+current gesture and let viewers inspect a turn as a numbered diagram or step
+through its actions. Distinguish drags from inferred links between positions.
+Keep screen styling optional and separate from captured frames. Distinguish estimated times
 from recorded step times. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block
 play or grading. Final results still require independent

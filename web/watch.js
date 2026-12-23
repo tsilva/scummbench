@@ -81,15 +81,79 @@ function appendAction(target, row) {
 // the paused list available after a jump so adjacent steps are still usable.
 export function actionLog(log, jump) {
   const groups = new Map();
-  let shown, pinned, selected, buttons = [];
+  let shown, pinned, current, paused, start, end, inspecting;
+  const available = row => row && row.seekAt >= start && row.seekAt <= end;
+  function select(row, diagram = false) {
+    if (!available(row)) return;
+    pinned = row;
+    inspecting = groups.get(row.turn);
+    update.turn = diagram ? inspecting.items : null;
+    jump(row.seekAt);
+  }
+  const steps = element('div', 'turn-steps');
+  const prev = element('button', '', '‹'), next = element('button', '', '›');
+  const caption = element('span', '');
+  for (const [button, offset, label] of [[prev, -1, 'Previous action'], [next, 1, 'Next action']]) {
+    button.setAttribute('aria-label', label);
+    button.onclick = () => select(inspecting.items[inspecting.items.indexOf(pinned) + offset]);
+  }
+  steps.append(prev, caption, next);
+  // Keep turn headers and their space in the scroll area. Only nearby open
+  // turns need the buttons, icons and handlers for individual actions.
+  const observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      const group = groups.get(Number(target.dataset.turn));
+      if (group?.details !== target) continue;
+      group.near = isIntersecting;
+      render(group);
+    }
+  }, { root: log, rootMargin: '160px 0px' });
+
+  function render(group) {
+    const { details, list, items } = group;
+    if (!details.open || (!group.near && !details.contains(document.activeElement))) {
+      if (group.buttons) {
+        list.replaceChildren();
+        group.buttons = null;
+      }
+      return;
+    }
+    if (!group.buttons) {
+      group.buttons = items.map(row => {
+        const li = element('li', ''), button = element('button', '');
+        appendAction(button, row);
+        button.onclick = () => select(row);
+        li.append(button);
+        list.append(li);
+        return { button, row };
+      });
+    }
+    for (const entry of group.buttons) {
+      const { button, row } = entry;
+      const mode = !paused ? 'playing' : !available(row) ? 'unavailable' : 'ready';
+      if (entry.mode !== mode) {
+        entry.mode = mode;
+        button.disabled = mode !== 'ready';
+        button.title = !paused ? 'Pause to jump to this action' : mode === 'unavailable' ? 'Outside available footage'
+          : 'Jump to ' + stepTime(row.seekAt) + (row.estimated ? ' (estimated)' : '');
+      }
+      const selected = !update.turn && row.n === current?.n;
+      if (entry.selected !== selected) {
+        entry.selected = selected;
+        if (selected) button.setAttribute('aria-current', 'time');
+        else button.removeAttribute('aria-current');
+      }
+    }
+  }
+
   function populate(rows) {
     const turns = Map.groupBy(rows, row => row.turn);
-    for (const [turn, details] of groups) {
+    for (const [turn, { details }] of groups) {
       if (turns.has(turn)) continue;
+      observer.unobserve(details);
       details.remove();
       groups.delete(turn);
     }
-    buttons = [];
     if (!rows.length) {
       log.replaceChildren(element('div', 'watch-empty', 'Waiting for first action'));
       return;
@@ -97,65 +161,98 @@ export function actionLog(log, jump) {
     log.querySelector('.watch-empty')?.remove();
     let before = null;
     for (const [turn, items] of turns) {
-      let details = groups.get(turn);
-      if (!details) {
-        details = element('details', '');
+      let group = groups.get(turn);
+      if (!group) {
+        const details = element('details', ''), summary = element('summary', ''), list = element('ol', '');
+        const map = element('button', 'turn-map');
+        map.setAttribute('aria-label', 'Show action diagram for turn ' + turn);
+        map.append(element('b', '', 'Turn ' + turn), iconPath('M6 6h11a4 4 0 0 1 0 8H7a3 3 0 0 0 0 6h11m-3-3 3 3-3 3M8 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0'));
+        map.onclick = event => {
+          event.preventDefault();
+          details.open = true;
+          select(group.items.findLast(available), update.turn !== group.items);
+        };
+        group = { details, summary, list, map };
         details.open = true;
-        details.append(element('summary', ''), element('ol', ''));
-        groups.set(turn, details);
+        details.dataset.turn = turn;
+        details.append(summary, list);
+        details.ontoggle = () => render(group);
+        details.addEventListener('focusin', () => render(group));
+        groups.set(turn, group);
         log.insertBefore(details, before);
+        observer.observe(details);
       }
-      before = details;
-      const [summary, list] = details.children;
+      before = group.details;
+      // A poll can replace the whole snapshot for a single new receipt.
+      const signature = JSON.stringify(items);
+      if (group.signature === signature) continue;
+      group.signature = signature;
+      group.items = items;
+      group.buttons = null;
+      group.list.replaceChildren();
+      group.list.style.setProperty('--actions', items.length);
       const failed = items.filter(row => row.state === 'failed' || row.state === 'error').length;
-      summary.replaceChildren(element('b', '', 'Turn ' + turn),
+      group.summary.replaceChildren(group.map,
         element('small', '', items.length + (items.length === 1 ? ' action' : ' actions')),
         ...(failed ? [element('span', 'issue', failed + ' failed')] : []),
         element('time', '', actionTime(items[0].at)));
-      list.replaceChildren(...items.map(row => {
-        const li = element('li', ''), button = element('button', '');
-        appendAction(button, row);
-        button.onclick = () => {
-          pinned = row;
-          jump(row.seekAt);
-        };
-        buttons.push({ button, row });
-        li.append(button);
-        return li;
-      }));
     }
   }
-  return (rows, at, paused, start, end) => {
-    if (!paused || pinned?.seekAt !== at) pinned = null;
+
+  function update(rows, at, isPaused, first, last) {
+    if (pinned && (!isPaused || pinned.seekAt !== at || at < first || at > last)) {
+      pinned = inspecting = update.turn = null;
+      steps.remove();
+    }
     if (!pinned && shown !== rows) {
       shown = rows;
       populate(rows);
-      selected = null;
     }
-    let current;
-    for (const entry of buttons) {
-      const { button, row } = entry;
-      const available = row.seekAt >= start && row.seekAt <= end;
-      const mode = !paused ? 'playing' : !available ? 'unavailable' : 'ready';
-      if (entry.mode !== mode) {
-        entry.mode = mode;
-        button.disabled = mode !== 'ready';
-        button.title = !paused ? 'Pause to jump to this action' : !available ? 'Outside available footage'
-          : 'Jump to ' + stepTime(row.seekAt) + (row.estimated ? ' (estimated)' : '');
+    paused = isPaused;
+    start = first;
+    end = last;
+    // Playback and pointers also follow actions scrolled out of view.
+    const previous = current;
+    current = pinned;
+    if (!pinned) {
+      for (const row of shown) {
+        if (row.seekAt <= at && (!current || row.seekAt >= current.seekAt)) current = row;
       }
-      if (pinned ? pinned.n === row.n : row.seekAt <= at && (!current || row.seekAt >= current.row.seekAt)) current = entry;
     }
-    if (selected !== current) {
-      selected?.button.removeAttribute('aria-current');
-      selected = current;
-      selected?.button.setAttribute('aria-current', 'time');
+    if (previous?.turn !== current?.turn) {
+      groups.get(previous?.turn)?.details.removeAttribute('data-current');
+      groups.get(current?.turn)?.details.setAttribute('data-current', '');
     }
-    return selected?.row;
-  };
+    for (const group of groups.values()) {
+      const disabled = !group.items.some(available);
+      if (group.map.disabled !== disabled || !group.map.title) {
+        group.map.disabled = disabled;
+        group.map.title = disabled ? 'Outside available footage' : 'Pause and show the turn diagram';
+      }
+      const mapped = group.items === update.turn;
+      if (group.mapped !== mapped) {
+        group.mapped = mapped;
+        group.map.setAttribute('aria-pressed', mapped);
+      }
+      if (group.buttons || group.near) render(group);
+    }
+    if (inspecting) {
+      const { details, items, list } = inspecting;
+      if (steps.parentElement !== details) details.insertBefore(steps, list);
+      const index = items.indexOf(pinned);
+      prev.disabled = !available(items[index - 1]);
+      next.disabled = !available(items[index + 1]);
+      const label = update.turn ? 'Dashed links · Solid drags' : (index + 1) + ' of ' + items.length + ' · ' + description(pinned);
+      if (caption.textContent !== label) caption.textContent = label;
+    }
+    return current;
+  }
+  update.stop = () => observer.disconnect();
+  return update;
 }
 
 export function description(row) {
-  const title = row.type[0].toUpperCase() + row.type.slice(1).replace('_', ' ');
+  const title = actionName(row);
   if (row.type === 'mouse') {
     const buttons = ['Left', 'Right', 'Middle'].filter((_, bit) => row.buttons & (1 << bit));
     return (buttons.join('+') || (row.x == null ? 'Release' : 'Move')) + (row.x == null ? '' : ' (' + row.x + ', ' + row.y + ')');
@@ -167,13 +264,28 @@ export function description(row) {
   return title;
 }
 
+export function actionName(row) {
+  if (row.type === 'click') return ({ right: 'Right click', middle: 'Middle click', double: 'Double click',
+    long: 'Long press', menu: 'Hold menu' })[row.variant] ?? 'Click';
+  if (row.type === 'mouse') return row.buttons ? 'Press' : row.x == null ? 'Release' : 'Move';
+  if (row.type === 'keyboard') return 'Typing';
+  if (row.type === 'key') return 'Key press';
+  return row.type[0].toUpperCase() + row.type.slice(1).replace('_', ' ');
+}
+
 const actionIcons = {
   click: 'M6 4l14 7-6 2 4 6-3 2-4-6-4 5z',
   wait: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
   screenshot: 'M3 7h5l2-3h4l2 3h5v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   key: 'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M8 14h8',
+  drag: 'M4 4h5v5H4zM9 9l11 11m-8 0h8v-8',
+  pause: 'M8 5v14M16 5v14',
+  resume: 'M6 4v16l13-8z',
+  save: 'M3 15v6h18v-6M12 3v13m-5-5 5 5 5-5',
+  load: 'M3 15v6h18v-6M12 16V3M7 8l5-5 5 5',
+  unknown: 'M7 8a5 5 0 1 1 8 4q-3 1-3 4m0 4h.1',
 };
-function actionIcon(type) {
+export function actionIcon(type) {
   const key = { wait_ticks: 'wait', mouse: 'click', keyboard: 'key' }[type] ?? type;
   return iconPath(actionIcons[key] ?? 'M5 12h14m-6-6 6 6-6 6');
 }
@@ -181,7 +293,6 @@ function actionIcon(type) {
 const playbackIcons = {
   Play: 'M6 4v16l14-8z',
   Pause: 'M5 4h5v16H5zM14 4h5v16h-5z',
-  'Go live': 'M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M8 8a5.66 5.66 0 0 0 0 8M16 8a5.66 5.66 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14',
   'Previous action time': 'M5 5h2v14H5zM19 5v14L8 12z',
   'Next action time': 'M17 5h2v14h-2zM5 5v14l11-7z',
 };
@@ -229,12 +340,14 @@ export function watchView(game, run, { detail, replay = false }) {
   const video = element(replay ? 'video' : 'canvas', 'watch-video');
   video.setAttribute('aria-label', (replay ? 'Recorded gameplay for ' : 'Live gameplay for ') + game.label);
   const status = element('span', 'watch-state', 'Connecting');
-  const marker = element('span', 'watch-click');
-  marker.hidden = true;
-  screen.append(video, marker);
+  const marker = element('div', 'action-overlay');
+  marker.setAttribute('aria-hidden', 'true');
+  const glass = element('div', 'watch-glass');
+  glass.append(video, marker);
+  screen.append(glass);
   const main = element('div', 'watch-main');
-  const metrics = element('div', 'watch-metrics');
-  const labels = run.headless ? ['Turns', 'Actions', 'Mode'] : detail ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost'];
+  const metrics = element('div', run.headless ? 'watch-metrics headless' : 'watch-metrics');
+  const labels = run.headless ? ['Turns', 'Actions'] : detail ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost'];
   const values = labels.map(label => {
     const field = element('span', ''), value = element('b', '');
     field.append(element('small', '', label), value);
@@ -251,7 +364,20 @@ export function watchView(game, run, { detail, replay = false }) {
   const stats = element('div', 'watch-stats');
   if (detail) {
     const state = element('div', 'watch-session');
-    state.append(status, time);
+    const display = element('div', 'watch-display');
+    display.setAttribute('role', 'group');
+    display.setAttribute('aria-label', 'Screen style');
+    const clean = element('button', '', 'Clean'), crt = element('button', '', 'CRT');
+    function style(framed) {
+      screen.className = framed ? 'watch-screen crt' : 'watch-screen';
+      clean.setAttribute('aria-pressed', !framed);
+      crt.setAttribute('aria-pressed', framed);
+    }
+    clean.onclick = () => style(false);
+    crt.onclick = () => style(true);
+    style(true);
+    display.append(clean, crt);
+    state.append(display, status, time);
     stats.append(state, metrics);
     if (run.headless) {
       log.tabIndex = 0;

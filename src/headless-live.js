@@ -28,12 +28,12 @@ export function liveFrames(now = () => performance.now()) {
   };
 }
 
-export function headlessLive(directory, agent, run) {
+export function headlessLive(directory, agent, run, reclaim = false) {
   const frames = liveFrames();
   const activity = actionFeed();
   const schedule = headlessSchedule();
-  let offsets, submitted;
-  const channel = spectator({ run_id: run.id, headlessFrame: frames.read }, activity.recent);
+  let batch, submitted;
+  const channel = spectator({ run_id: run.id, reclaim, headlessFrame: frames.read }, activity.recent);
   const file = path.join(directory, 'headless.json');
   const temp = path.join(directory, '.headless-' + run.id);
   let pending;
@@ -42,7 +42,11 @@ export function headlessLive(directory, agent, run) {
     try {
       await writeFile(temp, JSON.stringify(meta) + '\n', { flag: 'wx', mode: 0o600 });
       await rename(temp, file);
-    } catch { await rm(temp, { force: true }).catch(() => {}); }
+      return true;
+    } catch {
+      await rm(temp, { force: true }).catch(() => {});
+      return false;
+    }
   }
   function refresh() {
     pending ??= publish(true).finally(() => { pending = undefined; });
@@ -51,24 +55,32 @@ export function headlessLive(directory, agent, run) {
   const timer = setInterval(refresh, 2000);
   timer.unref();
   refresh();
+  let finalized;
+  function finalize() {
+    clearInterval(timer);
+    return finalized ??= Promise.resolve(pending).then(() => publish(false));
+  }
   return {
-    observe(png) {
+    observe(png, states, stoppedMs) {
       frames.observe(png);
-      if (offsets) {
-        activity.completeStep(offsets(frames.previewMs || Math.max(0, Date.now() - submitted), true));
-        offsets = null;
+      if (batch) {
+        const duration = frames.previewMs || Math.max(0, Date.now() - submitted);
+        // Omitted steps never consume preview time. Show their receipts at
+        // the boundary where execution stopped, as on the replay timeline.
+        const executed = states ? batch.filter((_, i) => states[i] === 'executed') : batch;
+        if (stoppedMs != null) executed.push({ duration: stoppedMs });
+        const offsets = schedule(executed)(duration, true);
+        activity.completeStep(batch.map((_, i) => offsets[i] ?? duration), states, stoppedMs);
+        batch = null;
       }
     },
-    submit(actions, offset, turn) {
-      submitted = Date.now();
-      offsets = schedule(actions);
-      activity.submit(actions, offset, new Date(submitted).toISOString(), undefined, turn);
+    submit(actions, offset, turn, timestamp = new Date().toISOString()) {
+      submitted = Date.parse(timestamp);
+      batch = actions;
+      activity.submit(actions, offset, timestamp, undefined, turn);
       return frames.beginStep();
     },
-    async stop() {
-      clearInterval(timer);
-      await pending;
-      await Promise.all([channel.stop(), publish(false)]);
-    }
+    finalize,
+    async stop() { await Promise.all([channel.stop(), finalize()]); }
   };
 }

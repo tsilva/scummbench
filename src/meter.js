@@ -86,5 +86,5 @@ export function createMeter(prices) {
 // A new automatic start carries the previous session's final delta.
 // Crashes and unexpected disconnections cannot prove final coverage.
 export function interactiveSummary(meter, run, reason) {
-  return meter.summary(reason !== 'session_closed' && !(run.usage_reporting && reason === 'new_session'));
+  return meter.summary(reason !== 'session_closed' && !(run.usage_reporting && ['new_session', 'terminal'].includes(reason)));
 }

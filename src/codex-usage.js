@@ -1,5 +1,6 @@
 // Only the local usage collector reads Codex records. Never send a rollout, thread ID,
 // response ID, tool arguments, or paths to the gateway.
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readdir, lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -58,6 +59,7 @@ function counts(value) {
 // conversation on every click, or consume an unfinished trailing record.
 export class UsageCursor {
   offset = 0;
+  prefix = createHash('sha256');
   seen = new Map();
   turns = new Map();
   totals = fields.map(() => 0);
@@ -90,11 +92,13 @@ export class UsageCursor {
     }
   }
 
-  async read(boundary = false) {
+  async read(boundary = false, through) {
     const file = await open(this.file, constants.O_RDONLY | constants.O_NOFOLLOW);
     const calls = [];
     try {
-      const { dev, ino, size } = await file.stat();
+      const { dev, ino, size: length } = await file.stat();
+      const size = through ?? length;
+      check(Number.isSafeInteger(size) && size >= 0 && size <= length);
       const key = dev + ':' + ino;
       this.key ??= key;
       check(this.key === key && size >= this.offset);
@@ -105,6 +109,7 @@ export class UsageCursor {
           const lines = (tail + chunk).split('\n');
           tail = lines.pop();
           for (const line of lines) {
+            this.prefix.update(line + '\n');
             this.offset += Buffer.byteLength(line) + 1;
             this.accept(JSON.parse(line), calls);
           }
@@ -119,7 +124,7 @@ export class UsageCursor {
 export function usageReporter({ env = process.env, directory, settle = 150 } = {}) {
   let cursor, sequence = 0;
   const home = env.CODEX_HOME || path.join(homedir(), '.codex');
-  return async request => {
+  const report = async request => {
     if (request?.method !== 'tools/call' || request.id === undefined || !request.params) return;
     const { name, arguments: args } = request.params;
     if (request.params._meta) delete request.params._meta['scummbench.dev/usage'];
@@ -148,4 +153,19 @@ export function usageReporter({ env = process.env, directory, settle = 150 } = {
       'scummbench.dev/usage': { provider: 'openai', sequence: ++sequence, calls } };
     if (close) cursor = undefined;
   };
+  report.checkpoint = () => cursor && ({ offset: cursor.offset, digest: cursor.prefix.copy().digest('hex') });
+  report.restore = async (scope, saved) => {
+    cursor = undefined;
+    sequence = saved.sequence ?? 0;
+    if (!saved.cursor) return;
+    try {
+      const id = await threadFor(scope, env, directory);
+      check(uuid.test(id));
+      const previous = new UsageCursor(await resolveRollout(home, id), id);
+      await previous.read(false, saved.cursor.offset);
+      check(previous.offset === saved.cursor.offset && previous.prefix.copy().digest('hex') === saved.cursor.digest);
+      cursor = previous;
+    } catch { /* Missing coverage must remain unpriced. */ }
+  };
+  return report;
 }

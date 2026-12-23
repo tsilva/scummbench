@@ -1,3 +1,4 @@
+import { unfinished } from './recovery.js';
 import { actionReplies } from './action-replies.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -51,21 +52,20 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       const { client, handshake } = await connect(dir);
       try {
         const catalog = await client.request('tools/list');
-        // Only the dashboard outlives its transport. Keep stdio discovery unchanged.
-        const tool = catalog.tools.find(t => t.name === 'session');
-        tool.inputSchema.properties.operation.enum.push('resume');
-        tool.inputSchema.properties.previous_session_id = { type: 'string', description: 'Original sessionId for resume only.' };
-        tool.description += ' After HTTP connection loss, resume on an idle connection with the original run_id and previous_session_id. Check the returned status and capture a frame before input. Never replay uncertain input.';
         return { handshake, catalog };
       } finally { await client.close(); }
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
 
   async function release(session) {
-    sessions.delete(session.id);
     clearTimeout(session.expiry);
-    await Promise.allSettled([...session.pending.values()].map(entry => entry.done));
-    await session.client?.close();
+    session.retiring ??= (async () => {
+      await Promise.allSettled([...session.pending.values()].map(entry => entry.done));
+      await session.parking;
+      await session.client?.close();
+      sessions.delete(session.id);
+    })();
+    await session.retiring;
   }
 
   // The old HTTP ID stops working immediately. A host may tear down its
@@ -76,6 +76,24 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     if (sessions.get(session.id) !== session) return;
     if (!session.active || session.client?.failure) return release(session);
     session.expiry = setTimeout(() => void release(session).catch(() => {}), reconnectWindow).unref();
+  }
+
+  async function fromDisk(session, args) {
+    const run = await unfinished(args.run_id, args.previous_session_id);
+    if (!uuid.test(run.profile) || stopping || session.detached) return failure('Session unavailable.');
+    await session.client?.close();
+    session.profile = run.profile;
+    session.client = (await connect(path.join(profiles, session.profile))).client;
+    if (!session.active) session.replies.discard();
+    try {
+      const result = await forward(session, 'session', args);
+      if (result.isError) throw Error('Session replay failed');
+      return result;
+    } catch (error) {
+      await session.client.close();
+      session.client = undefined;
+      throw error;
+    }
   }
 
   async function resume(session, args, entry) {
@@ -93,10 +111,15 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     // The response can disappear before its batch finishes. Drain accepted
     // calls, then recheck ownership in case of a close or competing resume.
     if (owner) await owner.queue;
-    if (!owner?.client || owner.client.failure || sessions.get(owner.id) !== owner || !matches(owner)) {
-      return failure('No matching live game. No game was started.');
-    }
+    await owner?.parking;
+    await owner?.retiring;
     if (stopping || session.detached || entry.cancelled) return failure('Resume interrupted.');
+    if (!owner || !owner.client || owner.client.failure || sessions.get(owner.id) !== owner || !matches(owner)) {
+      if (owner?.pending.size || [...sessions.values()].some(s => s !== owner && matches(s)))
+        return failure('Another connection owns this game.');
+      if (owner && matches(owner)) await release(owner);
+      return fromDisk(session, args);
+    }
     if (owner.pending.size) return failure('Previous request still pending. Retry resume only after it finishes.');
 
     // Transfer ownership synchronously. A late POST or DELETE on the previous
@@ -140,9 +163,15 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     }
     if (start) session.starting = args.run_id;
     const status = name === 'session' && args.operation === 'status';
-    if (session.client?.failure && status) {
+    await session.parking;
+    if (session.client?.failure && (status || session.active)) {
       await session.client.close();
       session.client = undefined;
+    }
+    if (!session.client && session.active) {
+      const restored = await fromDisk(session, { operation: 'resume', run_id: session.active.runId,
+        previous_session_id: session.active.sessionId });
+      if (restored.isError || status) return restored;
     }
     if (!session.client) {
       const { client } = await connect(path.join(profiles, session.profile));
@@ -156,7 +185,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
 
   async function forward(session, name, args, entry) {
     const start = name === 'session' && args.operation === 'start';
-    const status = name === 'session' && args.operation === 'status';
+    const status = name === 'session' && ['status', 'resume'].includes(args.operation);
     const result = await session.client.request('tools/call', { name, arguments: args }, clientTimeout(name, args),
       id => { if (entry) entry.id = id; });
     // The gateway already bound the private feed. Errors can include a
@@ -172,7 +201,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
         if (value.scummbench) value.scummbench.spectator = 'dashboard';
         if (value.phase === 'ready') session.active = { runId: value.runId, sessionId: value.sessionId };
         if (status && value.phase === 'idle' && !value.scummbench?.run_id) session.active = null;
-        if (value.mcp_runtime) value.mcp_runtime.recovery = 'Resume a live game after HTTP loss with runId and sessionId. A lost worker cannot be restored. Never retry uncertain input.';
+        if (value.mcp_runtime) value.mcp_runtime.recovery = 'Resume with runId and sessionId after HTTP loss. Check recovery and recover the last turn before new input. Never retry uncertain input.';
       }
       block.text = JSON.stringify(value);
     }
@@ -276,12 +305,12 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
 
   const sweep = setInterval(() => {
     for (const session of sessions.values()) {
-      if (session.active || session.pending.size) continue;
+      if (session.detached || session.retiring || session.parking || session.pending.size) continue;
       const idle = Date.now() - session.last;
-      if (session.client && idle > 5 * 60_000) {
+      if (session.client && idle > (session.active ? reconnectWindow : 5 * 60_000)) {
         const client = session.client;
         session.client = undefined;
-        void client.close().catch(() => {});
+        session.parking = client.close().finally(() => { session.parking = undefined; });
       }
       if (idle > 30 * 60_000) {
         void release(session).catch(() => {});

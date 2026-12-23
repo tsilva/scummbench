@@ -11,13 +11,19 @@ stdio. Both use the local headless engine and expose exactly three tools.
   `{"operation":"start","game":"flight-of-the-amazon-queen","run_id":"<prepared UUID>"}`.
   The start response includes the opening image.
   Close before changing games or scopes. Reload requires an idle connection.
-  An explicit close ends the game. Dashboard HTTP supports [reconnection](#recovering-a-dashboard-game).
+  An explicit close ends the game. HTTP and stdio support [reconnection](#recovering-a-dashboard-game).
 - `act` accepts only `actions`. The connection manages session and request IDs.
-  Use `session(operation="recover")` to read the latest action result.
+  Use `session(operation="recover")` to [inspect a recorded turn](#action-log-and-recovery).
+
+Repeating `start` on the same game and run returns the current session.
+Omitting `game` keeps the active game. Dashboard HTTP still requires the
+prepared `run_id`. Close first to switch games or run scopes. For an ordinary
+game, `restart: true` starts a fresh attempt in the same scope with a new
+session ID and benchmark record. Private trials need fresh output paths.
 
 ### Player gestures v2
 
-Use `act(actions=[...])` with 1 to 32 ordered gestures and zero-based screenshot coordinates. Check `inputVersion: 2` before sending input. Every gesture releases all buttons and keys. The clock freezes between calls.
+Use `act(actions=[...])` with 1 to 32 ordered gestures and zero-based screenshot coordinates. Check `inputVersion: 2` before sending input. Every completed gesture releases all buttons and keys. The clock freezes between calls.
 
 | Tuple | Effect |
 | --- | --- |
@@ -31,15 +37,26 @@ Use `act(actions=[...])` with 1 to 32 ordered gestures and zero-based screenshot
 
 Use named keys such as `Enter`, `Escape`, `Insert` and `NumpadAdd`. Prefix a name from the session's static `controls` list with `@` to use its game binding. For example, where advertised, `["kp",["@run","@forward"],500]` holds both for half a second. For a hold menu (`menu: true`), use `["mc",x,y,"menu"]`, inspect the image, then click the desired icon or press Escape to cancel. The engine handles timing and release.
 
-Every batch returns the final view and any earlier explicit captures in order. A trailing `["s"]` is the final capture. Identical frames can return `unchanged`. A lone `["s"]` always returns an image. Allow up to eight explicit captures and 20000 ms of scheduled time including gesture overhead. Group predictable steps only. Stop before a choice that depends on an image.
-
-After a lost reply, check the original session and use `session(operation="recover")` before another action to retrieve the last result. Verify the current scene with a lone screenshot. Never automatically repeat uncertain input. An error with a completed prefix confirms only that many gestures.
-
-For example, inspect the view immediately after clicking and again after 400 ms.
+Every `act` turn ends with a screenshot. ScummBench takes it automatically
+unless the last gesture is already `["s"]`. Use `["s"]` for intermediate
+screenshots. For example, this turn captures the screen immediately after
+the click and automatically captures it again after 400 ms.
 
 ```json
 {"actions":[["mc",158,186],["s"],["w",400]]}
 ```
+
+Screenshots arrive in order. If a screenshot matches the previous one,
+even within the same turn, you receive `unchanged` in its place.
+Send `{"actions":[["s"]]}` to always get an image.
+
+Each turn allows up to eight explicit screenshots and 20000 ms of scheduled
+time including gesture overhead. Group predictable steps only. Stop before
+a choice that depends on an image.
+
+After a lost reply, check the original session and [recover the turn](#action-log-and-recovery) before sending more input. Never automatically repeat uncertain input.
+The MCP client discards one late response per locally timed-out request.
+An explicit cancellation can still interrupt execution.
 
 Key names include letters, digits, F1 through F12, arrows, keypad keys,
 Control, Shift, Alt, Enter, Escape, Space, Tab, Backspace, Insert, Delete,
@@ -64,16 +81,81 @@ point. It does not detect hotspots. A selection performs the full drag with
 the edition's native button. A failed preview leaves the live game parked.
 
 Validation checks the complete schedule before input. Runtime failure can
-leave a confirmed prefix. Check status and stop if the worker has failed.
+leave a confirmed prefix. Check status and the saved turn before continuing.
 Within one transport, an identical retry with the latest action's JSON-RPC
 ID shares its result. Conflicting and expired action IDs are rejected. A
 new ID is a new action even when its arguments match. Recovery cannot prove
 that a lost request reached the server.
 
-The private manifest records `input_version`, submitted tuples, completed
-decisions (batches), gestures (delivered tuples including waits and captures)
-and elapsed game milliseconds including startup. Replayed SDL events do not
-add player decisions. See [local setup](first-run.md#start-from-agentscumm).
+### Action log and recovery
+
+Each session numbers turns and actions from 1. A turn contains all gestures
+in one submitted batch, including waits and screenshots. Malformed MCP
+arguments rejected before dispatch receive no numbers. If the engine rejects
+the schedule before execution, every gesture in that turn is skipped.
+
+Check `session(operation="status")` for the latest submitted turn (`lastTurn`),
+latest turn containing a gesture other than a screenshot (`lastInputTurn`),
+and latest submitted gesture ID (`lastAction`). Zero means none yet. These
+are submission numbers. Check the outcome to learn what ran.
+
+Use `session(operation="recover")` for the latest turn or supply a one-based
+`turn` to inspect earlier input, even after a fresh screenshot. For example,
+if the latest input was turn 7, request it with
+
+```json
+{"operation":"recover","turn":7}
+```
+
+The first text block contains `turn`, the first gesture ID (`first`), normalized
+`actions`, matching `states`, the confirmed prefix length (`completed`) and any
+error or terminal phase. Action at zero-based index `i` has ID `first + i`.
+Saved images follow in order, including full images for unchanged frames.
+A turn with an error retains its error flag. Recovery never dispatches input,
+advances time or counts another gameplay observation. Compare the turn number
+and actions with the intended submission. A previous result alone cannot
+establish that a lost request arrived. Verify the scene with a lone screenshot
+when ready.
+
+| State | Meaning |
+| --- | --- |
+| `executed` | The gesture finished. Puzzle progress requires separate evidence. |
+| `stopped` | A terminal tick interrupted this gesture. The outcome's `stopped_ms` gives its elapsed virtual milliseconds. |
+| `failed` | A confirmed failure, such as a failed disposable menu preview. |
+| `skipped` | The gesture never started. |
+| `unknown` | Execution may have started but the engine could not confirm completion. |
+
+ScummBench syncs the opening observation and each numbered submission to
+private `trajectory.jsonl` before dispatch. It syncs a checkpoint after each
+confirmed gesture and before starting the next one. Each checkpoint binds
+the gesture to its tick, image, optional menu preview and native input evidence.
+Outcomes contain ordered states and capture references. Rows form a checksum
+chain. Only a final unterminated write can be discarded during recovery.
+`mcp.jsonl` records transport and usage, never the authoritative action order.
+
+After worker loss, the next call automatically rebuilds the game from the
+original start. Use status first if a reply was lost. For example, after
+submitting actions 4 through 7, status might include
+
+```json
+{"lastTurn":2,"lastAction":7,"recovery":{"reason":"gateway","turn":2,"restoredThrough":4,"tick":53,"lastUnknown":5}}
+```
+
+Here the game includes action 4. Action 5 might have started in the lost
+worker. Its effects are absent from the replacement. Actions 6 and 7 were
+skipped. Use `recover` for the exact states and images. `restoredThrough`
+is the most recent fully executed gesture ID at restoration, or zero.
+Earlier turns can contain skipped or uncertain IDs. `lastUnknown` is omitted
+when none exist. `recovery` describes the last restoration and remains
+unchanged as new turns advance. A failed verification blocks continuation.
+
+In `mcp-run.json`, `usage.submitted_turns` and `submitted_actions` include all
+logged turns and gestures. `decisions` counts turns with at least one executed
+or stopped gesture. `gestures` and recovery's `completed` count only fully
+executed gestures in their respective session and turn. `stopped`, `failed`, `skipped` and `unknown`
+count the other outcomes. `observations` counts opening views and captures
+before duplicate suppression. `game_ms` comes from the final engine clock
+including startup when available. See [local setup](first-run.md#start-from-agentscumm).
 
 ### Checking installed editions
 
@@ -97,27 +179,39 @@ Keep the original ready response's `runId` (the prepared scope) and
 `sessionId` (the game session) private to the playing thread. The benchmark
 record has a separate `scummbench.run_id`.
 
-If an HTTP reply goes missing, try `session(operation="status")` on the same
-connection first. If the host created a new connection, use the same dashboard
-and thread, and call `session` on the idle connection with these arguments.
+If a reply goes missing, try `session(operation="status")` on the same
+connection first. On a new connection use the original dashboard and thread
+or the same stdio launch settings. Call `session` on an idle connection.
 
 ```json
 {"operation":"resume","run_id":"<original runId>","previous_session_id":"<original sessionId>"}
 ```
 
-Resume waits for previously accepted calls and returns the live status. It
-invalidates the prior HTTP session and keeps the original worker, profile,
-pending menu, recording and usage cursor. Verify both IDs, the benchmark run,
-player identity and mediation. Use `session(operation="recover")` before any
-new action to retrieve the previous reply. Then request `act({"actions":[["s"]]})` to see
+A live HTTP handoff drains accepted calls and invalidates the prior HTTP
+session. A cold resume claims the unfinished local run and verifies replay
+from disk. Both preserve the session, profile, pending menu and recording. Verify both IDs, the benchmark run,
+player identity and mediation. Use [turn recovery](#action-log-and-recovery) to check
+the previous submission. Then request `act({"actions":[["s"]]})` to see
 the current frame. An interrupted batch may already have executed. Never
 resubmit it automatically. If the resume reply is lost, check status first.
 
-An HTTP `DELETE` retires the transport immediately and reserves the live game
-for ten minutes. A dropped socket alone leaves the HTTP session valid.
-`session(operation="close")` ends the game immediately. Recovery cannot
-restore an expired game, a lost worker, a stopped dashboard or a standalone
-stdio process that has exited. A failed resume never starts a new game.
+An HTTP `DELETE` retires the transport immediately. The dashboard releases
+the worker after ten minutes of inactivity and can evict an idle transport
+after thirty minutes. A stdio disconnect also frees the worker. The journal
+remains resumable across process restarts while the private run directory,
+original checkouts, profile, settings and game files remain available.
+`session(operation="close")` ends the game. A terminal, closed or incompatible
+run cannot resume play. A failed resume never starts another attempt.
+
+Reconstruction takes time proportional to prior gameplay. ScummBench
+replans the recorded gestures, checks the native evidence and image at each
+confirmed boundary, and resumes only after all checks match. It never sends
+an uncertain gesture or its suffix to the replacement. A native stop still
+ends the run at its recorded tick. Replay charges no extra decisions, gestures,
+observations or model calls. On close, `recording.json` includes the original
+and continued native inputs, clock and checks. Keep this file, the trajectory,
+manifest and screenshots together for local reproduction. Checksums detect
+divergence but cannot establish the authenticity of a third-party run.
 
 ### Player identity and usage
 
@@ -144,11 +238,14 @@ An identified launcher can opt in by attaching this field to the MCP
 The first start establishes a baseline. Increment the sequence by one and
 send only new [model calls](#full-game-model-usage) before each action or
 observation, including a final delta on close. Use an empty array when
-unchanged and null when coverage fails. A repeated start preserves the
+unchanged and null when coverage fails. For an automatically ending private
+trial, the call that reaches the terminal tick supplies the final delta.
+A repeated start preserves the
 meter. On restart the delta finishes the previous run. The gateway strips
 the field before dispatch and records private usage batches. Gaps, duplicates,
-invalid calls and disconnects that end the worker without a final report make
-the total unknown. The protocol
+invalid calls and missing final reports make the total unknown. On resume,
+the dashboard collector verifies its saved byte offset and prefix digest
+before reading new usage. Missing coverage stays unpriced. The protocol
 assumes a trusted local launcher and does not attest to provider billing.
 
 The gateway snapshots [OpenAI rates](https://developers.openai.com/api/docs/pricing)
@@ -165,12 +262,27 @@ replay verification nor benchmark success. The following sections describe
 the separate batch process format for existing local players.
 
 For private trials only, the stdio host can pass `--data-dir /absolute/trial`
-and `--stop-condition JSON`. A compatible ScummWEB build supplies native
-samples at the opening and after each input or wait. A match ends delivery
-before the next tuple and returns `{"phase":"ended"}`, earlier requested
-images and the terminal view. The audit under `runs/` counts every submitted tuple.
+and `--stop-condition JSON`. Use a ScummWEB build with native tick stopping.
+The worker freezes at the first matching completed tick, including during
+warmup, waits and held input. A match during startup returns an ended session.
+During a batch, `act` returns `{"phase":"ended"}`, earlier requested
+images and the terminal view. A gesture that finishes on that tick counts
+as executed. An interrupted gesture is stopped and later tuples are skipped.
+For example, a 9,000 ms wait interrupted after 203 ms retains its requested
+duration in `actions` and reports `stopped_ms: 203` in recovery. The game
+cannot resume. The private receipt records `terminal_tick`. The audit under
+`runs/` counts every submitted tuple.
 Keep `variables.jsonl`, `result.json` and the terminal PNG private. Each trial
 requires fresh output paths. Missing evidence cannot establish success.
+
+Before returning an ended phase, ScummBench saves the final action outcome
+and observation, recording, clock and metrics, then writes the private success
+receipt. The manifest records `status: stopped` and `reason: terminal`.
+Status and turn recovery remain available until close. Closing or disconnecting
+does not rewrite the result. If finalization fails, the call returns an error.
+When storage permits, the manifest records `status: incomplete` and the
+private failure receipt preserves the native match under `native_match`.
+Successful recording and independent replay verification are separate checks.
 
 ## Local line-protocol players
 

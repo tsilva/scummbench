@@ -1,3 +1,4 @@
+import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
 import { runId, maxIndex, openPublished, hex, parseIndex, position, through } from './replay-model.js';
@@ -9,7 +10,9 @@ $('about-button').onclick = () => $('about-dialog').showModal();
 gameHeader(requestedGame, 'replays');
 const selected = new URLSearchParams(location.search).get('run');
 const game = r => gameTitle(r.game);
+let stopLog;
 function player(r, src, { source, count } = {}) {
+  stopLog?.();
   r = { ...r, actions: timedActions(r.actions) };
   const { root, stats, screen, video, status, time, values, fill, log, milestones, marker, signal } =
     watchView({ label: game(r) }, r, { detail: true, replay: true });
@@ -70,7 +73,9 @@ function player(r, src, { source, count } = {}) {
     return jump;
   });
   if (!steps.length) milestones.append(element('li', 'watch-empty', 'No progress recorded'));
-  const updateLog = actionLog(log, seek);
+  const updateLog = actionLog(log, at => { video.pause(); seek(at); });
+  const overlay = actionOverlay(marker, r.actions);
+  stopLog = updateLog.stop;
   let lastRows, rows, at = r.offset;
   function render() {
     at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
@@ -92,14 +97,7 @@ function player(r, src, { source, count } = {}) {
       rows = state.recent.toReversed();
     }
     const current = updateLog(rows, at, video.paused, r.offset, r.duration);
-    const confirmed = row => row.type === 'click' && (row.state === 'done' || (source && row.state === 'replayed'));
-    const click = video.paused && current && confirmed(current) ? current
-      : state.recent.find(row => row.seekAt <= at && confirmed(row));
-    marker.hidden = !click || !(click.x >= 0 && click.y >= 0 && click.x < video.videoWidth && click.y < video.videoHeight);
-    if (!marker.hidden) {
-      marker.style.left = 100 * click.x / video.videoWidth + '%';
-      marker.style.top = 100 * click.y / video.videoHeight + '%';
-    }
+    overlay(current, updateLog.turn, gap.hidden ? video.videoWidth : 0, video.videoHeight);
   }
   play.onclick = video.onclick = () => {
     if (!video.paused) return video.pause();

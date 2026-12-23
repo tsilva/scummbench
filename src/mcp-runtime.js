@@ -56,7 +56,7 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
   };
   const send = message => output.write(JSON.stringify(message) + '\n');
   const snapshot = () => ({ pid: process.pid, gateway_pid: client?.process.child.pid ?? null, generation, backend_available: Boolean(client && !client.failure),
-    reloading, data_directory: profile ?? null, recovery: 'An interrupted game cannot resume. No input is replayed.' });
+    reloading, data_directory: profile ?? null, recovery: 'After worker loss, status verifies the recorded prefix. Recover the turn before new input. Never retry uncertain input.' });
   const running = async () => {
     const status = textResult(await client.call('status'));
     requireThat(status.scummbench?.mediated === true && status.scummbench?.results_owner === 'scummbench', 'ScummBench mediation is required.');
@@ -112,20 +112,49 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
       await start(expected);
     } finally { reloading = false; }
   };
+  async function reconnect() {
+    const saved = lastStatus;
+    if (!saved?.sessionId || !saved.runId) return reload();
+    requireThat(saved.phase === 'ready', 'The previous session was not resumable.');
+    reloading = true;
+    try {
+      await stop(client);
+      await start();
+      const restored = await client.request('tools/call', { name: 'session', arguments: {
+        operation: 'resume', run_id: saved.runId, previous_session_id: saved.sessionId } }, 3600000);
+      const state = textResult(restored);
+      requireThat(state.sessionId === saved.sessionId && state.runId === saved.runId && state.recovery, 'Session verification failed.');
+      await report?.restore(saved.runId, restored.accounting);
+      lastStatus = { ...saved, ...state };
+    } catch {
+      await stop(client);
+      lastStatus = saved;
+      throw new RuntimeError('Could not verify the recorded session. No new input was sent.');
+    } finally { reloading = false; }
+  }
   const cancelled = new Set(), queued = new Set();
   const pass = async request => {
     const name = request.params?.name;
     requireThat(!reloading, 'Wait for the current reload.');
-    if ((!client || client.failure) && name === 'status') await reload();
+    const operation = request.params?.arguments?.operation;
+    if (!client || client.failure) {
+      if (name === 'status' || lastStatus?.runId || operation === 'resume') await reconnect();
+    }
     requireThat(client && !client.failure, 'Gateway unavailable. Check session status before further input.');
     pending.set(request.id, undefined);
     try {
-      if (report && !request.params?._meta?.['scummbench.dev/followup'] && request.method === 'tools/call') {
+      if (report && operation !== 'resume' && !request.params?._meta?.['scummbench.dev/followup'] && request.method === 'tools/call') {
         accounting = accounting.then(() => report(request));
         await accounting;
+        const usage = request.params._meta?.['scummbench.dev/usage'];
+        if (usage) usage.cursor = report.checkpoint();
       }
       requireThat(!cancelled.has(request.id), 'Cancelled before dispatch');
       const result = await client.request(request.method, request.params, gatewayTimeout(name, request.params?.arguments), id => pending.set(request.id, id));
+      if (name === 'session' && !result.isError && ['start', 'resume', 'close'].includes(operation)) {
+        lastStatus = textResult(result);
+        if (operation === 'resume') await report?.restore(lastStatus.runId, result.accounting);
+      }
       if (request.method === 'tools/call' && name === 'status' && !result.isError) {
         lastStatus = textResult(result);
         return content({ ...lastStatus, mcp_runtime: snapshot() });
@@ -177,7 +206,7 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
       // Only supervisor checks are suitable for display. Child diagnostics can
       // contain private configuration; the stdio client's failures stay generic.
       const message = error instanceof RuntimeError ? error.message
-        : 'Gateway connection lost. Check session status; no action was replayed.';
+        : 'Gateway connection lost. Check session status and recover the last turn before sending input.';
       if (request.method === 'tools/call') send({ jsonrpc: '2.0', id: request.id, result: { ...content({ error: message, mcp_runtime: snapshot() }), isError: true } });
       else send({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message } });
     }

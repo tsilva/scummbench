@@ -3,8 +3,30 @@ import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { McpClient, textResult } from '../src/process.js';
+import { McpClient, ProtocolError, TimeoutError, textResult } from '../src/process.js';
 import { root } from '../src/contracts.js';
+
+test('late results and errors expire once without consuming later calls', async t => {
+  // Hold the first two responses until the third request arrives. No race
+  // between the fixture starting and the two local deadlines.
+  const client = new McpClient(process.execPath, ['-e', `
+    const send = response => console.log(JSON.stringify(response));
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id } = JSON.parse(line);
+      if (id === 3) {
+        send({ id: 2, error: { code: -32603, message: 'late' } });
+        send({ id: 1, result: 'late' });
+        send({ id, result: 'current' });
+      } else if (id === 4) send({ id: 1, result: 'duplicate' });
+    });
+  `]);
+  t.after(() => client.close());
+  await assert.rejects(client.request('ping', {}, 5), TimeoutError);
+  await assert.rejects(client.request('ping', {}, 5), TimeoutError);
+  assert.equal(await client.request('ping'), 'current');
+  assert.equal(client.failure, undefined);
+  await assert.rejects(client.request('ping'), ProtocolError);
+});
 
 test('interactive gateway mediates concurrent calls and owns a private externalized journal', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'scummbench-gateway-'));

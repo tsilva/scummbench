@@ -64,7 +64,12 @@ async function check(target) {
     assert.equal(result.content.length, actions.filter(a => a[0] === 's').length + Number(actions.at(-1)[0] !== 's'));
     assert(result.content.every(b => b.type === 'image' || b.text === 'unchanged'));
     if (actions.length === 1 && actions[0][0] === 's') assert.equal(result.content[0].type, 'image');
-    assert.deepEqual(await session('recover'), result);
+    const recovered = await session('recover');
+    assert.equal(textResult(recovered).completed, actions.length);
+    assert.equal(recovered.content.length, result.content.length + 1);
+    for (const [i, block] of result.content.entries()) {
+      if (block.type === 'image') assert.deepEqual(recovered.content[i + 1], block);
+    }
   };
   await act(actions);
   if (['zork1', 'zork2', 'zork3', 'hires1', 'hugo1-demo', 'hugo2-demo', 'hugo3-demo'].includes(target))
@@ -118,7 +123,7 @@ async function check(target) {
     assert(text.includes('a.A!?\r'), 'Typed text changed');
   }
   const trajectory = (await readFile(path.join(dir, 'trajectory.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
-  const { frames } = headlessTimeline({ target, actions: usage.gestures }, trace, trajectory);
+  const { frames } = headlessTimeline({ target, actions: usage.submitted_actions }, trace, trajectory);
   await verifier.verify(trace, frames);
   const types = [...new Set(events.map(e => e[1]))];
   return { target, width, height, types, events: events.length, controls: status.controls, menu: status.menu,
