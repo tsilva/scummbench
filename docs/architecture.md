@@ -14,8 +14,10 @@ the selected checkout at game start or accepts a standalone declaration. The gat
 and records the ScummWEB session ID independently of the benchmark ID and
 conversation ID. The player retains control of when to start and stop.
 A repeated start that reuses a game keeps the same run and meter. Restarting,
-changing games, closing the session or disconnecting finalizes the previous
-record. Closing the spectator alone preserves the session.
+changing games, closing the game or losing the worker finalizes the previous
+record when possible. The dashboard can [transfer a live worker](agent-protocol.md#recovering-a-dashboard-game)
+to a new HTTP connection without resetting its meter or forwarding inputs.
+Closing the spectator alone preserves the session.
 
 ```mermaid
 flowchart LR

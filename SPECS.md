@@ -45,6 +45,10 @@ Screenshot reads a frame in sequence. Return the initial image, then only
 explicit captures or unchanged markers. Keep identifiers and receipts out of
 routine action responses. Headless freezes between turns and uses the local
 engine without a browser. Closing the session ends the game.
+After HTTP transport loss, the original player can reconnect to the live
+dashboard game. Preserve the worker, held inputs, game clock, evidence and
+meter. Only one connection controls the game at a time. Recovery must never
+start a new attempt or replay uncertain input.
 AgentSCUMM owns no runtime, native window or spectator.
 
 The opt-in [headless diagnostic](docs/agent-protocol.md#headless-development-batches)

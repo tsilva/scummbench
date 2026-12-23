@@ -7,6 +7,7 @@ import { McpClient } from './process.js';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const maxBody = 1024 * 1024;
+const reconnectWindow = 10 * 60_000;
 export async function dashboardOptions() {
   const local = await json(path.join(root, '.local/dashboard.json')).catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -47,15 +48,74 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     const dir = await mkdtemp(path.join(profiles, 'catalog-'));
     try {
       const { client, handshake } = await connect(dir);
-      try { return { handshake, catalog: await client.request('tools/list') }; }
-      finally { await client.close(); }
+      try {
+        const catalog = await client.request('tools/list');
+        // Only the dashboard outlives its transport. Keep stdio discovery unchanged.
+        const tool = catalog.tools.find(t => t.name === 'session');
+        tool.inputSchema.properties.operation.enum.push('resume');
+        tool.inputSchema.properties.previous_session_id = { type: 'string', description: 'Original sessionId for resume only.' };
+        tool.description += ' After HTTP connection loss, resume on an idle connection with the original run_id and previous_session_id. Check the returned status and capture a frame before input. Never replay uncertain input.';
+        return { handshake, catalog };
+      } finally { await client.close(); }
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
 
   async function release(session) {
     sessions.delete(session.id);
+    clearTimeout(session.expiry);
     await Promise.allSettled([...session.pending.values()].map(entry => entry.done));
     await session.client?.close();
+  }
+
+  // The old HTTP ID stops working immediately. A host may tear down its
+  // transport during reconnect, so keep a live game briefly unless closed.
+  async function detach(session) {
+    session.detached = true;
+    await session.queue;
+    if (sessions.get(session.id) !== session) return;
+    if (!session.active || session.client?.failure) return release(session);
+    session.expiry = setTimeout(() => void release(session).catch(() => {}), reconnectWindow).unref();
+  }
+
+  async function resume(session, args, entry) {
+    if (Object.keys(args).some(key => !['operation', 'run_id', 'previous_session_id'].includes(key))
+      || typeof args.run_id !== 'string' || !uuid.test(args.run_id)
+      || typeof args.previous_session_id !== 'string' || !uuid.test(args.previous_session_id)) {
+      return failure('Resume requires the original run_id and previous_session_id only.');
+    }
+    if (session.active || session.pending.size !== 1 || session.detached || stopping) {
+      return failure('Resume requires an idle connection.');
+    }
+    const matches = s => s.active?.runId === args.run_id && s.active.sessionId === args.previous_session_id;
+    const owner = [...sessions.values()].find(matches);
+    if (owner?.resuming) return failure('Another connection is already resuming this game.');
+    // The response can disappear before its batch finishes. Drain accepted
+    // calls, then recheck ownership in case of a close or competing resume.
+    if (owner) await owner.queue;
+    if (!owner?.client || owner.client.failure || sessions.get(owner.id) !== owner || !matches(owner)) {
+      return failure('No matching live game. No game was started.');
+    }
+    if (stopping || session.detached || entry.cancelled) return failure('Resume interrupted.');
+    if (owner.pending.size) return failure('Previous request still pending. Retry resume only after it finishes.');
+
+    // Transfer ownership synchronously. A late POST or DELETE on the previous
+    // transport must never reach the worker or interrupt the new owner.
+    const idle = session.client;
+    sessions.delete(owner.id);
+    clearTimeout(owner.expiry);
+    session.client = owner.client;
+    session.profile = owner.profile;
+    session.active = owner.active;
+    if (idle) await idle.close().catch(() => {});
+    // A resume is a read on the original worker. Never send a start, replay
+    // a batch or forward cancellation to the game during the handoff.
+    const result = await forward(session, 'session', { operation: 'status' });
+    if (result.isError) return result;
+    const state = JSON.parse(result.content[0].text);
+    if (state.phase !== 'ready' || state.sessionId !== args.previous_session_id || state.runId !== args.run_id) {
+      return failure('The original game is no longer ready. Check status before further input.');
+    }
+    return result;
   }
 
   async function dispatch(session, message, entry) {
@@ -64,16 +124,17 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     if (name === 'session' && !session.catalog.tools.find(t => t.name === 'session').inputSchema.properties.operation.enum.includes(args?.operation)) {
       return failure('Use the ScummBench dashboard to watch. Unsupported session operation.');
     }
+    if (name === 'session' && args.operation === 'resume') return resume(session, args, entry);
     const start = name === 'session' && args.operation === 'start';
     if (start && (typeof args.run_id !== 'string' || !uuid.test(args.run_id))) {
       return failure('Prepare a run and supply its UUID in run_id.');
     }
-    if (start && session.active && session.active !== args.run_id) {
+    if (start && session.active && session.active.runId !== args.run_id) {
       return failure('Close the current game before changing run scopes.');
     }
     if (start && [...sessions.values()].some(other => other !== session
-      && (other.active === args.run_id || other.starting === args.run_id))) {
-      return failure('Run scope is already active on another connection.');
+      && (other.active?.runId === args.run_id || other.starting === args.run_id))) {
+      return failure('Run scope is already active on another connection. Use resume with the original sessionId after transport loss.');
     }
     if (start) session.starting = args.run_id;
     const status = name === 'session' && args.operation === 'status';
@@ -86,8 +147,14 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       session.client = client;
     }
     if (entry.cancelled) throw new Error('Cancelled');
+    return forward(session, name, args, entry);
+  }
+
+  async function forward(session, name, args, entry) {
+    const start = name === 'session' && args.operation === 'start';
+    const status = name === 'session' && args.operation === 'status';
     const result = await session.client.request('tools/call', { name, arguments: args }, 90000,
-      id => { entry.id = id; });
+      id => { if (entry) entry.id = id; });
     // The gateway already bound the private feed. Errors can include a
     // nested runtime status even when the requested tool was not status.
     for (const block of result.content) {
@@ -99,14 +166,13 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       delete value.status?.viewerUrl;
       if (!result.isError && (status || start)) {
         if (value.scummbench) value.scummbench.spectator = 'dashboard';
+        if (value.phase === 'ready') session.active = { runId: value.runId, sessionId: value.sessionId };
         if (status && value.phase === 'idle' && !value.scummbench?.run_id) session.active = null;
+        if (value.mcp_runtime) value.mcp_runtime.recovery = 'Resume a live game after HTTP loss with runId and sessionId. A lost worker cannot be restored. Never retry uncertain input.';
       }
       block.text = JSON.stringify(value);
     }
-    if (!result.isError && name === 'session') {
-      if (start) session.active = args.run_id;
-      if (args.operation === 'close') session.active = null;
-    }
+    if (!result.isError && name === 'session' && args.operation === 'close') session.active = null;
     return result;
   }
 
@@ -123,12 +189,12 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     if (!['POST', 'DELETE'].includes(req.method)) { res.setHeader('Allow', 'POST, DELETE'); return end(405); }
     const sid = req.headers['mcp-session-id'];
     const session = sessions.get(sid);
-    if (sid !== undefined && !session) return end(404);
+    if (sid !== undefined && (!session || session.detached)) return end(404);
     const version = req.headers['mcp-protocol-version'];
     if (version && !versions.includes(version)) return end(400);
     if (req.method === 'DELETE') {
       if (!session) return end(400);
-      await release(session);
+      await detach(session);
       return end(204);
     }
     if (req.headers['content-type']?.split(';')[0] !== 'application/json') return end(415);
@@ -147,7 +213,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     const { id, method, params } = msg;
     const reply = result => end(200, { jsonrpc: '2.0', id, result });
     const error = (code, message) => end(200, { jsonrpc: '2.0', id, error: { code, message } });
-    if (method !== 'initialize' && (!session || sessions.get(sid) !== session)) return end(sid ? 404 : 400);
+    if (method !== 'initialize' && (!session || session.detached || sessions.get(sid) !== session)) return end(sid ? 404 : 400);
     if (session) session.last = Date.now();
     if (id === undefined) {
       if (!session || !method.startsWith('notifications/')) return end(400);
@@ -176,15 +242,26 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     if (method === 'ping') return reply({});
     if (method === 'tools/list') return reply(session.catalog);
     if (method !== 'tools/call') return error(-32601, 'Unsupported MCP method');
+    if (session.resuming) return reply(failure('Wait for resume to finish before sending more requests.'));
     if (!session.catalog.tools.some(tool => tool.name === params?.name) || session.pending.has(id)
       || session.pending.size >= 32) return error(-32602, 'Invalid tool or duplicate request');
+    const resuming = params.name === 'session' && params.arguments?.operation === 'resume';
+    if (resuming) {
+      if (session.pending.size) return reply(failure('Resume requires an idle connection.'));
+      session.resuming = true;
+    }
     const entry = {};
     session.pending.set(id, entry);
     entry.done = session.queue.then(() => dispatch(session, msg, entry));
     session.queue = entry.done.catch(() => {});
     try { return reply(await entry.done); }
     catch { return reply(failure('Worker unavailable. Check the player checkout, profile ownership and status before retrying.')); }
-    finally { if (params.name === 'session' && params.arguments?.operation === 'start') session.starting = null; session.pending.delete(id); session.last = Date.now(); }
+    finally {
+      if (params.name === 'session' && params.arguments?.operation === 'start') session.starting = null;
+      if (resuming) session.resuming = false;
+      session.pending.delete(id);
+      session.last = Date.now();
+    }
   }
 
   const sweep = setInterval(() => {

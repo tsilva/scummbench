@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, request as post } from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { McpClient, textResult } from '../src/process.js';
 import { createResultsFeed, interactiveResult } from '../src/results-feed.js';
@@ -237,11 +241,8 @@ test('paths uses the dashboard engine pin unless an environment override selects
   assert.equal(cli(['paths'], 0, { SCUMMWEB_DIR: web }).scummweb_checkout, web);
 });
 
-test('headless dashboard MCP isolates HTTP clients, pins players and meters the bound rollout', async t => {
+async function dashboardFixture(t) {
   const { temp, web, bench } = await fixture(t);
-  const { randomUUID } = await import('node:crypto');
-  const { spawn } = await import('node:child_process');
-  const { once } = await import('node:events');
   const player = path.join(temp, 'player');
   const bindings = path.join(player, '.local/usage-scopes');
   const sessions = path.join(temp, 'sessions/2026/01/01');
@@ -271,16 +272,13 @@ test('headless dashboard MCP isolates HTTP clients, pins players and meters the 
     turn_id: 't', usage: tokens(1), thread_token_usage: tokens(n) });
   await writeFile(rollout, line('session_meta', { id: thread, model_provider: 'openai' })
     + line('turn_context', { turn_id: 't', model: 'gpt-5.4', prompt: 'private-prompt' }) + usage(1));
-  const child = spawn(process.execPath, ['src/cli.js', 'dashboard', '--port', '0'], { cwd: bench,
-    env: { PATH: process.env.PATH, HOME: temp, CODEX_HOME: temp, CODEX_THREAD_ID: randomUUID() } });
-  t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'close'); } });
-  const url = (await once(child.stdout, 'data'))[0].toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0] + 'mcp';
+  return { temp, bench, player, scope, thread, first, commit, rollout, usage };
+}
+
+function dashboardClients(url) {
   const request = (body, id, extra = {}) => fetch(url, { method: 'POST', headers: {
     'content-type': 'application/json', ...(id && { 'mcp-session-id': id }), ...extra }, body: JSON.stringify(body) });
   const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } };
-  assert.equal((await request(init, null, { origin: 'https://other.invalid' })).status, 403);
-  assert.equal((await request(init, 'unknown')).status, 404);
-  assert.equal((await fetch(url)).status, 405);
   const initialize = async () => {
     const response = await request(init);
     assert.equal(response.status, 200);
@@ -291,13 +289,28 @@ test('headless dashboard MCP isolates HTTP clients, pins players and meters the 
     const { tools } = await rpc('tools/list');
     assert.deepEqual(tools.map(t => t.name), ['list_games', 'session', 'act']);
     const session = tools.find(tool => tool.name === 'session');
-    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'status', 'close', 'reload']);
+    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'status', 'close', 'reload', 'resume']);
+    assert.equal(session.inputSchema.properties.previous_session_id.type, 'string');
     assert.ok(!('session_id' in session.inputSchema.properties));
     assert.doesNotMatch(session.description, /open_viewer|close_viewer/);
     const call = (name, args) => rpc('tools/call', { name, arguments: args, _meta: { 'scummbench.dev/usage': { calls: ['forged'] } } });
     return { id, call, status: async () => textResult(await call('session', { operation: 'status' })),
       end: () => fetch(url, { method: 'DELETE', headers: { 'mcp-session-id': id } }) };
   };
+  return { initialize, init, request };
+}
+
+test('headless dashboard MCP isolates clients and preserves the worker and usage across transport loss', async t => {
+  const { temp, bench, player, scope, thread, first, commit, rollout, usage } = await dashboardFixture(t);
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, ['src/cli.js', 'dashboard', '--port', '0'], { cwd: bench,
+    env: { PATH: process.env.PATH, HOME: temp, CODEX_HOME: temp, CODEX_THREAD_ID: randomUUID() } });
+  t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'close'); } });
+  const url = (await once(child.stdout, 'data'))[0].toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0] + 'mcp';
+  const { initialize, init, request } = dashboardClients(url);
+  assert.equal((await request(init, null, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await request(init, 'unknown')).status, 404);
+  assert.equal((await fetch(url)).status, 405);
   const a = await initialize(), b = await initialize();
   const start = { operation: 'start', game: 'beneath-a-steel-sky', run_id: scope };
   assert.equal((await a.call('session', { ...start, run_id: '../outside' })).isError, true);
@@ -341,19 +354,83 @@ test('headless dashboard MCP isolates HTTP clients, pins players and meters the 
   const other = await b.status();
   assert.notEqual(current.dataDir, other.dataDir);
   assert.equal(other.scummbench.agent.commit_id, second);
+  const resume = { operation: 'resume', run_id: scope, previous_session_id: current.sessionId };
+  assert.equal((await b.call('session', resume)).isError, true);
+  assert.equal((await b.status()).sessionId, other.sessionId);
   await b.call('session', { operation: 'close' });
   const manifest = s => json(path.join(s.scummbench.run_directory, 'mcp-run.json'));
   assert.equal((await manifest(other)).model_usage.api_equivalent_usd, null);
-  await a.call('session', { operation: 'close' });
+  for (const invalid of [{ ...resume, run_id: randomUUID() }, { ...resume, previous_session_id: other.sessionId },
+    { ...resume, previous_session_id: undefined }, { ...resume, restart: true }]) {
+    assert.equal((await b.call('session', invalid)).isError, true);
+  }
+  assert.equal((await a.status()).sessionId, current.sessionId);
+
+  // Lose the response to a submitted batch. The dashboard must finish it
+  // once, even though the next client uses a different HTTP session.
+  const lost = post(url, { method: 'POST', headers: { 'content-type': 'application/json', 'mcp-session-id': a.id } });
+  lost.on('error', () => {});
+  lost.end(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'act', arguments: { actions: [['w', 123]] } } }));
+  await once(lost, 'finish');
+  lost.destroy();
+  const recovered = await b.call('session', resume);
+  const restored = textResult(recovered);
+  assert.deepEqual(restored, current);
+  assert.equal((await a.end()).status, 404);
+  assert.equal((await request(init, a.id)).status, 404);
+  const screenshot = await b.call('act', { actions: [['s']] });
+  assert.equal(Buffer.from(screenshot.content[0].data, 'base64')[0], 4);
+
+  // A host can also explicitly tear down the HTTP transport while the
+  // game is still live. The scope stays reserved until close or expiry.
+  assert.equal((await b.end()).status, 204);
+  assert.equal((await request(init, b.id)).status, 404);
+  const c = await initialize();
+  assert.equal((await c.call('session', start)).isError, true);
+  await writeFile(rollout, usage(3), { flag: 'a' });
+  assert.deepEqual(textResult(await c.call('session', resume)), current);
+  assert.deepEqual(await c.call('act', { actions: [['s']] }), screenshot);
+  await c.call('session', { operation: 'close' });
+  assert.equal((await c.call('session', resume)).isError, true);
   const finished = await manifest(current);
-  assert.equal(finished.model_usage.input_tokens, 100);
-  assert.equal(finished.model_usage.cached_input_tokens, 10);
-  assert.equal(finished.model_usage.output_tokens, 5);
-  assert.equal(finished.model_usage.api_equivalent_usd, 0.0003025);
+  assert.equal(finished.model_usage.input_tokens, 200);
+  assert.equal(finished.model_usage.cached_input_tokens, 20);
+  assert.equal(finished.model_usage.output_tokens, 10);
+  assert.equal(finished.model_usage.api_equivalent_usd, 0.000605);
+  assert.equal(finished.usage.submitted_actions, 7);
+  assert.equal(finished.reason, 'session_closed');
   const evidence = await readFile(path.join(current.scummbench.run_directory, 'mcp.jsonl'), 'utf8');
   for (const secret of [thread, 'private-response', 'private-prompt', 'forged']) assert.ok(!evidence.includes(secret));
+  assert.equal((await c.call('session', { ...start, mode: 'continue' })).isError, true);
+  assert.equal((await c.end()).status, 204);
+});
+
+test('an unclaimed dashboard game expires and releases its worker and run scope', async t => {
+  const { temp, bench, scope } = await dashboardFixture(t);
+  const { dashboardMcp, dashboardOptions } = await import(pathToFileURL(path.join(bench, 'src/dashboard-mcp.js')));
+  const original = process.env;
+  process.env = { ...original, SCUMMBENCH_RUNS_DIR: path.join(temp, 'runs'), CODEX_HOME: temp };
+  t.after(() => { process.env = original; });
+  const mcp = dashboardMcp(await dashboardOptions());
+  const server = createServer(mcp.handle).listen(0, '127.0.0.1');
+  t.after(async () => { server.close(); await mcp.close(); });
+  await once(server, 'listening');
+  const { initialize } = dashboardClients('http://127.0.0.1:' + server.address().port + '/mcp');
+  const a = await initialize(), b = await initialize();
+  const start = { operation: 'start', game: 'beneath-a-steel-sky', run_id: scope };
+  const current = textResult(await a.call('session', start));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   assert.equal((await a.end()).status, 204);
-  assert.equal((await request(init, a.id)).status, 404);
-  assert.equal((await b.call('session', { ...start, mode: 'continue' })).isError, true);
-  assert.equal((await b.end()).status, 204);
+  t.mock.timers.tick(10 * 60_000);
+  t.mock.timers.reset();
+  assert.equal((await b.call('session', { operation: 'resume', run_id: scope,
+    previous_session_id: current.sessionId })).isError, true);
+  const fresh = textResult(await b.call('session', start));
+  assert.notEqual(fresh.sessionId, current.sessionId);
+  assert.notEqual(fresh.scummbench.run_id, current.scummbench.run_id);
+  await b.call('session', { operation: 'close' });
+  const stopped = await json(path.join(current.scummbench.run_directory, 'mcp-run.json'));
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.model_usage.api_equivalent_usd, null);
 });

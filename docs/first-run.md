@@ -37,8 +37,9 @@ ScummBench's ignored `.local/dashboard.json` take precedence.
 Use one local client per game on a trusted machine. The dashboard rejects
 browser-originated MCP calls. Each HTTP session owns an isolated worker.
 Pass the prepared scope UUID as `run_id` and verify `scummbench.agent` on
-the ready response. The game freezes between calls. Keep the connection
-open to continue playing. Closing ends the session permanently.
+the ready response. The game freezes between calls. Retain the returned
+`runId` and `sessionId` for [HTTP recovery](agent-protocol.md#recovering-a-dashboard-game).
+Keep the dashboard running. An explicit game close is permanent.
 
 The configured ScummWEB checkout is also the default for `scummbench paths`
 and standalone headless commands. Use `--scummweb` or `SCUMMWEB_DIR` to

@@ -72,7 +72,9 @@ preserving the host transport and profile directory.
 
 Before reloading, commit pending ScummBench and ScummWEB changes and wait for
 outstanding requests. Use `session(operation="reload")` only when idle.
-Closing or losing a session discards the in-memory game. Reload cannot restore it.
+Closing the game or losing the worker discards the in-memory game. Reload
+cannot restore it. For HTTP connection loss with a live worker, use
+[resume](agent-protocol.md#recovering-a-dashboard-game) before considering reload.
 
 The supervisor verifies replacement startup commits and tool schemas. An update
 with incompatible tool schemas or protocol requires host reconnection. A failed

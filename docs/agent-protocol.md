@@ -11,7 +11,7 @@ stdio. Both use the local headless engine and expose exactly three tools.
   `{"operation":"start","game":"flight-of-the-amazon-queen","run_id":"<prepared UUID>"}`.
   The start response includes the opening image.
   Close before changing games or scopes. Reload requires an idle connection.
-  A session cannot be restored after closing or disconnecting.
+  An explicit close ends the game. Dashboard HTTP supports [reconnection](#recovering-a-dashboard-game).
 - `act` accepts only `actions`, an ordered array of 1 to 32 tuples. The
   connection owns session and request IDs. It validates the whole batch
   before dispatch. Held buttons and keys persist across calls.
@@ -43,6 +43,35 @@ screenshot without advancing time. A wait of 4200 lets 4.2 seconds of game
 time pass, subject to engine tick boundaries. No browser or native window opens.
 See [local setup](first-run.md#start-from-agentscumm).
 
+### Recovering a dashboard game
+
+Keep the original ready response's `runId` (the prepared scope) and
+`sessionId` (the game session) private to the playing thread. The benchmark
+record has a separate `scummbench.run_id`.
+
+If an HTTP reply goes missing, try `session(operation="status")` on the same
+connection first. If the host created a new connection, use the same dashboard
+and thread, and call `session` on the idle connection with these arguments.
+
+```json
+{"operation":"resume","run_id":"<original runId>","previous_session_id":"<original sessionId>"}
+```
+
+Resume waits for previously accepted calls and returns the live status. It
+invalidates the prior HTTP session and keeps the original worker, profile,
+held inputs, recording and usage cursor. Verify both IDs, the benchmark run,
+player identity and mediation. Then request `act({"actions":[["s"]]})` to see
+the current frame. An interrupted batch may already have executed. Never
+resubmit it automatically. If the resume reply is lost, check status first.
+
+An HTTP `DELETE` retires the transport immediately and reserves the live game
+for ten minutes. A dropped socket alone leaves the HTTP session valid.
+`session(operation="close")` ends the game immediately. Recovery cannot
+restore an expired game, a lost worker, a stopped dashboard or a standalone
+stdio process that has exited. A failed resume never starts a new game.
+
+### Player identity and usage
+
 The [dashboard](first-run.md#start-from-agentscumm) selects a local checkout.
 The gateway reads its package name, version and clean Git revision at each
 new start. The supervisor uses the prepared `run_id` to resolve the exact
@@ -69,7 +98,8 @@ observation, including a final delta on close. Use an empty array when
 unchanged and null when coverage fails. A repeated start preserves the
 meter. On restart the delta finishes the previous run. The gateway strips
 the field before dispatch and records private usage batches. Gaps, duplicates,
-invalid calls and unexpected disconnects make the total unknown. The protocol
+invalid calls and disconnects that end the worker without a final report make
+the total unknown. The protocol
 assumes a trusted local launcher and does not attest to provider billing.
 
 The gateway snapshots [OpenAI rates](https://developers.openai.com/api/docs/pricing)
