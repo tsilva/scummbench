@@ -36,7 +36,7 @@ function read(options, type, timeout) {
   });
 }
 
-async function currentFrame({ port, prefix, session, game }) {
+async function currentFrame({ port, prefix, session, game }, sample) {
   const request = (route, type) => read({ hostname: '127.0.0.1', port, path: prefix + route }, type, 750);
   const status = JSON.parse(await request('status', json));
   const frame = status.frame;
@@ -45,13 +45,18 @@ async function currentFrame({ port, prefix, session, game }) {
     || !/^[A-Za-z0-9_-]{1,128}$/.test(frame.id ?? '') || !(Math.abs(Date.now() - Date.parse(frame.timestamp)) < 5000)) {
     throw new Error('No current frame');
   }
-  return request('frame/' + frame.id, jpeg);
+  const image = await request('frame/' + frame.id, jpeg);
+  if (sample && frame.actionId && Number.isInteger(frame.step) && Array.isArray(status.recentActions)) {
+    const action = status.recentActions.find(item => item?.actionId === frame.actionId);
+    if (action) sample(action.requestId, frame.step, frame.timestamp);
+  }
+  return image;
 }
 
-export function spectator({ run_id: id, game, headlessFrame }, actions, recorder) {
+export function spectator({ run_id: id, game, headlessFrame }, actions, recorder, sample) {
   let viewer, pending, owned = false, stopped = false;
   function readFrame() {
-    pending ??= currentFrame(viewer).finally(() => { pending = undefined; });
+    pending ??= currentFrame(viewer, sample).finally(() => { pending = undefined; });
     return pending;
   }
   const server = createServer(async (req, res) => {
@@ -114,11 +119,13 @@ export async function spectatorResource(id, resource, headless = false) {
 // control receipts. Concurrent MCP batches can finish out of submission order.
 export function actionFeed(recorder) {
   const recent = [], batches = new Map();
+  let sequence = 0;
   const types = new Set(['mouse', 'keyboard', 'click', 'move', 'drag', 'key', 'wait', 'pause', 'resume', 'wait_ticks', 'save', 'load', 'screenshot']);
-  function submit(items, offset, timestamp, request) {
+  function submit(items, offset, timestamp, request, turn = sequence + 1, requestId) {
+    sequence = turn;
     const rows = items.map((item, index) => {
       const type = types.has(item?.type) ? item.type : 'unknown';
-      const row = { n: offset + index + 1, timestamp, type, state: 'submitted' };
+      const row = { n: offset + index + 1, turn, timestamp, type, state: 'submitted' };
       const fields = { mouse: ['x', 'y', 'buttons'], click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
         wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'] };
       for (const field of fields[type] ?? []) if (Number.isFinite(item[field])) row[field] = item[field];
@@ -127,20 +134,34 @@ export function actionFeed(recorder) {
     recorder?.submit(rows);
     recent.push(...rows.slice(-32));
     if (recent.length > 80) recent.splice(0, recent.length - 80);
-    batches.set(request, rows);
+    batches.set(request, { rows, requestId });
     if (batches.size > 256) batches.delete(batches.keys().next().value);
+  }
+  // Match a frame to the request in memory only. Keep the first sample
+  // of each step, even when two clients have pending batches.
+  function sample(requestId, index, timestamp) {
+    if (typeof requestId !== 'string' || !Number.isInteger(index)) return;
+    for (const batch of batches.values()) {
+      if (batch.requestId !== requestId) continue;
+      const row = batch.rows[index];
+      if (!row || row.stepMs != null) return;
+      const elapsed = Date.parse(timestamp) - Date.parse(row.timestamp);
+      if (elapsed >= 0) row.stepMs = elapsed;
+      return;
+    }
   }
   function finish(event, request) {
     const standalone = event.type === 'action_receipt';
     if (!standalone && !(event.type === 'mcp' && event.params?.name === 'act') && event.type !== 'mcp_error') return;
     const key = standalone ? undefined : request;
-    const batch = batches.get(key);
+    const batch = batches.get(key)?.rows;
     if (!batch) return;
     batches.delete(key);
     const result = standalone ? event : event.result;
     let receipt;
     try { receipt = JSON.parse(result.content.find(item => item.type === 'text').text); } catch { /* Missing receipt. */ }
     batch.forEach((row, i) => {
+      if (Number.isFinite(Date.parse(event.timestamp))) row.received = Date.parse(event.timestamp);
       const step = receipt?.steps?.[i];
       if (receipt?.replayed) row.state = 'replayed';
       else if (['failed', 'skipped', 'stopped'].includes(step?.state)) row.state = step.state;
@@ -149,13 +170,16 @@ export function actionFeed(recorder) {
     });
     recorder?.finish(batch, event.timestamp);
   }
-  function completeStep() {
+  function completeStep(offsets = []) {
     // One headless act() has returned its next observation. This confirms
     // input processing only, never puzzle success or benchmark progress.
-    const batch = batches.get(undefined);
+    const batch = batches.get(undefined)?.rows;
     if (!batch) return;
     batches.delete(undefined);
-    for (const row of batch) row.state = 'done';
+    for (const [i, row] of batch.entries()) {
+      row.state = 'done';
+      if (offsets[i] != null) row.stepMs = offsets[i];
+    }
   }
-  return { recent, submit, finish, completeStep };
+  return { recent, submit, sample, finish, completeStep };
 }

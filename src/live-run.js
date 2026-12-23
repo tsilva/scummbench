@@ -13,7 +13,7 @@ export function liveRun(directory, identity, readSamples) {
   const submissions = [], charges = [];
   let actions = 0, after = 0, pending, stopped = false;
   const recorder = process.env.SCUMMBENCH_RECORD === '0' ? null : recording(directory, identity);
-  const activity = actionFeed(recorder), channel = spectator(identity, activity.recent, recorder);
+  const activity = actionFeed(recorder), channel = spectator(identity, activity.recent, recorder, activity.sample);
   function record(event, request) {
     activity.finish(event, request);
     const { timestamp, type } = event;
@@ -25,7 +25,8 @@ export function liveRun(directory, identity, readSamples) {
     const items = type === 'action_submission' ? event.actions
       : type === 'mcp_request' && event.params?.name === 'act' ? event.params.arguments?.actions : null;
     if (Array.isArray(items)) {
-      activity.submit(items, actions, timestamp, request);
+      activity.submit(items, actions, timestamp, request, submissions.length + 1,
+        event.request_id ?? event.params?.arguments?.request_id);
       actions += items.length;
       submissions.push({ timestamp, count: items.length, after });
     }

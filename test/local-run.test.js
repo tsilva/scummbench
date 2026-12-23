@@ -181,7 +181,7 @@ test('automatic launcher deltas follow the session, including restart and final 
   const start = { operation: 'start', game: 'beneath-a-steel-sky' };
   const status = async () => textResult(await call('session', { operation: 'status' })).scummbench;
   const usage = [{ model: 'gpt-6.3-astra', input_tokens: 100, cached_input_tokens: 30, output_tokens: 2, service_tier: 'standard' }];
-  const action = { actions: [['m', 1, 1, 1], ['m']] };
+  const action = { actions: [['mc', 1, 1], ['s']] };
   await call('session', start);
   const first = await status();
   assert.equal((await client.call('benchmark_usage', { batch: 1, run_id: first.run_id, calls: usage })).isError, true);
@@ -285,11 +285,12 @@ function dashboardClients(url) {
     const id = response.headers.get('mcp-session-id');
     assert.ok(id);
     assert.equal((await response.json()).result.protocolVersion, init.params.protocolVersion);
-    const rpc = async (method, params) => (await (await request({ jsonrpc: '2.0', id: 2, method, params }, id)).json()).result;
+    let sequence = 10;
+    const rpc = async (method, params) => (await (await request({ jsonrpc: '2.0', id: sequence++, method, params }, id)).json()).result;
     const { tools } = await rpc('tools/list');
     assert.deepEqual(tools.map(t => t.name), ['list_games', 'session', 'act']);
     const session = tools.find(tool => tool.name === 'session');
-    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'status', 'close', 'reload', 'resume']);
+    assert.deepEqual(session.inputSchema.properties.operation.enum, ['start', 'status', 'recover', 'close', 'reload', 'resume']);
     assert.equal(session.inputSchema.properties.previous_session_id.type, 'string');
     assert.ok(!('session_id' in session.inputSchema.properties));
     assert.doesNotMatch(session.description, /open_viewer|close_viewer/);
@@ -331,7 +332,14 @@ test('headless dashboard MCP isolates clients and preserves the worker and usage
   assert.equal(current.scummbench.spectator, 'dashboard');
   assert.ok(!('viewerUrl' in current));
   assert.equal((await b.call('session', start)).isError, true);
-  const reply = await a.call('act', { actions: [['s'], ['w', 400], ['s']] });
+  const message = { jsonrpc: '2.0', id: 'same-action', method: 'tools/call',
+    params: { name: 'act', arguments: { actions: [['s'], ['w', 400], ['s']] } } };
+  const duplicate = async () => (await (await request(message, a.id)).json()).result;
+  const [reply, pending] = await Promise.all([duplicate(), duplicate()]);
+  assert.deepEqual(pending, reply);
+  assert.deepEqual(await duplicate(), reply);
+  message.params.arguments.actions = [['w', 700]];
+  assert.equal((await duplicate()).isError, true);
   assert.equal(reply.content[0].text, 'unchanged');
   assert.equal(reply.content[1].type, 'image');
   assert.equal((await a.call('session', { operation: 'load', slot: 1 })).isError, true);
@@ -379,7 +387,9 @@ test('headless dashboard MCP isolates clients and preserves the worker and usage
   assert.deepEqual(restored, current);
   assert.equal((await a.end()).status, 404);
   assert.equal((await request(init, a.id)).status, 404);
+  const saved = await b.call('session', { operation: 'recover' });
   const screenshot = await b.call('act', { actions: [['s']] });
+  assert.deepEqual(saved, screenshot);
   assert.equal(Buffer.from(screenshot.content[0].data, 'base64')[0], 4);
 
   // A host can also explicitly tear down the HTTP transport while the
@@ -399,6 +409,8 @@ test('headless dashboard MCP isolates clients and preserves the worker and usage
   assert.equal(finished.model_usage.output_tokens, 10);
   assert.equal(finished.model_usage.api_equivalent_usd, 0.000605);
   assert.equal(finished.usage.submitted_actions, 7);
+  assert.equal(finished.usage.decisions, 5);
+  assert.equal(finished.usage.gestures, 7);
   assert.equal(finished.reason, 'session_closed');
   const evidence = await readFile(path.join(current.scummbench.run_directory, 'mcp.jsonl'), 'utf8');
   for (const secret of [thread, 'private-response', 'private-prompt', 'forged']) assert.ok(!evidence.includes(secret));

@@ -69,12 +69,25 @@ test('headless timelines use virtual time and reject invalid clocks and unpaired
   const rows = events(digest('test'));
   const timeline = headlessTimeline(entry, trace, rows);
   assert.equal(timeline.duration, 625);
-  assert.deepEqual(timeline.actions[0], { type: 'key', n: 1, at: 0, received: 500, state: 'replayed' });
+  assert.deepEqual(timeline.actions[0], { type: 'key', n: 1, turn: 2, at: 0, stepMs: 0, received: 500, state: 'replayed' });
+  assert.equal(timeline.actions[1].stepMs, 130);
   assert.doesNotMatch(JSON.stringify(timeline), /secret/);
   assert.throws(() => headlessTimeline(entry, trace, rows.slice(0, 3)));
   assert.throws(() => headlessTimeline(entry, { ...trace, elapsed: -1 }, rows));
   assert.throws(() => headlessTimeline(entry, { ...trace, target: 'queen' }, rows));
   assert.throws(() => headlessTimeline(entry, trace, events('../../secret')));
+});
+
+test('headless action offsets follow input holds and waits without changing the submission clock', () => {
+  const rows = events(digest('test'));
+  rows[2].decision.actions = [
+    { type: 'move', x: 13, y: 27 }, { type: 'wait', ms: 100 },
+    { type: 'click', x: 13, y: 27, count: 2, hold_ms: 30 }, { type: 'wait', ms: 50 }
+  ];
+  const { actions } = headlessTimeline({ target: 'sky', actions: 4 }, trace, rows);
+  assert.deepEqual(actions.map(a => a.stepMs), [0, 16, 116, 292]);
+  assert.ok(actions.every(a => a.turn === 2 && a.at === 0 && a.received === 500));
+  assert.ok(actions.every(a => !('hold_ms' in a) && !('count' in a)));
 });
 
 const ffmpeg = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes('libx264');

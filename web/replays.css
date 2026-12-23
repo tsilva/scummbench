@@ -16,10 +16,9 @@
 .watch-screen{background:#070807}
 .watch-detail .watch-video{cursor:pointer;object-fit:contain}
 .watch-click{pointer-events:none}
-.watch-log li,.watch-milestones li{padding:0}
-.watch-activity li button{display:flex;width:100%;align-items:center;gap:10px;justify-content:space-between;padding:10px 6px;background:none;border:0;text-align:left}
-.watch-activity li button:hover,.watch-activity li button:focus-visible{background:#23281f;outline-offset:-2px}
-.watch-activity .watch-empty{padding:14px 0}
+.watch-milestones li{padding:0}
+.watch-milestones li button{display:flex;width:100%;align-items:center;gap:10px;justify-content:space-between;padding:10px 6px;background:none;border:0;text-align:left}
+.watch-milestones li button:hover,.watch-milestones li button:focus-visible{background:#23281f;outline-offset:-2px}
 .watch-milestones button.future b{color:var(--muted)}
 .controls{padding:12px 0 2px;font-size:14px}
 .controls button,.controls select{border:1px solid var(--line);background:#191b18;border-radius:6px;min-height:36px;padding:6px 12px}
@@ -33,5 +32,5 @@
   .controls{gap:7px;font-size:13px;border-top:1px solid var(--line);margin-top:8px;position:sticky;bottom:0;background:var(--bg);z-index:1}
   .controls input[type=range]{flex-basis:100%;order:-1}
   .controls button,.controls select{padding:4px 8px}
-  .watch-activity li button{gap:6px;padding:10px 2px}
+  .watch-milestones li button{gap:6px;padding:10px 2px}
 }

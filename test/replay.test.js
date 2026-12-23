@@ -37,7 +37,8 @@ test('scrubbing follows submission, receipt, milestone and usage clocks in both 
   assert.equal(position(r, 299).recent[0].state, 'submitted');
   assert.equal(position(r, 299).progress, undefined);
   assert.equal(position(r, 99).count, 0);
-  for (const extra of [{ key: 'secret' }, { state: 'raw' }, { received: 1 }, { at: -1 }, { x: 1 }]) {
+  for (const extra of [{ key: 'secret' }, { state: 'raw' }, { received: 1 }, { at: -1 }, { x: 1 },
+    { turn: 0 }, { turn: 'private' }, { stepMs: -1 }, { stepMs: 201 }]) {
     assert.throws(() => validateReplay({ ...fixture, actions: [{ ...fixture.actions[0], ...extra }] }));
   }
   assert.throws(() => validateReplay({ ...fixture, points: [{ ...fixture.points[0], progress: 100 }] }));
@@ -53,7 +54,8 @@ test('MCP spectator records without a dashboard, snapshots without stopping and 
     const game = 'queen', sessionId = 'synthetic';
     const viewer = createServer((req, res) => {
       if (req.url.endsWith('/status')) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        phase: 'ready', sessionId, game, frame: { phase: 'ready', sessionId, game, id: 'one', timestamp: now() } }));
+        phase: 'ready', sessionId, game, recentActions: [{ actionId: 'a', requestId: 'private-request' }],
+        frame: { phase: 'ready', sessionId, game, id: 'one', actionId: 'a', step: 0, timestamp: now() } }));
       res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(jpeg);
     });
     viewer.listen(0, '127.0.0.1');
@@ -66,7 +68,7 @@ test('MCP spectator records without a dashboard, snapshots without stopping and 
     live.setViewer({ viewerUrl: 'http://127.0.0.1:' + viewer.address().port + '/' + 'b'.repeat(48) + '/', sessionId, game }, sessionId);
     const batch = {};
     live.record({ type: 'mcp_request', params: { name: 'act', arguments: {
-      actions: [{ type: 'key', key: 'private' }] } }, timestamp: now() }, batch);
+      request_id: 'private-request', actions: [{ type: 'key', key: 'private' }] } }, timestamp: now() }, batch);
     live.record({ type: 'model_usage', timestamp: now(), calls: [], cumulative_usd: 0.12 });
     samples.push({ timestamp: now(), progress: { state: 'tracked', game, won: false,
       map_revision: 'c'.repeat(64), percent: 5, completed: 1, total: 20 } });
@@ -94,6 +96,8 @@ test('MCP spectator records without a dashboard, snapshots without stopping and 
     assert.doesNotMatch(JSON.stringify(r), /private|viewerUrl|map_revision|sessionId/);
     assert.equal(r.points[0].progress, 5);
     assert.equal(r.actions[0].state, 'done');
+    assert.equal(r.actions[0].turn, 1);
+    assert.ok(Number.isInteger(r.actions[0].stepMs));
     assert.equal(r.usage.at(-1).cost, null);
     assert.equal(digest(data.subarray(44 + data.readUInt32BE(8))), r.video);
     await assert.rejects(exportReplay(dir, full), { code: 'EEXIST' });

@@ -115,9 +115,16 @@ watch the larger image and the last confirmed click. The game banner shows
 the status, elapsed time and totals. **Back to runs** returns to the game's
 list of attempts. **Replays** opens its recordings.
 
-The action list shows up to 80 submissions, newest first. Times are elapsed
-since run start, so actions submitted together share a time. Each emoji
-indicates the receipt state. Hover over it for the text description.
+Live and replay viewers group up to 80 recent actions by turn. The newest
+turn appears first, with its actions in execution order. Each turn starts
+expanded. Select its header to collapse or reopen it. Each emoji indicates
+the receipt state. Hover over it for the text description.
+
+Pause and select an action to jump to its elapsed time without resuming.
+The list stays in place so you can compare nearby actions. Live jumps are
+limited to the footage buffered in this tab. An ≈ marks an estimated time,
+including steps mapped onto a compressed headless preview. Several actions
+can share a frame.
 A confirmed click can belong to an earlier scene. Switch to **Milestones**
 on full-game runs for progress changes with their action counts and costs.
 

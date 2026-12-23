@@ -5,54 +5,60 @@ import { textResult } from './process.js';
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const text = value => ({ type: 'text', text: JSON.stringify(value) });
 const failure = error => ({ isError: true, content: [text({ error })] });
-const keys = /^(?:[a-z0-9]|F(?:[1-9]|1[0-2])|Arrow(?:Up|Down|Left|Right)|Enter|Escape|Space|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Shift)$/;
 const integer = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 const fields = (args, names) => args && typeof args === 'object' && !Array.isArray(args)
   && Object.keys(args).every(key => names.includes(key));
 
 export function playerCatalog() {
-  const operations = ['start', 'status', 'close', 'reload'];
+  const operations = ['start', 'status', 'recover', 'close', 'reload'];
   return { tools: [
     { name: 'list_games', description: 'List installed games.', inputSchema: schema({}), annotations: { readOnlyHint: true } },
-    { name: 'session', description: 'Start a local game with its prepared run_id to receive the first image. Close before changing games. Reload only while idle.',
+    { name: 'session', description: 'Start a local game with its prepared run_id to receive the first image. Close before changing games. Recover reads the last action result without input. Reload only while idle.',
       inputSchema: schema({ operation: { type: 'string', enum: operations }, game: { type: 'string' },
         run_id: { type: 'string' }, restart: { type: 'boolean' } }, ['operation']) },
-    { name: 'act', description: '1–32 ordered tuples. ["m",x,y,mask?] moves then sets buttons, ["m",mask?] stays in place. Mask defaults to 0, left 1, right 2, middle 4. ["k",...keys] sets held keys, ["k"] releases. ["w",ms] advances 0–10000 game ms (20000 total). ["s"] captures a frame (max 8). State persists. Only requested images or unchanged markers return.',
+    { name: 'act', description: '1–32 stateless gestures at screenshot pixels. ["mm",x,y] hover, ["mc",x,y,mode?] left/right/middle/double/long/menu, ["md",x1,y1,x2,y2,button?] drag, ["kp",key,ms?] press one key or chord array including advertised @aliases, ["kt",text] type ASCII (newline submits), ["w",ms] wait, ["s"] capture. Input releases automatically. Returns ordered captures and a final frame or unchanged. A trailing s is the final capture. A lone s always returns an image. Menu where supported then click icon or Escape. 8 explicit captures, 20 seconds total.',
       inputSchema: schema({ actions: { type: 'array', minItems: 1, maxItems: 32,
-        items: { type: 'array', minItems: 1, maxItems: 9, items: { anyOf: [{ type: 'string' }, { type: 'integer' }] } } } }, ['actions']) }
+        items: { type: 'array', minItems: 1, maxItems: 6, items: { anyOf: [{ type: 'string' }, { type: 'integer' },
+          { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string' } }] } } } }, ['actions']) }
   ] };
 }
 
-// Validate the complete batch before it can touch the game. ScummWEB owns
-// input transitions and persists the held state across batches.
+// Shape checks belong to the gateway. ScummWEB resolves the selected
+// edition's aliases and validates the complete timed plan before dispatch.
 export function decodeActions(tuples, dimensions) {
   if (!Array.isArray(tuples) || !tuples.length || tuples.length > 32) throw Error('Expected 1–32 tuples');
   let shots = 0, wait = 0;
+  const point = (x, y) => integer(x, dimensions.width - 1) && integer(y, dimensions.height - 1);
+  const buttons = ['left', 'right', 'middle'];
   return tuples.map((tuple, index) => {
     const invalid = () => { throw Error('Invalid action at index ' + index); };
     if (!Array.isArray(tuple)) invalid();
     const [op, ...args] = tuple;
+    const [x, y, mode = 'left'] = args;
     if (op === 's' && !args.length && ++shots <= 8) return { type: 'screenshot' };
-    if (op === 'w' && args.length === 1 && integer(args[0], 10000) && (wait += args[0]) <= 20000)
-      return { type: 'wait', ms: args[0] };
-    if (op === 'm' && args.length <= 3) {
-      const move = args.length >= 2;
-      const buttons = args[move ? 2 : 0] ?? 0;
-      if (args.includes(null) || !integer(buttons, 7) || (move && (!integer(args[0], dimensions.width - 1)
-          || !integer(args[1], dimensions.height - 1)))) invalid();
-      return { type: 'mouse', ...(move && { x: args[0], y: args[1] }), buttons };
+    if (op === 'w' && args.length === 1 && integer(x, 10000) && (wait += x) <= 20000)
+      return { type: 'wait', ms: x };
+    if (op === 'mm' && args.length === 2 && point(x, y)) return { type: 'move', x, y };
+    if (op === 'mc' && [2, 3].includes(args.length) && point(x, y)
+      && [...buttons, 'double', 'long', 'menu'].includes(mode))
+      return { type: 'click', x, y, mode, button: buttons.includes(mode) ? mode : 'left' };
+    if (op === 'md' && [4, 5].includes(args.length) && point(x, y) && point(args[2], args[3])
+      && (args.length === 4 || buttons.includes(args[4])))
+      return { type: 'drag', from_x: x, from_y: y, x: args[2], y: args[3], button: args[4] ?? 'left' };
+    if (op === 'kp' && (args.length === 1 || (args.length === 2 && integer(y, 10000) && y > 0))) {
+      const keys = Array.isArray(x) ? x : [x];
+      if (keys.length && keys.length <= 8 && keys.every(k => typeof k === 'string' && k.length && k.length <= 40)
+        && new Set(keys.map(k => k.toLowerCase())).size === keys.length)
+        return { type: 'key', keys, ...(y !== undefined && { hold_ms: y }) };
     }
-    if (op === 'k' && args.length <= 8) {
-      const held = args.map(key => typeof key === 'string' && /^[A-Z]$/.test(key) ? key.toLowerCase() : key);
-      if (held.some(key => typeof key !== 'string' || !keys.test(key)) || new Set(held).size !== held.length) invalid();
-      return { type: 'keyboard', keys: held };
-    }
+    if (op === 'kt' && args.length === 1 && typeof x === 'string' && /^[\x20-\x7e\n\t]{1,256}$/.test(x))
+      return { type: 'keyboard', text: x };
     invalid();
   });
 }
 
 export function playerConnection() {
-  let current, initial = false, previous;
+  let current, initial = false, previous, last;
   const catalog = playerCatalog();
   const operations = catalog.tools.find(tool => tool.name === 'session').inputSchema.properties.operation.enum;
   const pictures = (result, force = false) => result.content.filter(b => b.type === 'image').map(block => {
@@ -67,34 +73,38 @@ export function playerConnection() {
       return result.isError ? failure('Game catalog unavailable') : result;
     }
     if (name === 'act') {
-      if (!fields(args, ['actions'])) return failure('Expected actions only');
+      if (!fields(args, ['actions'])) return last = failure('Expected actions only');
       if (current?.phase !== 'ready') return failure('Start a game and wait for ready');
       let actions;
       try { actions = decodeActions(args.actions, current.dimensions); }
-      catch (error) { return failure(error.message); }
+      catch (error) { return last = failure(error.message); }
+      last = undefined;
       const result = await dispatch('act', { actions, session_id: current.sessionId, request_id: randomUUID() });
       if (result.isError) {
         previous = undefined;
-        return { isError: true, content: [text({ error: 'Batch failed. Check session status and capture before further input.' }),
+        const report = result.gestureError;
+        return last = { isError: true, content: [text(report ?? { error: 'Batch failed. Check session status and capture before further input.' }),
           ...result.content.filter(block => block.type === 'image')] };
       }
       if (result.content[0]?.text === JSON.stringify({ phase: 'ended' })) {
         current.phase = 'ended';
-        return { content: [text({ phase: 'ended' }), ...pictures(result)] };
+        return last = { content: [text({ phase: 'ended' }), ...pictures(result)] };
       }
       const content = pictures(result, actions.length === 1 && actions[0].type === 'screenshot');
-      if (content.length !== actions.filter(a => a.type === 'screenshot').length) {
+      if (content.length !== actions.filter(a => a.type === 'screenshot').length + Number(actions.at(-1).type !== 'screenshot')) {
         previous = undefined;
-        return { isError: true, content: [text({ error: 'Incomplete capture. Check the game before further input.' }), ...content] };
+        return last = { isError: true, content: [text({ error: 'Incomplete capture. Check the game before further input.' }), ...content] };
       }
-      return { content };
+      return last = { content };
     }
     if (name !== 'session' || !operations.includes(args?.operation))
       return failure('Unsupported tool or session operation');
     const op = args.operation;
     const allowed = op === 'start' ? ['game', 'run_id', 'restart'] : [];
     if (!fields(args, ['operation', ...allowed])) return failure('Invalid session fields');
+    if (op === 'recover') return last ?? failure('No retained action result');
     if (op === 'reload') {
+      last = undefined;
       await reload();
       current = undefined; previous = undefined; initial = false;
     }
@@ -105,6 +115,7 @@ export function playerConnection() {
         return failure('Invalid game, restart or run_id');
       if (op === 'start' && current?.sessionId && (args.run_id && args.run_id !== current.runId
         || args.game && args.game !== current.game)) return failure('Close the current session first');
+      if (op === 'close' || args.restart || !current) last = undefined;
       current = previous = undefined;
       const launch = await dispatch('session', args);
       if (launch.isError) return failure('Session change failed. Check the local edition and clean Git checkout.');
@@ -118,6 +129,7 @@ export function playerConnection() {
       current = undefined;
       return failure('Missing ScummBench mediation');
     }
+    if (current && current.sessionId !== status.sessionId) previous = last = undefined;
     current = status;
     const { phase, sessionId, runId, game, dimensions, scummbench, dataDir, serverPid,
       instanceId, mcp_runtime, viewerOpen } = status;
@@ -126,6 +138,7 @@ export function playerConnection() {
     delete sourceRevision.mcp_version;
     scummbench.tools = catalog.tools.map(tool => tool.name);
     const content = [text({ phase, sessionId, runId, game, dimensions, sourceRevision, scummbench, dataDir, serverPid,
+      controls: status.controls, menu: status.menu, menuOpen: status.menuOpen, inputVersion: status.inputVersion,
       instanceId, mcp_runtime, viewerOpen, runtime: 'headless' })];
     if (initial && phase === 'ready') {
       const captured = await dispatch('observe', {});

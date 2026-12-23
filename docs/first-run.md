@@ -45,7 +45,7 @@ The configured ScummWEB checkout is also the default for `scummbench paths`
 and standalone headless commands. Use `--scummweb` or `SCUMMWEB_DIR` to
 override it outside the dashboard.
 
-Standalone stdio uses the same [four tuples](agent-protocol.md#external-mcp-players).
+Standalone stdio uses the same [seven gestures](agent-protocol.md#player-gestures-v2).
 
 ```sh
 scummbench mcp --games /absolute/games --player-dir /absolute/agentscumm

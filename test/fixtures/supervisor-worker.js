@@ -13,7 +13,7 @@ let active = false;
 const text = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 const send = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
 const status = () => ({ phase: active ? 'ready' : 'idle', sessionId: active ? 'session-fixture' : undefined,
-  dataDir, serverPid: process.pid, instanceId: config.marker, capabilities: ['mouse','keyboard'],
+  inputVersion: 2, dataDir, serverPid: process.pid, instanceId: config.marker, capabilities: ['mouse','keyboard'],
   dimensions: { width: 320, height: 200 },
   sourceRevision: { repository: 'scummweb', commit_id: config.mismatch ? 'f'.repeat(40) : config.backbone_commit, dirty: false },
   scummbench: { mediated: true, results_owner: 'scummbench', backbone_directory: directory,

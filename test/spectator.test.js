@@ -27,6 +27,20 @@ test('action feed isolates overlapping batches, redacts inputs and bounds histor
   assert.equal(feed.recent.at(-1).n, 104);
 });
 
+test('same-time submissions remain separate and only matching capture times enter the feed', () => {
+  const feed = actionFeed();
+  const at = new Date(5000).toISOString();
+  const first = {}, second = {};
+  feed.submit([{ type: 'move' }, { type: 'wait', ms: 400 }], 0, at, first, 3, 'private-first');
+  feed.submit([{ type: 'click' }], 2, at, second, 4, 'private-second');
+  feed.sample('private-first', 1, new Date(4950).toISOString());
+  feed.sample('private-second', 0, new Date(5040).toISOString());
+  feed.sample('private-first', 1, new Date(5125).toISOString());
+  feed.sample('private-first', 1, new Date(5250).toISOString());
+  assert.deepEqual(feed.recent.map(row => [row.turn, row.stepMs]), [[3, undefined], [3, 125], [4, 40]]);
+  assert.doesNotMatch(JSON.stringify(feed.recent), /private/);
+});
+
 test('loopback dashboard isolates concurrent live images and actions, then drops closed feeds', async t => {
   const runsDirectory = await mkdtemp(path.join(tmpdir(), 'bench-watch-'));
   const server = startDashboard({ runsDirectory, registryDirectory: path.join(runsDirectory, 'empty') });

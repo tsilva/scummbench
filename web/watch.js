@@ -21,13 +21,137 @@ const receipts = {
   done: '✅', submitted: '⏳', replayed: '🔁', skipped: '⏭️',
   stopped: '🛑', failed: '❌', error: '⚠️', unknown: '❔',
 };
-export function appendAction(target, row, ms) {
+export function stepTime(ms) {
+  const whole = clock(ms);
+  return (ms < 3600000 ? whole.slice(3) : whole) + '.' + String(Math.floor(ms / 10) % 100).padStart(2, '0');
+}
+
+// Keep submission and receipt times intact for metrics. Older recordings
+// identify a batch only by the exact (unrounded) submission timestamp.
+export function timedActions(rows) {
+  const result = [];
+  let turn = 0;
+  for (let first = 0; first < rows.length;) {
+    const head = rows[first];
+    turn = head.turn ?? turn + 1;
+    let end = first + 1;
+    while (end < rows.length && rows[end].turn === head.turn && rows[end].at === head.at) end++;
+    // Interpolate unsampled steps only between known boundaries. Reserve
+    // requested waits first, then share remaining time between other inputs.
+    for (let i = first; i < end;) {
+      const start = head.at + (rows[i].stepMs ?? 0);
+      let next = i + 1;
+      while (next < end && rows[next].stepMs == null) next++;
+      const stop = next < end ? head.at + rows[next].stepMs : head.received ?? rows[end]?.at;
+      const span = Math.max(0, (stop ?? start) - start);
+      let waits = 0, inputs = 0;
+      for (let j = i; j < next; j++) {
+        if (rows[j].type === 'wait' && rows[j].ms > 0) waits += rows[j].ms;
+        else inputs++;
+      }
+      // In compressed batches leave room for each input, even when the
+      // requested waits alone would fill the entire interval.
+      const perInput = inputs ? Math.max(Math.min(10, span / (next - i)), (span - waits) / inputs) : 0;
+      const waitScale = waits ? Math.min(1, (span - inputs * perInput) / waits) : 0;
+      let cursor = start;
+      for (let j = i; j < next; j++) {
+        const row = rows[j];
+        result.push({ ...row, turn, lastInTurn: rows[end - 1].n, seekAt: Math.round(cursor),
+          estimated: j > i || row.estimated === true });
+        cursor += row.type === 'wait' && row.ms > 0 ? waitScale * row.ms : perInput;
+      }
+      i = next;
+    }
+    first = end;
+  }
+  return result;
+}
+
+function appendAction(target, row) {
   const receipt = element('small', 'receipt', receipts[row.state] ?? receipts.unknown);
   receipt.title = row.state;
   receipt.setAttribute('role', 'img');
   receipt.setAttribute('aria-label', row.state);
-  target.append(element('small', '', '#' + row.n), element('small', 'watch-time', actionTime(ms)),
-    actionIcon(row.type), element('span', '', description(row)), receipt);
+  const time = element('time', '', (row.estimated ? '≈' : '') + stepTime(row.seekAt));
+  target.append(element('small', '', '#' + row.n), actionIcon(row.type),
+    element('span', '', description(row)), time, receipt);
+}
+
+// The list is chronological within each turn, newest turn first. Keep
+// the paused list available after a jump so adjacent steps are still usable.
+export function actionLog(log, jump) {
+  const groups = new Map();
+  let shown, pinned, selected, buttons = [];
+  function populate(rows) {
+    const turns = Map.groupBy(rows, row => row.turn);
+    for (const [turn, details] of groups) {
+      if (turns.has(turn)) continue;
+      details.remove();
+      groups.delete(turn);
+    }
+    buttons = [];
+    if (!rows.length) {
+      log.replaceChildren(element('div', 'watch-empty', 'Waiting for first action'));
+      return;
+    }
+    log.querySelector('.watch-empty')?.remove();
+    let before = null;
+    for (const [turn, items] of turns) {
+      let details = groups.get(turn);
+      if (!details) {
+        details = element('details', '');
+        details.open = true;
+        details.append(element('summary', ''), element('ol', ''));
+        groups.set(turn, details);
+        log.insertBefore(details, before);
+      }
+      before = details;
+      const [summary, list] = details.children;
+      const failed = items.filter(row => row.state === 'failed' || row.state === 'error').length;
+      summary.replaceChildren(element('b', '', 'Turn ' + turn),
+        element('small', '', items.length + (items.length === 1 ? ' action' : ' actions')),
+        ...(failed ? [element('span', 'issue', failed + ' failed')] : []),
+        element('time', '', actionTime(items[0].at)));
+      list.replaceChildren(...items.map(row => {
+        const li = element('li', ''), button = element('button', '');
+        appendAction(button, row);
+        button.onclick = () => {
+          pinned = row;
+          jump(row.seekAt);
+        };
+        buttons.push({ button, row });
+        li.append(button);
+        return li;
+      }));
+    }
+  }
+  return (rows, at, paused, start, end) => {
+    if (!paused || pinned?.seekAt !== at) pinned = null;
+    if (!pinned && shown !== rows) {
+      shown = rows;
+      populate(rows);
+      selected = null;
+    }
+    let current;
+    for (const entry of buttons) {
+      const { button, row } = entry;
+      const available = row.seekAt >= start && row.seekAt <= end;
+      const mode = !paused ? 'playing' : !available ? 'unavailable' : 'ready';
+      if (entry.mode !== mode) {
+        entry.mode = mode;
+        button.disabled = mode !== 'ready';
+        button.title = !paused ? 'Pause to jump to this action' : !available ? 'Outside available footage'
+          : 'Jump to ' + stepTime(row.seekAt) + (row.estimated ? ' (estimated)' : '');
+      }
+      if (pinned ? pinned.n === row.n : row.seekAt <= at && (!current || row.seekAt >= current.row.seekAt)) current = entry;
+    }
+    if (selected !== current) {
+      selected?.button.removeAttribute('aria-current');
+      selected = current;
+      selected?.button.setAttribute('aria-current', 'time');
+    }
+    return selected?.row;
+  };
 }
 
 export function description(row) {
@@ -119,7 +243,8 @@ export function watchView(game, run, { detail, replay = false }) {
   });
   const bar = element('div', 'watch-progress'), fill = element('div', '');
   bar.append(fill);
-  const log = element('ol', 'watch-log'), milestones = element('ol', 'watch-milestones');
+  const log = element('div', 'watch-log'), milestones = element('ol', 'watch-milestones');
+  log.setAttribute('role', 'region');
   const activity = element('div', 'watch-activity');
   const summary = element('span', '', 'Waiting for first action');
   const signal = element('small', 'watch-signal');

@@ -79,7 +79,7 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
       await record({ type: 'decision', turn: turn + 1, sent_ms: sent - offset, agent_ms: agentMs, decision });
       if (decision.type === 'finish') break;
       if (decision.type === 'observe') continue; // Same frozen surface.
-      const preview = live.submit(decision.actions, result.actions);
+      const preview = live.submit(decision.actions, result.actions, result.decisions);
       result.actions += decision.actions.length;
       phase = 'step';
       const begin = now();

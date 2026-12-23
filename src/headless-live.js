@@ -1,6 +1,7 @@
 import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { actionFeed, spectator } from './spectator.js';
+import { headlessSchedule } from './headless-timing.js';
 
 // The engine can advance seconds in a few milliseconds. Give every viewer
 // the same short burst, dropping old previews when the next turn starts.
@@ -14,6 +15,7 @@ export function liveFrames(now = () => performance.now()) {
       return burst[Math.floor((time - start) / 125)] ?? latest;
     },
     observe(png) { latest = png; },
+    get previewMs() { return burst.length * 125; },
     beginStep() {
       burst.length = 0;
       if (now() >= watchedUntil) return;
@@ -29,6 +31,8 @@ export function liveFrames(now = () => performance.now()) {
 export function headlessLive(directory, agent, run) {
   const frames = liveFrames();
   const activity = actionFeed();
+  const schedule = headlessSchedule();
+  let offsets, submitted;
   const channel = spectator({ run_id: run.id, headlessFrame: frames.read }, activity.recent);
   const file = path.join(directory, 'headless.json');
   const temp = path.join(directory, '.headless-' + run.id);
@@ -50,10 +54,15 @@ export function headlessLive(directory, agent, run) {
   return {
     observe(png) {
       frames.observe(png);
-      activity.completeStep();
+      if (offsets) {
+        activity.completeStep(offsets(frames.previewMs || Math.max(0, Date.now() - submitted), true));
+        offsets = null;
+      }
     },
-    submit(actions, offset) {
-      activity.submit(actions, offset, new Date().toISOString());
+    submit(actions, offset, turn) {
+      submitted = Date.now();
+      offsets = schedule(actions);
+      activity.submit(actions, offset, new Date(submitted).toISOString(), undefined, turn);
       return frames.beginStep();
     },
     async stop() {

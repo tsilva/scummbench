@@ -15,8 +15,10 @@ observations cannot be converted into continuous recordings.
 2. Select **Open replay file** to review a `.scummreplay` package locally in
    your browser. This works on the public viewer too. Selecting a file never
    sends it to the server.
-3. Scrub, change playback speed, or click a recent action or milestone to
-   jump to its time. Previous and next move between submission times.
+3. Pause and select an individual action to jump to its time. Turns start
+   expanded and the selected action stays highlighted while paused.
+   You can also scrub, change speed or select a milestone. Previous and
+   next move between submission times.
    **Skip idle** appears when there are unchanged scenes over five seconds.
    An idle scene can still contain action or usage events.
 
@@ -93,8 +95,18 @@ The index includes the media size and SHA-256, run ID, start time, game, agent
 identity when available, first-frame offset, duration, gaps, idle spans,
 sanitized actions and receipt times, milestones, token counts and estimated
 USD. Times are milliseconds from run start. Playback begins at the first
-available frame. Actions in a batch share a submission time. Unknown metrics
-stay unknown. Checksums support integrity checks, not participant attestation.
+available frame. Unknown metrics stay unknown. Checksums support integrity
+checks, not participant attestation.
+
+Actions in a batch share a submission time. New indexes include a positive
+`turn` number and can include `stepMs`, the offset from submission to the
+first frame sampled for that action or its scheduled start on the headless
+game clock. Neither field changes receipt or submission times. For older
+indexes, consecutive actions with identical submission timestamps form one
+turn. The viewer estimates missing offsets from nearby samples, requested
+waits and batch boundaries and marks estimates with ≈. Fast steps and
+recordings with only saved observations can show the same frame for
+multiple actions.
 
 The public display schema excludes typed key values, raw messages, prompts,
 native variable banks, evaluator predicates, saves, viewer URLs and machine

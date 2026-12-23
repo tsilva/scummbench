@@ -1,5 +1,5 @@
 import { usd } from './chart.js';
-import { watchView, element, appendAction, clock, setPlaybackIcon } from './watch.js';
+import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
 import { runId, maxIndex, openPublished, hex, parseIndex, position, through } from './replay-model.js';
 
 import { local, gameHeader, gameTitle, gameUrl, recordings } from './library.js';
@@ -10,6 +10,7 @@ gameHeader(requestedGame, 'replays');
 const selected = new URLSearchParams(location.search).get('run');
 const game = r => gameTitle(r.game);
 function player(r, src, { source, count } = {}) {
+  r = { ...r, actions: timedActions(r.actions) };
   const { root, stats, screen, video, status, time, values, fill, log, milestones, marker, signal } =
     watchView({ label: game(r) }, r, { detail: true, replay: true });
   const fromFile = count == null;
@@ -69,12 +70,13 @@ function player(r, src, { source, count } = {}) {
     return jump;
   });
   if (!steps.length) milestones.append(element('li', 'watch-empty', 'No progress recorded'));
-  let lastRows, at = r.offset;
+  const updateLog = actionLog(log, seek);
+  let lastRows, rows, at = r.offset;
   function render() {
     at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
     const state = position(r, at);
     slider.value = at;
-    time.textContent = clock(at) + ' / ' + clock(r.duration);
+    time.textContent = video.paused ? stepTime(at) + ' / ' + stepTime(r.duration) : clock(at) + ' / ' + clock(r.duration);
     slider.setAttribute('aria-valuetext', time.textContent);
     values[0].textContent = state.progress == null ? 'Unknown' : state.progress + '%';
     values[1].textContent = state.count.toLocaleString();
@@ -84,21 +86,20 @@ function player(r, src, { source, count } = {}) {
     next.disabled = state.count === r.actions.length;
     steps.forEach((step, i) => step.classList.toggle('future', r.points[i].at > at));
     gap.hidden = !r.gaps.some(([start, end]) => at >= start && at < end);
-    const click = state.recent.find(row => row.type === 'click' && (row.state === 'done' || (source && row.state === 'replayed')));
+    const key = state.count + ':' + state.recent.map(row => row.state).join(',');
+    if (key !== lastRows) {
+      lastRows = key;
+      rows = state.recent.toReversed();
+    }
+    const current = updateLog(rows, at, video.paused, r.offset, r.duration);
+    const confirmed = row => row.type === 'click' && (row.state === 'done' || (source && row.state === 'replayed'));
+    const click = video.paused && current && confirmed(current) ? current
+      : state.recent.find(row => row.seekAt <= at && confirmed(row));
     marker.hidden = !click || !(click.x >= 0 && click.y >= 0 && click.x < video.videoWidth && click.y < video.videoHeight);
     if (!marker.hidden) {
       marker.style.left = 100 * click.x / video.videoWidth + '%';
       marker.style.top = 100 * click.y / video.videoHeight + '%';
     }
-    const key = state.count + ':' + state.recent.map(row => row.state).join(',');
-    if (key === lastRows) return;
-    lastRows = key;
-    log.replaceChildren(...state.recent.map(row => {
-      const { li, jump } = button(row);
-      appendAction(jump, row, row.at);
-      return li;
-    }));
-    if (!state.count) log.append(element('li', 'watch-empty', 'No actions yet'));
   }
   play.onclick = video.onclick = () => {
     if (!video.paused) return video.pause();
@@ -109,7 +110,10 @@ function player(r, src, { source, count } = {}) {
   next.onclick = () => seek(r.actions[through(r.actions, at)]?.at ?? r.duration);
   slider.oninput = () => seek(Number(slider.value));
   speed.onchange = () => { video.playbackRate = Number(speed.value); };
-  video.onplay = video.onpause = () => setPlaybackIcon(play, video.paused ? 'Play' : 'Pause');
+  video.onplay = video.onpause = () => {
+    setPlaybackIcon(play, video.paused ? 'Play' : 'Pause');
+    render();
+  };
   video.ontimeupdate = () => {
     render();
     if (idle.checked && !video.paused && !video.seeking) {

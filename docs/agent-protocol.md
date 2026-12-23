@@ -1,4 +1,4 @@
-# Agent process protocol v1
+# Agent process protocols
 
 ## External MCP players
 
@@ -12,36 +12,76 @@ stdio. Both use the local headless engine and expose exactly three tools.
   The start response includes the opening image.
   Close before changing games or scopes. Reload requires an idle connection.
   An explicit close ends the game. Dashboard HTTP supports [reconnection](#recovering-a-dashboard-game).
-- `act` accepts only `actions`, an ordered array of 1 to 32 tuples. The
-  connection owns session and request IDs. It validates the whole batch
-  before dispatch. Held buttons and keys persist across calls.
+- `act` accepts only `actions`. The connection manages session and request IDs.
+  Use `session(operation="recover")` to read the latest action result.
+
+### Player gestures v2
+
+Use `act(actions=[...])` with 1 to 32 ordered gestures and zero-based screenshot coordinates. Check `inputVersion: 2` before sending input. Every gesture releases all buttons and keys. The clock freezes between calls.
 
 | Tuple | Effect |
 | --- | --- |
-| `["m",x,y,mask]` | Move with the previous buttons held, then set the mask. Omit both coordinates to stay in place. Omit the mask for zero. Left 1, right 2 and middle 4 combine by addition. |
-| `["k",...keys]` | Set up to eight distinct held keys. Use letters, digits, F1 through F12, arrows, Shift, Enter, Escape, Space, Tab, Backspace, Delete, Home, End, PageUp or PageDown. `["k"]` releases all. |
-| `["w",ms]` | Wait 0 to 10000 milliseconds, at most 20000 per batch. |
-| `["s"]` | Read a frame at this point, at most eight per batch. |
+| `["mm",x,y]` | Hover and allow time for feedback |
+| `["mc",x,y,mode?]` | Click with left (default), right, middle, double, long or menu |
+| `["md",x1,y1,x2,y2,button?]` | Drag from the first point to the second with left (default), right or middle |
+| `["kp",key,ms?]` | Tap or hold one key or an array of up to eight simultaneous keys |
+| `["kt",text]` | Type up to 256 printable ASCII characters, tabs or newlines. A newline presses Enter |
+| `["w",ms]` | Advance game time by up to 10000 ms |
+| `["s"]` | Observe without advancing time |
 
-A left click followed by two observations can use one call.
+Use named keys such as `Enter`, `Escape`, `Insert` and `NumpadAdd`. Prefix a name from the session's static `controls` list with `@` to use its game binding. For example, where advertised, `["kp",["@run","@forward"],500]` holds both for half a second. For a hold menu (`menu: true`), use `["mc",x,y,"menu"]`, inspect the image, then click the desired icon or press Escape to cancel. The engine handles timing and release.
+
+Every batch returns the final view and any earlier explicit captures in order. A trailing `["s"]` is the final capture. Identical frames can return `unchanged`. A lone `["s"]` always returns an image. Allow up to eight explicit captures and 20000 ms of scheduled time including gesture overhead. Group predictable steps only. Stop before a choice that depends on an image.
+
+After a lost reply, check the original session and use `session(operation="recover")` before another action to retrieve the last result. Verify the current scene with a lone screenshot. Never automatically repeat uncertain input. An error with a completed prefix confirms only that many gestures.
+
+For example, inspect the view immediately after clicking and again after 400 ms.
 
 ```json
-{"actions":[["m",158,186,1],["m"],["w",400],["s"],["w",1000],["s"]]}
+{"actions":[["mc",158,186],["s"],["w",400]]}
 ```
 
-For a drag use `[["m",30,40,1],["m",80,90]]`. For a key tap use
-`[["k","Enter"],["k"]]`. Coordinates are zero-based relative to the screenshot.
-Only requested images return, in order. An identical consecutive frame can
-return the text `unchanged`. A lone `["s"]` always returns an image. No
-screenshot means an empty success response. End a batch before a choice
-that depends on a frame. If delivery is uncertain, check session status and
-capture a single frame before further input. Never retry input automatically.
+Key names include letters, digits, F1 through F12, arrows, keypad keys,
+Control, Shift, Alt, Enter, Escape, Space, Tab, Backspace, Insert, Delete,
+Home, End, PageUp and PageDown. A single letter in `kp` selects the physical
+key regardless of case. Use `kt` for case-sensitive text. Holds are 1 to
+10000 ms. The engine supplies tap timing and interpolates drags. All
+durations are virtual milliseconds subject to tick boundaries. The pointer
+stays at its destination. The old `m` and `k` tuples are rejected.
 
-ScummWEB parks the engine between
-batches, advances during input delivery and waits, and reads an explicit
-screenshot without advancing time. A wait of 4200 lets 4.2 seconds of game
-time pass, subject to engine tick boundaries. No browser or native window opens.
-See [local setup](first-run.md#start-from-agentscumm).
+A menu preview uses a disposable copy of the game and leaves the live game
+parked. While status shows `menuOpen: true`, only screenshots, a left click
+and Escape are valid. The preview shows whatever the game draws at that
+point. It does not detect hotspots. A selection performs the full drag with
+the edition's native button. A failed preview leaves the live game parked.
+
+Validation checks the complete schedule before input. Runtime failure can
+leave a confirmed prefix. Check status and stop if the worker has failed.
+Within one transport, an identical retry with the latest action's JSON-RPC
+ID shares its result. Conflicting and expired action IDs are rejected. A
+new ID is a new action even when its arguments match. Recovery cannot prove
+that a lost request reached the server.
+
+The private manifest records `input_version`, submitted tuples, completed
+decisions (batches), gestures (delivered tuples including waits and captures)
+and elapsed game milliseconds including startup. Replayed SDL events do not
+add player decisions. See [local setup](first-run.md#start-from-agentscumm).
+
+### Checking installed editions
+
+From ScummBench, use fresh private output and the exact extracted editions.
+
+```sh
+node scripts/check-player-inputs.js /absolute/scummweb /absolute/games /absolute/new-output
+```
+
+Append one or more target IDs for a subset. This local check launches each
+edition through isolated stdio MCP, exercises all seven gestures, checks
+advertised bindings, menu handling, frame recovery, mapped events and releases,
+then verifies the recorded trace and live checkpoints in a fresh worker.
+It measures input compatibility at the opening of each edition. It cannot
+certify every puzzle, scene, timed challenge or multiplayer configuration.
+The output includes private recordings and game images. Keep it out of Git.
 
 ### Recovering a dashboard game
 
@@ -59,8 +99,9 @@ and thread, and call `session` on the idle connection with these arguments.
 
 Resume waits for previously accepted calls and returns the live status. It
 invalidates the prior HTTP session and keeps the original worker, profile,
-held inputs, recording and usage cursor. Verify both IDs, the benchmark run,
-player identity and mediation. Then request `act({"actions":[["s"]]})` to see
+pending menu, recording and usage cursor. Verify both IDs, the benchmark run,
+player identity and mediation. Use `session(operation="recover")` before any
+new action to retrieve the previous reply. Then request `act({"actions":[["s"]]})` to see
 the current frame. An interrupted batch may already have executed. Never
 resubmit it automatically. If the resume reply is lost, check status first.
 
@@ -118,8 +159,8 @@ the separate batch process format for existing local players.
 For private trials only, the stdio host can pass `--data-dir /absolute/trial`
 and `--stop-condition JSON`. A compatible ScummWEB build supplies native
 samples at the opening and after each input or wait. A match ends delivery
-before the next tuple and returns only `{"phase":"ended"}` and any requested
-images already captured. The audit under `runs/` counts every submitted tuple.
+before the next tuple and returns `{"phase":"ended"}`, earlier requested
+images and the terminal view. The audit under `runs/` counts every submitted tuple.
 Keep `variables.jsonl`, `result.json` and the terminal PNG private. Each trial
 requires fresh output paths. Missing evidence cannot establish success.
 

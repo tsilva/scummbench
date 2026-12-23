@@ -1,7 +1,8 @@
+import { actionReplies } from './action-replies.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { root, json } from './contracts.js';
+import { digest, root, json } from './contracts.js';
 import { McpClient } from './process.js';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -103,6 +104,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     const idle = session.client;
     sessions.delete(owner.id);
     clearTimeout(owner.expiry);
+    session.replies.discard();
     session.client = owner.client;
     session.profile = owner.profile;
     session.active = owner.active;
@@ -147,6 +149,8 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       session.client = client;
     }
     if (entry.cancelled) throw new Error('Cancelled');
+    if (name === 'act') return session.replies.execute(message.id, args, () => forward(session, name, args, entry));
+    if (name === 'session' && ['start', 'close', 'reload'].includes(args.operation)) session.replies.discard();
     return forward(session, name, args, entry);
   }
 
@@ -234,7 +238,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       const { handshake, catalog } = await discovery;
       if (stopping || sessions.size >= 128) return end(503);
       const key = randomUUID();
-      sessions.set(key, { id: key, profile: randomUUID(), pending: new Map(), queue: Promise.resolve(), last: Date.now(), catalog });
+      sessions.set(key, { id: key, profile: randomUUID(), replies: actionReplies(), pending: new Map(), queue: Promise.resolve(), last: Date.now(), catalog });
       res.setHeader('Mcp-Session-Id', key);
       return reply({ ...handshake, capabilities: { tools: {} },
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0] });
@@ -243,6 +247,12 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
     if (method === 'tools/list') return reply(session.catalog);
     if (method !== 'tools/call') return error(-32601, 'Unsupported MCP method');
     if (session.resuming) return reply(failure('Wait for resume to finish before sending more requests.'));
+    const hash = params?.name === 'act' && digest(JSON.stringify(params.arguments ?? {}));
+    const pending = session.pending.get(id);
+    if (hash && pending?.hash === hash) {
+      try { return reply(await pending.done); }
+      catch { return reply(failure('Worker unavailable. Check status before further input.')); }
+    }
     if (!session.catalog.tools.some(tool => tool.name === params?.name) || session.pending.has(id)
       || session.pending.size >= 32) return error(-32602, 'Invalid tool or duplicate request');
     const resuming = params.name === 'session' && params.arguments?.operation === 'resume';
@@ -250,7 +260,7 @@ export function dashboardMcp({ playerDir, scummweb, games, profiles = path.join(
       if (session.pending.size) return reply(failure('Resume requires an idle connection.'));
       session.resuming = true;
     }
-    const entry = {};
+    const entry = { hash };
     session.pending.set(id, entry);
     entry.done = session.queue.then(() => dispatch(session, msg, entry));
     session.queue = entry.done.catch(() => {});

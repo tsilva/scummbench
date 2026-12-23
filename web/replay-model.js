@@ -42,7 +42,11 @@ export function validateReplay(r) {
       check(count(row.at) && row.at <= r.duration && (!i || list[i - 1].at <= row.at));
       if (list === r.actions) {
         check(typeof row.type === 'string' && Object.hasOwn(numeric, row.type) && row.n === i + 1
-          && fields(row, ['at', 'n', 'type', 'state', 'received', ...numeric[row.type]])
+          && fields(row, ['at', 'n', 'turn', 'stepMs', 'type', 'state', 'received', ...numeric[row.type]])
+          && ('turn' in row) === ('turn' in list[0])
+          && (!('turn' in row) || (count(row.turn) && row.turn > 0 && (!i || row.turn >= list[i - 1].turn)
+            && (!i || row.turn !== list[i - 1].turn || row.at === list[i - 1].at)))
+          && (!('stepMs' in row) || (count(row.stepMs) && row.at + row.stepMs <= (row.received ?? r.duration)))
           && numeric[row.type].every(k => !(k in row) || Number.isFinite(row[k]))
           && (row.state === 'submitted' ? row.received === null : states.includes(row.state)
             && count(row.received) && row.received >= row.at && row.received <= r.duration));

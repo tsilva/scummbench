@@ -40,15 +40,21 @@ resume revisions, separately from ScummWEB and benchmark contract versions.
 
 ScummBench exposes one [player MCP](docs/agent-protocol.md#external-mcp-players)
 with `list_games`, `session` and `act`. All player MCP sessions run headlessly.
-Mouse and keyboard tuples set persistent held state. Wait advances game time.
-Screenshot reads a frame in sequence. Return the initial image, then only
-explicit captures or unchanged markers. Keep identifiers and receipts out of
-routine action responses. Headless freezes between turns and uses the local
-engine without a browser. Closing the session ends the game.
+Input v2 provides complete hover, click, drag, key or chord, text, wait and
+capture gestures. ScummWEB handles motion and timing. Validate the entire
+batch before dispatch. Never carry held input between gestures. Bindings
+are static per edition and reveal no scene information. Users can inspect a
+native hold menu, choose by location or cancel with all inputs released.
+Return an opening image, intermediate requested captures and one final view
+per batch. A duplicate may return an unchanged marker. A lone screenshot
+always returns the image. Keep identifiers and receipts out of routine
+responses. The engine clock freezes between turns. Closing ends the game.
+Record decisions, gestures and virtual time separately.
 After HTTP transport loss, the original player can reconnect to the live
-dashboard game. Preserve the worker, held inputs, game clock, evidence and
-meter. Only one connection controls the game at a time. Recovery must never
-start a new attempt or replay uncertain input.
+dashboard game. Preserve the worker, pending menu, game clock, evidence and
+meter. Only one connection controls the game at a time. Recover the last
+response without input. Duplicate requests on the same transport must
+never dispatch twice. Recovery cannot start a new attempt.
 AgentSCUMM owns no runtime, native window or spectator.
 
 The opt-in [headless diagnostic](docs/agent-protocol.md#headless-development-batches)
@@ -146,8 +152,11 @@ ScummWEB frames, recent sanitized actions and receipts, milestone progress and
 cumulative API-equivalent USD. A focused viewer can scrub buffered frames while
 live updates continue and return to the latest frame. Keep the action list and
 metrics synchronized with playback. Show the game title and run statistics in
-the banner with a link back to the game's runs. Show time since run start and
-accessible receipt emoji beside each action. Spectators must never generate game input,
+the banner with a link back to the game's runs. In live and replay views,
+group actions by submitted turn, expanded by default, with elapsed times and
+accessible receipt emoji. While paused, selecting an action seeks within
+available footage and keeps playback paused. Distinguish estimated times
+from recorded step times. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block
 play or grading. Final results still require independent
 evidence checks. Recorded results also refresh from registered archive receipts. Missing progress is reported rather than inferred. Unknown or

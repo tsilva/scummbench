@@ -3,7 +3,7 @@ import { gameHeader, gameTitle, gameUrl } from './library.js';
 import { LiveResults } from './live-results.js';
 import { LiveTimeline } from './live-timeline.js';
 import { usd } from './chart.js';
-import { watchView, element, appendAction, clock, description, setPlaybackIcon } from './watch.js';
+import { watchView, element, actionLog, timedActions, clock, stepTime, description, setPlaybackIcon } from './watch.js';
 
 function liveControls(screen, timeline, render) {
   const player = element('div', 'watch-player');
@@ -59,10 +59,11 @@ function watch(item, detail, select) {
   const elapsed = () => Math.max(0, Date.now() - start);
   const timeline = detail ? new LiveTimeline() : null;
   const controls = detail ? liveControls(screen, timeline, render) : null;
+  const updateLog = detail ? actionLog(log, at => { timeline.seekAction(at); render(); }) : null;
   if (detail) document.getElementById('banner').append(stats);
   else root.onclick = () => select(run.id);
   let rows = [], visible = detail, data = run;
-  let shownData, shownRows;
+  let shownData, shownRows, highlighted;
   time.textContent = clock(elapsed());
   // A focused stream follows the tab. Only grid thumbnails need viewport
   // gating. A single callback may contain both exit and re-entry events.
@@ -85,7 +86,9 @@ function watch(item, detail, select) {
 
   let stopped = false, drawing = false, shownImage, wantedImage, connected;
   function placeMarker() {
-    const click = shownRows?.findLast(row => row.type === 'click' && row.state === 'done');
+    const click = timeline?.mode === 'paused' && highlighted?.type === 'click' && highlighted.state === 'done'
+      ? highlighted : shownRows?.findLast(row => row.type === 'click' && row.state === 'done'
+        && row.seekAt <= (timeline?.at ?? Infinity));
     marker.hidden = !detail || !shownImage || !click || !(click.x >= 0 && click.y >= 0
       && click.x < video.width && click.y < video.height);
     if (!marker.hidden) {
@@ -128,13 +131,24 @@ function watch(item, detail, select) {
     }
   }
   function showActivity(metrics, batch) {
-    if (shownData === metrics && shownRows === batch) return;
+    const previous = highlighted;
+    if (detail) {
+      highlighted = updateLog(batch, timeline.at, timeline.mode === 'paused', timeline.start, timeline.end);
+      if (previous !== highlighted) placeMarker();
+    }
+    if (shownData === metrics && shownRows === batch && previous === highlighted) return;
     const latest = batch.at(-1);
-    values[1].textContent = Math.max(metrics.actions, latest?.n ?? 0).toLocaleString();
+    // Both the metrics heartbeat and the action poll may trail a frame.
+    // A selected turn already establishes how many steps were submitted.
+    values[1].textContent = Math.max(metrics.actions, latest?.n ?? 0, highlighted?.lastInTurn ?? 0).toLocaleString();
+    if (metrics.headless) {
+      const turn = Math.max(latest?.turn ?? 0, highlighted?.turn ?? 0);
+      values[0].textContent = turn ? Math.max(metrics.decisions ?? 0, turn) : metrics.decisions ?? 'Unknown';
+    }
     if (shownData !== metrics) {
       shownData = metrics;
       const progress = metrics.points.at(-1)?.progress;
-      values[0].textContent = metrics.headless ? metrics.decisions ?? 'Unknown' : progress == null ? 'Pending' : progress + '%';
+      if (!metrics.headless) values[0].textContent = progress == null ? 'Pending' : progress + '%';
       values[2].textContent = metrics.headless ? 'Headless' : usd(metrics.api_equivalent_usd);
       if (!metrics.headless) fill.style.width = (progress ?? 0) + '%';
       if (detail && !metrics.headless) {
@@ -153,19 +167,13 @@ function watch(item, detail, select) {
       summary.textContent = latest ? '#' + latest.n + '  ' + description(latest) + ' · ' + latest.state : 'Waiting for first action';
       return;
     }
-    log.replaceChildren(...batch.slice().reverse().map(row => {
-      const li = element('li', '');
-      appendAction(li, row, Date.parse(row.timestamp) - start);
-      return li;
-    }));
-    if (!batch.length) log.append(element('li', 'watch-empty', 'Waiting for first action'));
     placeMarker();
   }
   function render() {
     const frame = timeline.current;
     controls.update();
     health();
-    time.textContent = clock(timeline.at);
+    time.textContent = timeline.mode === 'paused' ? stepTime(timeline.at) : clock(timeline.at);
     if (following()) showActivity(data, rows);
     else showActivity(frame.data, frame.rows);
     draw(frame.image);
@@ -176,11 +184,15 @@ function watch(item, detail, select) {
     timeline.append(elapsed(), image, data, rows);
     render();
   }, () => { connected = false; health(); });
+  let lastBatch;
   const actions = poll('actions', detail ? 500 : 1500, batch => {
     const recovered = !!signal.textContent;
     signal.textContent = '';
-    if (!recovered && JSON.stringify(rows) === JSON.stringify(batch)) return;
-    rows = batch;
+    const signature = JSON.stringify(batch);
+    if (!recovered && signature === lastBatch) return;
+    lastBatch = signature;
+    rows = detail ? timedActions(batch.map(row => ({ ...row, at: Math.max(0, Date.parse(row.timestamp) - start),
+      estimated: run.headless && row.stepMs > 0, received: row.received == null ? null : row.received - start }))) : batch;
     if (following()) showActivity(data, rows);
   }, () => { summary.textContent = signal.textContent = 'Action feed unavailable'; });
   function refresh() {

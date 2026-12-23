@@ -93,6 +93,7 @@ async function timeline(dir, frames, final) {
       const row = actions[e.n - 1];
       requireThat(row && row.received === null, 'Invalid receipt');
       Object.assign(row, { received: at, state: e.state });
+      if (e.stepMs != null) row.stepMs = Math.min(e.stepMs, at - row.at);
     } else if (e.progress != null) points.push({ at, progress: e.progress, actions: e.actions, cost: e.cost });
     else if ('cost' in e) usage.push({ at, cost: e.cost, tokens: e.tokens });
   }

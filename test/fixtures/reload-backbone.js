@@ -10,3 +10,7 @@ export async function createHeadlessPool() {
     };
   } };
 }
+
+export const inputProfile = () => ({ controls: [], menu: false });
+export const planGestures = (_target, actions) => actions.map(action =>
+  ({ type: 'gesture', ms: action.type === 'screenshot' ? 0 : action.ms ?? 100 }));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveTimeline } from '../web/live-timeline.js';
-import { actionTime, clock } from '../web/watch.js';
+import { actionTime, clock, stepTime, timedActions } from '../web/watch.js';
 
 test('live seeks hold the frame, counts and receipts while new data arrives', () => {
   const timeline = new LiveTimeline();
@@ -67,4 +67,52 @@ test('action timestamps are elapsed durations, with a separate player clock', ()
   assert.equal(actionTime(3600000), '1h 0m 0s');
   assert.equal(actionTime(NaN), 'Unknown');
   assert.equal(clock(121500), '00:02:01');
+  assert.equal(stepTime(121500), '02:01.50');
+  assert.equal(stepTime(3600045), '01:00:00.04');
+});
+
+test('individual action jumps require pause and keep the live edge paused', () => {
+  const t = new LiveTimeline();
+  for (const n of [100, 220, 350]) t.append(n, Uint8Array.of(n));
+  t.seekAction(220);
+  assert.equal(t.at, 350);
+  t.toggle();
+  t.seekAction(240);
+  assert.equal(t.at, 240);
+  assert.equal(t.current.at, 220);
+  for (const at of [0, NaN, 351]) t.seekAction(at);
+  assert.equal(t.at, 240);
+  t.seekAction(350);
+  t.append(500, Uint8Array.of(4));
+  assert.equal(t.mode, 'paused');
+  assert.equal(t.at, 350);
+  t.toggle();
+  t.seekAction(100);
+  assert.equal(t.at, 350);
+});
+
+test('captured steps and same-time turns retain distinct seek targets', () => {
+  const rows = [
+    { n: 1, turn: 2, at: 100, type: 'move', stepMs: 0 },
+    { n: 2, turn: 2, at: 100, type: 'click', stepMs: 65 },
+    { n: 3, turn: 3, at: 100, type: 'wait', stepMs: 0 }
+  ];
+  const steps = timedActions(rows);
+  assert.deepEqual(steps.map(row => [row.turn, row.seekAt]), [[2,100], [2,165], [3,100]]);
+  assert.ok(steps.every(row => !row.estimated && row.at === 100));
+  assert.ok(rows.every(row => !('seekAt' in row)));
+});
+
+test('legacy grouping uses exact timestamps and bounds estimated times by samples and receipts', () => {
+  const rows = [
+    { n: 1, type: 'move', at: 1000, received: 1470 },
+    { n: 2, type: 'wait', ms: 400, at: 1000, received: 1470 },
+    { n: 3, type: 'click', at: 1000, stepMs: 450, received: 1470 },
+    { n: 4, type: 'wait', ms: 500, at: 1000, received: 1470 },
+    { n: 5, type: 'move', at: 1480, received: null }
+  ];
+  const steps = timedActions(rows);
+  assert.deepEqual(steps.map(r => r.turn), [1,1,1,1,2]);
+  assert.deepEqual(steps.map(r => r.seekAt), [1000,1050,1450,1460,1480]);
+  assert.deepEqual(steps.map(r => r.estimated), [false,true,false,true,false]);
 });

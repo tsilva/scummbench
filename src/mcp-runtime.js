@@ -3,6 +3,7 @@ import path from 'node:path';
 import { McpClient, textResult } from './process.js';
 import { root } from './contracts.js';
 import { usageReporter } from './codex-usage.js';
+import { actionReplies } from './action-replies.js';
 import { playerConnection } from './player-mcp.js';
 import { SetupError } from './local-run.js';
 import { gitRevision } from './backend.js';
@@ -40,6 +41,7 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
   // The trusted host selects the player checkout. HTTP callers cannot supply
   // a rollout, environment, filesystem path or accounting metadata.
   const player = playerConnection();
+  const replies = actionReplies();
   const collector = () => usageReporter({ directory: path.join(playerDir, '.local/usage-scopes') });
   let report = playerDir && collector();
   let accounting = Promise.resolve();
@@ -68,8 +70,8 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
       const nextCatalog = await next.request('tools/list');
       const nextStatus = textResult(await next.call('status'));
       requireThat(nextStatus.scummbench?.mediated === true && nextStatus.scummbench?.results_owner === 'scummbench', 'ScummBench mediation is required.');
-      requireThat(['mouse', 'keyboard'].every(name => nextStatus.capabilities?.includes(name)),
-        'This ScummWEB installation lacks stateful input. Select a compatible driver and reconnect.');
+      requireThat(nextStatus.inputVersion === 2 && ['mouse', 'keyboard'].every(name => nextStatus.capabilities?.includes(name)),
+        'This ScummWEB installation lacks gesture protocol v2. Select a compatible driver and reconnect.');
       requireThat(!nextCatalog.nextCursor, 'Paginated tool discovery requires a new host connection.');
       if (catalog) requireThat(contract(catalog) === contract(nextCatalog) && handshake.protocolVersion === nextHandshake.protocolVersion,
         'MCP tool schemas or protocol changed; reconnect this server through the host.');
@@ -157,12 +159,17 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
           // A start may need a status poll and an initial capture. Charge the
           // public call once and keep the internal marker out of client control.
           let first = true;
-          result = await player.call(name, parameters, (tool, args) => {
+          const submit = () => player.call(name, parameters, (tool, args) => {
             const meta = first ? { ...request.params._meta } : { 'scummbench.dev/followup': true };
             if (first) delete meta['scummbench.dev/followup'];
             first = false;
             return pass({ ...request, params: { name: tool, arguments: args, ...(Object.keys(meta).length && { _meta: meta }) } });
           }, reload);
+          if (name === 'act') result = await replies.execute(request.id, parameters, submit);
+          else {
+            if (name === 'session' && ['start', 'close', 'reload'].includes(parameters?.operation)) replies.discard();
+            result = await submit();
+          }
         }
       }
       send({ jsonrpc: '2.0', id: request.id, result });

@@ -41,6 +41,12 @@ export class LiveTimeline {
     this.mode = this.at === this.end ? 'live' : 'paused';
   }
 
+  seekAction(at) {
+    if (this.mode !== 'paused' || !Number.isFinite(at) || at < this.start || at > this.end) return;
+    // Selecting the newest action must not resume a paused stream.
+    this.at = at;
+  }
+
   toggle() {
     this.mode = this.mode === 'paused' ? 'playing' : 'paused';
   }

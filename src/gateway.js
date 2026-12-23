@@ -72,12 +72,12 @@ export async function serve(argv) {
       await appendFile(path.join(selected.directory, 'mcp.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
       if (event.type === 'mcp_request' && event.method === 'tools/call') {
         selected.usage.tool_calls++;
-        if (event.params?.name === 'observe') selected.usage.observations++;
         if (event.params?.name === 'act' && Array.isArray(event.params.arguments?.actions)) {
           selected.usage.submitted_actions += event.params.arguments.actions.length;
-          selected.usage.observations += event.params.arguments.actions.filter(a => a?.type === 'screenshot').length;
         }
       }
+      if (event.type === 'mcp' && ['observe', 'act'].includes(event.params?.name))
+        selected.usage.observations += event.result.content.filter(b => b.type === 'image').length;
       if ((event.type === 'mcp' && event.result?.isError) || event.type === 'mcp_error') selected.usage.tool_errors++;
     });
     return tail;
@@ -186,7 +186,7 @@ export async function serve(argv) {
           const auto = player && report?.provider === 'openai' && Number.isSafeInteger(report.sequence) && report.sequence > 0;
           const rates = prices ?? (auto ? openaiPrices : null);
           if (player) { meter = createMeter(rates); batches = 0; sequence = report?.sequence; }
-          run = { schema_version: 1, kind: 'interactive_mcp', runtime: 'headless', run_id: runId, directory,
+          run = { schema_version: 1, kind: 'interactive_mcp', runtime: 'headless', input_version: 2, run_id: runId, directory,
             game_id: game, started_at: new Date().toISOString(),
             status: 'in_progress', official_eligible: false, track: 'unspecified', results_owner: 'scummbench',
             usage: { tool_calls: 0, tool_errors: 0, observations: 0, submitted_actions: 0 },

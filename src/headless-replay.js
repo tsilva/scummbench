@@ -10,6 +10,7 @@ import { cleanEnv } from './process.js';
 import { frameMs } from './recording.js';
 import { packageReplay } from './replay.js';
 import { hash } from '../web/replay-model.js';
+import { headlessSchedule } from './headless-timing.js';
 
 // Agent thinking time is outside the engine clock. Align each submitted
 // batch with its frozen observation and its receipt with the following one.
@@ -20,8 +21,10 @@ export function headlessTimeline(entry, recording, trajectory) {
     && checks.every((row, i) => row[0] === i + 1 && Number.isSafeInteger(row[1]) && (!i || row[1] >= checks[i - 1][1]))
     && checks.at(-1)[1] - checks[0][1] === elapsed, 'Invalid engine clock');
   const frames = [], actions = [];
-  let batch;
+  const schedule = headlessSchedule();
+  let batch, turn = 0;
   for (const row of trajectory) {
+    if (row.type === 'decision') turn++;
     if (row.type === 'decision' && row.decision.type === 'act') {
       requireThat(!batch && frames.length && Array.isArray(row.decision.actions) && row.decision.actions.length > 0
         && row.decision.actions.length <= 32, 'Invalid batch');
@@ -30,17 +33,19 @@ export function headlessTimeline(entry, recording, trajectory) {
     if (row.type !== 'observation') continue;
     const previous = frames.at(-1);
     const held = previous && row.tick === previous.tick && previous.sha256 === row.image?.sha256
-      && batch?.every(a => a.type === 'screenshot' || (a.type === 'wait' && a.ms === 0));
+      && batch?.every(a => a.type === 'screenshot' || a.mode === 'menu' || (a.type === 'key' && a.duration === 0) || (a.type === 'wait' && a.ms === 0));
     requireThat(Number.isSafeInteger(row.tick) && frames.length <= 10000 && (held || row.tick > (previous?.tick ?? 0)) && row.tick <= tick
       && typeof row.image.sha256 === 'string' && hash.test(row.image.sha256), 'Invalid frame');
     const at = checks[row.tick - 1][1] - checks[0][1];
-    for (const { type, x, y, ms, buttons } of batch ?? []) {
+    const offsets = batch && schedule(batch)(at - previous.at);
+    for (const [index, { type, x, y, ms, buttons, from_x, from_y }] of (batch ?? []).entries()) {
       requireThat(['keyboard', 'screenshot', 'key'].includes(type)
         || (type === 'mouse' && Number.isInteger(buttons) && buttons >= 0 && buttons <= 7
           && ((x === undefined && y === undefined) || (Number.isFinite(x) && Number.isFinite(y)))) || (type === 'wait' && Number.isSafeInteger(ms) && ms >= 0 && ms <= 10000)
+        || (type === 'drag' && [x, y, from_x, from_y].every(Number.isFinite))
         || (['click', 'move'].includes(type) && Number.isFinite(x) && Number.isFinite(y)), 'Invalid headless action');
-      actions.push({ n: actions.length + 1, type, at: previous.at, received: at, state: 'replayed',
-        ...(type === 'wait' ? { ms } : x === undefined ? {} : { x, y }), ...(type === 'mouse' && { buttons }) });
+      actions.push({ n: actions.length + 1, turn, type, at: previous.at, stepMs: offsets[index], received: at, state: 'replayed',
+        ...(type === 'wait' ? { ms } : x === undefined ? {} : { x, y }), ...(type === 'drag' && { from_x, from_y }), ...(type === 'mouse' && { buttons }) });
     }
     batch = null;
     if (!held) frames.push({ tick: row.tick, sha256: row.image.sha256, at });
@@ -115,7 +120,7 @@ export async function renderHeadless(entry) {
   const { directory, game, id, started, target } = entry;
   const trace = await boundedFile(path.join(directory, 'recording.json'), 64 * 1024 * 1024);
   const events = await boundedFile(path.join(directory, 'trajectory.jsonl'), 32 * 1024 * 1024);
-  const key = digest(JSON.stringify([1, id, game, started, entry.agent, digest(trace), digest(events)]));
+  const key = digest(JSON.stringify([2, id, game, started, entry.agent, digest(trace), digest(events)]));
   const file = mode => path.join(directory, '.' + mode + '-' + key + '.scummreplay');
   const cached = async mode => {
     const stat = await lstat(file(mode)).catch(() => null);

@@ -92,7 +92,7 @@ export function recording(directory, identity) {
       for (const { timestamp, state, ...action } of rows) append({ at: offset(timestamp), action });
     },
     finish(rows, timestamp) {
-      for (const { n, state } of rows) append({ at: offset(timestamp), n, state });
+      for (const { n, state, stepMs } of rows) append({ at: offset(timestamp), n, state, stepMs });
     },
     usage(event) {
       const tokens = Array.isArray(event.calls) ? ['input_tokens', 'cached_input_tokens', 'output_tokens']
