@@ -154,7 +154,11 @@ export function actionFeed(recorder) {
     });
     recorder?.submit(rows);
     recent.push(...rows.slice(-32));
-    if (recent.length > 80) recent.splice(0, recent.length - 80);
+    // Keep complete turns so the oldest selectable path has its start.
+    while (recent.length > 80) {
+      const next = recent.findIndex(row => row.turn !== recent[0].turn);
+      recent.splice(0, next > 0 ? next : recent.length - 80);
+    }
     batches.set(request, { rows, requestId });
     if (batches.size > 256) batches.delete(batches.keys().next().value);
   }
@@ -191,7 +195,7 @@ export function actionFeed(recorder) {
     });
     recorder?.finish(batch, event.timestamp);
   }
-  function completeStep(offsets = [], states, stoppedMs) {
+  function completeStep(offsets = [], states, stoppedMs, received) {
     // MCP supplies journal outcomes. The separate diagnostic runner
     // only reports an observation after completing the whole batch.
     const batch = batches.get(undefined)?.rows;
@@ -201,6 +205,7 @@ export function actionFeed(recorder) {
       row.state = !states || states[i] === 'executed' ? 'done' : states[i];
       if (row.state === 'stopped' && row.type === 'wait') row.ms = stoppedMs;
       if (offsets[i] != null) row.stepMs = offsets[i];
+      if (received != null) row.received = received;
     }
   }
   return { recent, submit, sample, finish, completeStep };

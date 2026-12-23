@@ -77,7 +77,11 @@ export function through(list, time) {
 
 export function position(r, time) {
   const count = through(r.actions, time);
-  const recent = r.actions.slice(Math.max(0, count - 80), count).reverse()
+  let first = Math.max(0, count - 80);
+  if (first && r.actions[first].turn != null) {
+    while (first < count && r.actions[first].turn === r.actions[first - 1].turn) first++;
+  }
+  const recent = r.actions.slice(first, count).reverse()
     .map(row => row.received > time ? { ...row, state: 'submitted' } : row);
   return { count, recent, progress: r.points[through(r.points, time) - 1]?.progress,
     cost: r.usage[through(r.usage, time) - 1]?.cost };

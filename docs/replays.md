@@ -15,10 +15,10 @@ observations cannot be converted into continuous recordings.
 2. Select **Open replay file** to review a `.scummreplay` package locally in
    your browser. This works on the public viewer too. Selecting a file never
    sends it to the server.
-3. Pause and select an individual action to jump to its time. Turns start
-   expanded and the selected action stays highlighted while paused. Select a
-   turn number for its [action diagram](results-page.md) and step controls.
-   Pointers use the recorded outcomes at each step's time. The list shows
+3. Select an action to pause at its time. The list and image highlight that
+   action and every subsequent action in the same turn. Select a
+   turn header to pause and restore its full [action diagram](results-page.md).
+   During playback, each turn's path shrinks as steps finish. The list shows
    when receipts arrived, which can be later than the action itself.
    You can also scrub, change speed or select a milestone. Previous and
    next move between submission times.

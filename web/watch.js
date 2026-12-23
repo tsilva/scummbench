@@ -77,18 +77,44 @@ function appendAction(target, row) {
     element('span', '', description(row)), time, receipt);
 }
 
+// A step starts at seekAt. Retire it at the next step or at the receipt,
+// never just because multiple unsampled submissions have the same timestamp.
+export function completedSteps(rows, at) {
+  const last = rows.at(-1);
+  if (at >= (last.received ?? last.seekAt) && last.state !== 'submitted') return rows.length;
+  let first = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.seekAt <= at && (row.state !== 'submitted' || row.stepMs != null || row.received != null)) first = i;
+  }
+  return first;
+}
+
 // The list is chronological within each turn, newest turn first. Keep
 // the paused list available after a jump so adjacent steps are still usable.
 export function actionLog(log, jump) {
   const groups = new Map();
-  let shown, pinned, current, paused, start, end, inspecting;
+  let shown, pinned, pinnedAt, current, start, end, inspecting, position, wholeTurn;
+  // Share one range between the row mask and the screen. Reuse it across
+  // frames until the first visible action or the source turn changes.
+  let source, offset;
+  function highlight(items, first = 0) {
+    if (source === items && offset === first) return;
+    source = items;
+    offset = first;
+    update.selection = first ? items.slice(first) : items;
+  }
   const available = row => row && row.seekAt >= start && row.seekAt <= end;
   function select(row, diagram = false) {
-    if (!available(row)) return;
+    if (!row || start > end) return;
     pinned = row;
+    wholeTurn = diagram;
+    // History may predate the first buffered frame. Keep the screen still
+    // and make the diagram accessible without inventing a seek target.
+    pinnedAt = available(row) ? row.seekAt : position;
     inspecting = groups.get(row.turn);
-    update.turn = diagram ? inspecting.items : null;
-    jump(row.seekAt);
+    highlight(inspecting.items, diagram ? 0 : inspecting.items.indexOf(row));
+    jump(pinnedAt);
   }
   const steps = element('div', 'turn-steps');
   const prev = element('button', '', '‹'), next = element('button', '', '›');
@@ -119,25 +145,31 @@ export function actionLog(log, jump) {
       return;
     }
     if (!group.buttons) {
-      group.buttons = items.map(row => {
+      group.buttons = items.map((row, index) => {
         const li = element('li', ''), button = element('button', '');
         appendAction(button, row);
         button.onclick = () => select(row);
         li.append(button);
         list.append(li);
-        return { button, row };
+        return { button, row, index };
       });
     }
     for (const entry of group.buttons) {
       const { button, row } = entry;
-      const mode = !paused ? 'playing' : !available(row) ? 'unavailable' : 'ready';
+      const mode = start > end ? 'waiting' : available(row) ? 'ready' : 'outside';
       if (entry.mode !== mode) {
         entry.mode = mode;
-        button.disabled = mode !== 'ready';
-        button.title = !paused ? 'Pause to jump to this action' : mode === 'unavailable' ? 'Outside available footage'
-          : 'Jump to ' + stepTime(row.seekAt) + (row.estimated ? ' (estimated)' : '');
+        button.disabled = mode === 'waiting';
+        button.title = mode === 'waiting' ? 'Waiting for first frame' : mode === 'outside'
+          ? 'Show remaining actions on the current frame'
+          : 'Pause and show actions from ' + stepTime(row.seekAt) + (row.estimated ? ' (estimated)' : '');
       }
-      const selected = !update.turn && row.n === current?.n;
+      const included = update.selection ? source === items && entry.index >= offset : row.n === current?.n;
+      if (entry.included !== included) {
+        entry.included = included;
+        button.setAttribute('aria-pressed', included);
+      }
+      const selected = included && row.n === current?.n && !wholeTurn;
       if (entry.selected !== selected) {
         entry.selected = selected;
         if (selected) button.setAttribute('aria-current', 'time');
@@ -166,11 +198,11 @@ export function actionLog(log, jump) {
         const details = element('details', ''), summary = element('summary', ''), list = element('ol', '');
         const map = element('button', 'turn-map');
         map.setAttribute('aria-label', 'Show action diagram for turn ' + turn);
-        map.append(element('b', '', 'Turn ' + turn), iconPath('M6 6h11a4 4 0 0 1 0 8H7a3 3 0 0 0 0 6h11m-3-3 3 3-3 3M8 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0'));
+        summary.append(map);
         map.onclick = event => {
           event.preventDefault();
           details.open = true;
-          select(group.items.findLast(available), update.turn !== group.items);
+          select(group.items.findLast(available) ?? group.items.at(-1), true);
         };
         group = { details, summary, list, map };
         details.open = true;
@@ -192,25 +224,31 @@ export function actionLog(log, jump) {
       group.list.replaceChildren();
       group.list.style.setProperty('--actions', items.length);
       const failed = items.filter(row => row.state === 'failed' || row.state === 'error').length;
-      group.summary.replaceChildren(group.map,
+      group.map.replaceChildren(element('b', '', 'Turn ' + turn),
+        iconPath('M6 6h11a4 4 0 0 1 0 8H7a3 3 0 0 0 0 6h11m-3-3 3 3-3 3M8 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0'),
         element('small', '', items.length + (items.length === 1 ? ' action' : ' actions')),
         ...(failed ? [element('span', 'issue', failed + ' failed')] : []),
         element('time', '', actionTime(items[0].at)));
     }
   }
 
-  function update(rows, at, isPaused, first, last) {
-    if (pinned && (!isPaused || pinned.seekAt !== at || at < first || at > last)) {
-      pinned = inspecting = update.turn = null;
+  function update(rows, at, isPaused, first, last, preview = false) {
+    position = at;
+    if (pinned && (!isPaused || pinnedAt !== at || at < first || at > last)) {
+      pinned = inspecting = null;
+      wholeTurn = false;
       steps.remove();
     }
     if (!pinned && shown !== rows) {
       shown = rows;
       populate(rows);
     }
-    paused = isPaused;
     start = first;
     end = last;
+    if (!pinned) {
+      const items = isPaused ? null : groups.get(shown.at(-1)?.turn)?.items;
+      highlight(items, items && !preview ? completedSteps(items, at) : 0);
+    }
     // Playback and pointers also follow actions scrolled out of view.
     const previous = current;
     current = pinned;
@@ -224,12 +262,12 @@ export function actionLog(log, jump) {
       groups.get(current?.turn)?.details.setAttribute('data-current', '');
     }
     for (const group of groups.values()) {
-      const disabled = !group.items.some(available);
+      const disabled = first > last;
       if (group.map.disabled !== disabled || !group.map.title) {
         group.map.disabled = disabled;
-        group.map.title = disabled ? 'Outside available footage' : 'Pause and show the turn diagram';
+        group.map.title = disabled ? 'Waiting for first frame' : 'Pause and show the turn diagram';
       }
-      const mapped = group.items === update.turn;
+      const mapped = inspecting === group && wholeTurn;
       if (group.mapped !== mapped) {
         group.mapped = mapped;
         group.map.setAttribute('aria-pressed', mapped);
@@ -240,9 +278,10 @@ export function actionLog(log, jump) {
       const { details, items, list } = inspecting;
       if (steps.parentElement !== details) details.insertBefore(steps, list);
       const index = items.indexOf(pinned);
-      prev.disabled = !available(items[index - 1]);
-      next.disabled = !available(items[index + 1]);
-      const label = update.turn ? 'Dashed links · Solid drags' : (index + 1) + ' of ' + items.length + ' · ' + description(pinned);
+      prev.disabled = index === 0;
+      next.disabled = index === items.length - 1;
+      const label = !available(pinned) ? 'Turn footage unavailable · Current frame'
+        : wholeTurn ? 'Dashed links · Solid drags' : (index + 1) + ' of ' + items.length + ' · ' + description(pinned);
       if (caption.textContent !== label) caption.textContent = label;
     }
     return current;

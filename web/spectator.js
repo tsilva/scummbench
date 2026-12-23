@@ -85,9 +85,10 @@ function watch(item, detail, select) {
     return poller;
   }
 
-  let stopped = false, drawing = false, shownImage, wantedImage, connected;
+  let stopped = false, drawing = false, shownImage, wantedImage, connected, previewUntil = 0;
   function placeMarker() {
-    if (shownImage && detail) overlay(highlighted, updateLog.turn, video.width, video.height);
+    if (!shownImage || !detail) return;
+    overlay(highlighted, updateLog.selection, video.width, video.height, timeline.mode !== 'paused');
   }
   function following() { return !timeline || timeline.mode === 'live'; }
   function health() {
@@ -125,7 +126,9 @@ function watch(item, detail, select) {
   function showActivity(metrics, batch) {
     const previous = highlighted;
     if (detail) {
-      highlighted = updateLog(batch, timeline.at, timeline.mode === 'paused', timeline.current ? timeline.start : Infinity, timeline.end);
+      // Fast turns can finish between polls. Preview the full path first.
+      highlighted = updateLog(batch, timeline.at, timeline.mode === 'paused',
+        timeline.current ? timeline.start : Infinity, timeline.end, following() && timeline.at < previewUntil);
       placeMarker();
     }
     if (shownData === metrics && shownRows === batch && previous === highlighted) return;
@@ -175,11 +178,14 @@ function watch(item, detail, select) {
     render();
   }, () => { connected = false; health(); });
   let lastBatch;
-  const actions = poll('actions', detail ? 500 : 1500, batch => {
+  const actions = poll('actions', detail ? 125 : 1500, batch => {
     const recovered = !!signal.textContent;
     signal.textContent = '';
     const signature = JSON.stringify(batch);
     if (!recovered && signature === lastBatch) return;
+    if (timeline && following() && lastBatch != null && batch.at(-1)?.turn !== rows.at(-1)?.turn) {
+      previewUntil = elapsed() + 125;
+    }
     lastBatch = signature;
     rows = detail ? timedActions(batch.map(row => ({ ...row, at: Math.max(0, Date.parse(row.timestamp) - start),
       estimated: run.headless && row.stepMs > 0, received: row.received == null ? null : row.received - start }))) : batch;

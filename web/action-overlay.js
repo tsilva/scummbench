@@ -8,7 +8,7 @@ function svg(tag, attrs) {
 
 // Coordinates refer to the recorded frame. The intervening mouse path is
 // unknown. Only a drag has both a recorded start and a recorded end.
-export function actionPlan(rows, width, height) {
+export function actionPlan(rows, width, height, { planned = false } = {}) {
   const stops = new Map(), segments = [], events = [];
   const inside = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < width && y < height;
   let previous;
@@ -19,7 +19,8 @@ export function actionPlan(rows, width, height) {
     const { x, y, from_x, from_y, type } = row;
     const confirmed = row.state === 'done' || row.state === 'replayed';
     const spatial = ['click', 'move', 'mouse', 'drag'].includes(type);
-    if (!confirmed || !spatial || !inside(x, y) || (type === 'drag' && !inside(from_x, from_y))) {
+    if (!(confirmed || (planned && row.state === 'submitted')) || !spatial
+        || !inside(x, y) || (type === 'drag' && !inside(from_x, from_y))) {
       events.push(row);
       if (spatial) previous = null;
       continue;
@@ -73,6 +74,7 @@ function pointer(rows, width, height, diagram) {
   else if (!move) icon.append(svg('path', { d: 'M3 10h3M5 4l2 2m4-5v4m7-1-3 3m-9 8-3 2',
     stroke: 'var(--green)', 'stroke-width': 2.5 }));
   const badge = element('span', 'action-badge');
+  if (row.state === 'submitted') badge.dataset.pending = '';
   if (diagram) {
     const ids = rows.length > 3 ? '#' + rows[0].n + ' +' + (rows.length - 1) : rows.map(r => '#' + r.n).join(' · ');
     badge.append(element('b', '', ids));
@@ -89,30 +91,31 @@ function pointer(rows, width, height, diagram) {
 }
 
 export function actionOverlay(layer, recording) {
-  let last, w, h;
-  return (current, turn, width, height) => {
-    const selected = turn || current;
-    if (selected === last && w === width && h === height) return;
-    last = selected; w = width; h = height;
+  let last, w, h, playing;
+  return (current, diagram, width, height, running = false) => {
+    const selected = diagram ?? current;
+    if (selected === last && w === width && h === height && playing === running) return;
+    last = selected; w = width; h = height; playing = running;
     layer.replaceChildren();
-    if (!selected || !width || !height) return;
-    // Replays know the eventual outcome even when the playback clock is
-    // between a step and its batch receipt. Leave the timed log untouched.
-    const rows = turn || [current];
-    const recorded = recording ? rows.map(row => recording[row.n - 1]) : rows;
-    const { stops, segments, events } = actionPlan(recorded, width, height);
+    if (!selected || !width || !height || diagram?.length === 0) return;
+    // Inspecting a replay can show the recorded outcome before its receipt.
+    // Playback follows the timed states in the list instead.
+    const rows = diagram ?? [current];
+    const recorded = recording && !running ? rows.map(row => recording[row.n - 1]) : rows;
+    const { stops, segments, events } = actionPlan(recorded, width, height, { planned: !!diagram });
     if (segments.length) layer.append(route(segments, width, height));
-    for (const rows of stops) layer.append(pointer(rows, width, height, turn));
+    for (const rows of stops) layer.append(pointer(rows, width, height, diagram));
     if (events.length) {
       const strip = element('div', 'action-events');
       for (const row of events) {
         const ok = row.state === 'done' || row.state === 'replayed';
         const event = element('span', 'action-badge');
-        if (turn) event.append(element('b', '', '#' + row.n));
+        if (row.state === 'submitted') event.dataset.pending = '';
+        if (diagram) event.append(element('b', '', '#' + row.n));
         event.append(actionIcon(row.type));
-        if (!turn || events.length <= 4 || !ok) {
+        if (!diagram || events.length <= 4 || (!ok && row.state !== 'submitted')) {
           const label = row.type === 'wait' || row.type === 'wait_ticks' ? description(row) : actionName(row);
-          event.append(element('span', '', ok ? label : label + ' · ' + row.state));
+          event.append(element('span', '', ok || (diagram && row.state === 'submitted') ? label : label + ' · ' + row.state));
         }
         strip.append(event);
       }

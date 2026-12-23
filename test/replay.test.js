@@ -15,6 +15,14 @@ import { exportReplay } from '../src/replay.js';
 import { initializeCatalog, publishReplay, replayTransport } from '../src/replay-upload.js';
 import { validateReplay, position, publishedReplays, openPublished, replayBase } from '../web/replay-model.js';
 
+test('the replay history limit never cuts the beginning off a turn', () => {
+  const actions = Array.from({ length: 90 }, (_, i) => ({ n: i + 1, turn: Math.floor(i / 30) + 1, at: i }));
+  const { count, recent } = position({ actions, points: [], usage: [] }, 90);
+  assert.equal(count, 90);
+  assert.equal(recent.length, 60);
+  assert.equal(recent.at(-1).n, 31);
+});
+
 const makeDir = async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bench-replay-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

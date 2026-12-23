@@ -124,12 +124,25 @@ turn numbers count submissions. Failed, skipped and uncertain gestures keep
 their numbers. See [action outcomes](agent-protocol.md#action-log-and-recovery)
 for the separate execution counts.
 
-Select **Turn** and its number to pause and inspect that turn. The numbers
-on the image match the action list. A green pointer marks a click, a light
+During playback, the viewer shows the whole path when a turn arrives.
+Amber numbers mark submitted actions awaiting confirmation. Each step
+stays visible until the next step starts or the turn finishes. When step
+timing is unavailable, several steps may clear together.
+
+Select a turn header, including the count or time, to pause and highlight
+every action in the turn. The chevron only expands or collapses the list.
+Select any action during playback or while paused to highlight that step
+and the rest of its turn. A brighter stripe marks the chosen step. Only
+the highlighted actions appear on the image. Select the header again to
+restore the full path. If the selection predates the buffered footage,
+the viewer labels the diagram and keeps the current frame in place.
+
+The numbers on the image match the action list. A green pointer marks a click, a light
 pointer marks a move and a hand marks a drag destination. A solid line
 connects the endpoints of a drag. Dashed arrows show the order of positions
-without claiming the mouse followed that path. Actions without a confirmed
-position appear along the edge. Key names and typed text stay private.
+without claiming the mouse followed that path. Actions without coordinates
+and failed or skipped inputs appear along the edge. Key names and typed
+text stay private.
 Use the arrows inside the turn to step through individual actions, including
 those that share a frame. Resume or scrub to leave the diagram.
 
@@ -137,7 +150,6 @@ those that share a frame. Resume or scrub to leave the diagram.
 image. **Clean** shows it edge to edge without scanlines. Pointers and
 diagrams stay sharp in both modes. Neither mode alters the recording.
 
-Pause and select an action to jump to its elapsed time without resuming.
 The list stays in place so you can compare nearby actions. Live jumps are
 limited to the footage buffered in this tab. An ≈ marks an estimated time,
 including steps mapped onto a compressed headless preview. Several actions

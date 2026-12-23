@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionLog, watchView } from '../web/watch.js';
+import { actionLog, completedSteps, timedActions, watchView } from '../web/watch.js';
 import { actionOverlay, actionPlan } from '../web/action-overlay.js';
 
 // Exercise the viewer without a game, a browser dependency or a real clock.
@@ -70,16 +70,16 @@ test('live and replay rows mount near the viewport and keep playback independent
   intersect(latest, true);
   assert.equal(buttons(latest).length, 10);
   const last = buttons(latest).at(-1);
-  assert.equal(last.disabled, true);
-  assert.equal(last['aria-current'], 'time');
+  assert.equal(last.disabled, false);
+  assert.equal(last['aria-pressed'], false);
   update(structuredClone(rows), 80, true, 61, 80);
   assert.equal(buttons(latest).at(-1), last);
   assert.equal(last.disabled, false);
   intersect(latest, false);
   intersect(earlier, true);
   assert.equal(buttons(latest).length, 0);
-  assert.equal(buttons(earlier)[0].disabled, true);
-  assert.equal(buttons(earlier)[0].title, 'Outside available footage');
+  assert.equal(buttons(earlier)[0].disabled, false);
+  assert.equal(buttons(earlier)[0].title, 'Show remaining actions on the current frame');
   assert.equal(update(rows, 80, true, 61, 80).n, 80);
   buttons(earlier)[2].onclick();
   assert.equal(jump, 62);
@@ -125,25 +125,118 @@ test('turn selection pauses at an available step, allows equal-time jumps and cl
   const rows = [100, 200, 200].map((seekAt, i) => ({ n: i + 1, turn: 1, at: 100, seekAt, type: 'click', state: 'done' }));
   update(rows, 250, false, 150, 300);
   const details = log.children[0], map = details.children[0].children[0];
+  assert.equal(map.children.at(-2).textContent, '3 actions');
+  assert.equal(map.children.at(-1).textContent, '0s');
   intersect(details, true);
   map.onclick({ preventDefault() {} });
   assert.equal(update([], 200, true, 150, 300).n, 3);
-  assert.deepEqual(update.turn, rows);
+  assert.deepEqual(update.selection, rows);
   const [prev, , next] = details.children[1].children;
   prev.onclick();
   assert.equal(update([], 200, true, 150, 300).n, 2);
-  assert.equal(update.turn, null);
-  assert.ok(prev.disabled);
+  assert.deepEqual(update.selection, rows.slice(1));
+  assert.equal(prev.disabled, false);
   next.onclick();
   assert.equal(update([], 200, true, 150, 300).n, 3);
   assert.deepEqual(jumps, [200, 200, 200]);
   map.onclick({ preventDefault() {} });
   update(rows, 200, false, 150, 300);
-  assert.equal(update.turn, null);
+  assert.deepEqual(update.selection, []);
   assert.equal(details.children.length, 2);
   update(rows, 400, false, 350, 450);
-  assert.ok(map.disabled);
+  assert.equal(map.disabled, false);
+  map.onclick({ preventDefault() {} });
+  assert.equal(jumps.at(-1), 400);
+  update([], 400, true, 350, 450);
+  assert.deepEqual(update.selection, rows);
+  assert.match(details.children[1].children[1].textContent, /footage unavailable/);
+  assert.equal(map['aria-pressed'], true);
+  map.onclick({ preventDefault() {} });
+  assert.deepEqual(update.selection, rows);
   update.stop();
+});
+
+test('one highlighted range drives the row mask and diagram, even outside the live buffer', t => {
+  const { intersect } = viewer(t);
+  const log = new Node(), layer = new Node(), draw = actionOverlay(layer);
+  const rows = [1, 2, 2, 2, 2].map((turn, index) => ({ turn, n: index + 1, state: 'done',
+    type: 'click', x: 10 * (index + 1), y: 30, at: 100, seekAt: 100 }));
+  const update = actionLog(log, at => {
+    assert.equal(at, 500);
+    draw(update(rows, at, true, 400, 500), update.selection, 100, 100);
+  });
+  update(rows, 500, false, 400, 500);
+  const [turn, older] = log.children;
+  for (const details of log.children) intersect(details, true);
+  const buttons = details => details.children.at(-1).children.map(li => li.children[0]);
+  function check(ids) {
+    const active = log.children.flatMap(buttons).filter(button => button['aria-pressed']);
+    assert.deepEqual(active.map(button => button.children[0].textContent), ids);
+    const pins = layer.children.filter(node => node.className === 'action-pin');
+    assert.deepEqual(pins.map(pin => pin.children[1].children[0].textContent), ids);
+    assert.equal(layer.children.length, ids.length + Number(ids.length > 1));
+  }
+  buttons(turn)[1].onclick();
+  check(['#3', '#4', '#5']);
+  assert.equal(buttons(turn)[1]['aria-current'], 'time');
+  intersect(turn, false);
+  intersect(turn, true);
+  check(['#3', '#4', '#5']);
+  turn.children[0].children[0].onclick({ preventDefault() {} });
+  check(['#2', '#3', '#4', '#5']);
+  assert.ok(buttons(turn).every(button => !button['aria-current']));
+  buttons(turn)[3].onclick();
+  check(['#5']);
+  turn.children[1].children[0].onclick();
+  check(['#4', '#5']);
+  buttons(older)[0].onclick();
+  check(['#1']);
+  update.stop();
+});
+
+test('submitted paths stay whole until a later step is sampled or execution is confirmed', t => {
+  viewer(t);
+  const pending = [
+    { type: 'click', x: 10, y: 30 }, { type: 'wait', ms: 500 },
+    { type: 'move', x: 30, y: 10 }, { type: 'click', x: 50, y: 20 }
+  ].map((row, i) => ({ ...row, n: i + 1, turn: 1, at: 100, state: 'submitted' }));
+  const layer = new Node(), draw = actionOverlay(layer);
+  const log = actionLog(new Node(), () => {});
+  const pins = () => layer.children.filter(node => node.className === 'action-pin');
+  const rows = timedActions(pending);
+  const current = log(rows, 1000, false, 0, 1000);
+  draw(current, log.selection, 100, 100, true);
+  assert.equal(pins().length, 3);
+  assert.equal(pins()[0].children[1].dataset.pending, '');
+  assert.equal(layer.children.at(-1).className, 'action-events');
+  assert.equal(completedSteps(rows, 1000), 0);
+  pending[2].stepMs = 600;
+  assert.equal(completedSteps(timedActions(pending), 700), 2);
+  const done = timedActions(pending.map((row, i) => ({ ...row, state: 'done',
+    stepMs: [0, 100, 600, 650][i], received: 800 })));
+  for (const [at, count] of [[100, 3], [199, 3], [200, 2], [700, 2], [750, 1], [800, 0]]) {
+    draw(log(done, at, false, 0, 1000), log.selection, 100, 100, true);
+    assert.equal(pins().length, count);
+    if (at === 750) assert.equal(layer.children.length, 1); // no link to an earlier action
+  }
+  assert.equal(layer.children.length, 0);
+  draw(null, done, 100, 100);
+  assert.equal(pins().length, 3);
+  log.stop();
+});
+
+test('replay path follows the playback clock in both directions before the batch receipt', t => {
+  viewer(t);
+  const done = timedActions([0, 150, 150].map((stepMs, i) => ({ n: i + 1, turn: 1,
+    type: 'click', x: 10 + i, y: 30, at: 100, stepMs, received: 300, state: 'replayed' })));
+  const pending = done.map(row => ({ ...row, state: 'submitted' }));
+  const layer = new Node(), draw = actionOverlay(layer, done);
+  const log = actionLog(new Node(), () => {});
+  for (const [at, count] of [[100, 3], [250, 1], [300, 0], [120, 3]]) {
+    draw(log(at < 300 ? pending : done, at, false, 0, 300), log.selection, 100, 100, true);
+    assert.equal(layer.children.filter(node => node.className === 'action-pin').length, count);
+  }
+  log.stop();
 });
 
 test('overlays use the recorded outcome at step time, scale with the frame and clear on gaps', t => {

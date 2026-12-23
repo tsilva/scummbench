@@ -27,6 +27,13 @@ test('action feed isolates overlapping batches, redacts inputs and bounds histor
   assert.equal(feed.recent.at(-1).n, 104);
 });
 
+test('the live history limit keeps the oldest visible turn intact', () => {
+  const feed = actionFeed();
+  for (let i = 0; i < 3; i++) feed.submit(Array(30).fill({ type: 'click' }), 30 * i, now(), {});
+  assert.equal(feed.recent.length, 60);
+  assert.equal(feed.recent[0].n, 31);
+});
+
 test('same-time submissions remain separate and only matching capture times enter the feed', () => {
   const feed = actionFeed();
   const at = new Date(5000).toISOString();

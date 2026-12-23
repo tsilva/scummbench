@@ -97,7 +97,7 @@ function player(r, src, { source, count } = {}) {
       rows = state.recent.toReversed();
     }
     const current = updateLog(rows, at, video.paused, r.offset, r.duration);
-    overlay(current, updateLog.turn, gap.hidden ? video.videoWidth : 0, video.videoHeight);
+    overlay(current, updateLog.selection, gap.hidden ? video.videoWidth : 0, video.videoHeight, !video.paused);
   }
   play.onclick = video.onclick = () => {
     if (!video.paused) return video.pause();

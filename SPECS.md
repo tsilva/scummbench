@@ -176,10 +176,14 @@ metrics synchronized with playback. Show the game title and run statistics in
 the banner with a link back to the game's runs. In live and replay views,
 group actions by submitted turn, expanded by default, with elapsed times and
 accessible receipt emoji. Load action rows as they approach the visible area
-and keep rendering work bounded as runs grow. While paused, selecting an
-action seeks within available footage and keeps playback paused. Show the
-current gesture and let viewers inspect a turn as a numbered diagram or step
-through its actions. Distinguish drags from inferred links between positions.
+and keep rendering work bounded as runs grow. Selecting an action pauses
+playback, seeks within available footage and highlights that action and
+all later actions in the same turn. Only highlighted steps appear on the
+game screen. Show the whole numbered path when a turn arrives, clearing
+its steps as execution progresses. Selecting a turn header pauses playback,
+highlights every action in that turn and shows the complete diagram.
+Let viewers step through its actions. Distinguish pending gestures from
+confirmed ones and drags from inferred links between positions.
 Keep screen styling optional and separate from captured frames. Distinguish estimated times
 from recorded step times. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block

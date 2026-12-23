@@ -70,7 +70,7 @@ export function headlessLive(directory, agent, run, reclaim = false) {
         const executed = states ? batch.filter((_, i) => states[i] === 'executed') : batch;
         if (stoppedMs != null) executed.push({ duration: stoppedMs });
         const offsets = schedule(executed)(duration, true);
-        activity.completeStep(batch.map((_, i) => offsets[i] ?? duration), states, stoppedMs);
+        activity.completeStep(batch.map((_, i) => offsets[i] ?? duration), states, stoppedMs, submitted + duration);
         batch = null;
       }
     },

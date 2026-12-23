@@ -89,6 +89,7 @@ test('headless sessions stream only their own sanitized activity until closed, t
     first.channel.observe(png('ff'));
     const batch = await (await fetch(first.url + 'actions', options)).json();
     assert.deepEqual(batch.slice(-2).map(row => [row.turn, row.stepMs]), [[4, 0], [4, 125]]);
+    for (const row of batch.slice(-2)) assert.equal(row.received - Date.parse(row.timestamp), 250);
     const burst = first.channel.submit([{ type: 'wait', ms: 100 }, { type: 'click', x: 1, y: 1 },
       { type: 'wait', ms: 10000 }], 4, 5);
     burst(png('30'));

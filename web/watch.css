@@ -40,6 +40,7 @@
 .action-pin[data-right] .action-badge{transform:translateX(-100%)}
 .action-pin[data-top] .action-badge{top:100%;bottom:auto}
 .action-badge b{background:var(--green);color:#12200d;padding:1px 4px;border-radius:4px}
+.action-badge[data-pending] b{background:#ffcf74;color:#211809}
 .action-badge span{padding:1px 4px}
 .action-events{position:absolute;top:5%;left:4%;right:4%;display:flex;gap:4px;flex-wrap:wrap;max-height:25%;overflow:hidden}
 .action-events .action-badge{padding:4px}
@@ -97,7 +98,8 @@
 .watch-log details[data-current] summary{background:linear-gradient(100deg,#1d281a,#161b15);box-shadow:inset 2px 0 var(--green)}
 .watch-log details[data-current] summary :is(b,time){color:var(--green)}
 .watch-log details[data-current] summary::before{border-color:var(--green)}
-.watch-log .turn-map{display:flex;align-items:center;gap:5px;min-height:31px;padding:0;border:0;background:none}
+.watch-log .turn-map{display:flex;flex:1;align-items:center;gap:6px;min-height:31px;padding:0;border:0;background:none;cursor:pointer}
+.watch-log .turn-map :is(small,time){font-size:12px}
 .watch-log .turn-map[aria-pressed=true] svg,.watch-log .turn-map:enabled:hover svg{stroke:var(--green)}
 .watch-log .turn-map[aria-pressed=true] b{text-decoration:underline;text-underline-offset:3px}
 .watch-log .turn-map:disabled svg{opacity:.4}
@@ -109,7 +111,11 @@
 .watch-log ol:empty{height:calc(var(--actions) * var(--action-height) + 3px)}
 .watch-log ol button{display:flex;width:100%;align-items:center;text-align:left;background:none;border:0;color:var(--text);padding:0 10px 0 31px;min-height:var(--action-height);gap:9px;font-size:13px;font-weight:450}
 .watch-log button:disabled{opacity:1}
-.watch-log button[aria-current]{background:#83c65212;color:var(--green)}
+.watch-log ol button:enabled{cursor:pointer}
+.watch-log ol button[aria-pressed=true]{background:#83c6521c;box-shadow:inset 2px 0 #83c65291;color:#d4efc6}
+.watch-log ol button[aria-pressed=true]:hover{background:#83c6522c}
+.watch-log ol button[aria-current]{background:#83c65238;box-shadow:inset 4px 0 var(--green);color:var(--green)}
+.watch-log ol button[aria-current] svg{stroke:currentColor}
 .watch-log button[aria-current] :is(time,small){color:var(--green)}
 .watch-log button small,.watch-log button time{font-size:11px;color:var(--muted)}
 .watch-log button small:first-child{min-width:4ch}
