@@ -173,7 +173,7 @@ test('one highlighted range drives the row mask and diagram, even outside the li
     const active = log.children.flatMap(buttons).filter(button => button['aria-pressed']);
     assert.deepEqual(active.map(button => button.children[0].textContent), ids);
     const pins = layer.children.filter(node => node.className === 'action-pin');
-    assert.deepEqual(pins.map(pin => pin.children[1].children[0].textContent), ids);
+    assert.deepEqual(pins.map(pin => pin.children[1].textContent), ids);
     assert.equal(layer.children.length, ids.length + Number(ids.length > 1));
   }
   buttons(turn)[1].onclick();
@@ -207,7 +207,7 @@ test('submitted paths stay whole until a later step is sampled or execution is c
   const current = log(rows, 1000, false, 0, 1000);
   draw(current, log.selection, 100, 100, true);
   assert.equal(pins().length, 3);
-  assert.equal(pins()[0].children[1].dataset.pending, '');
+  assert.equal(pins()[0].dataset.pending, '');
   assert.equal(layer.children.at(-1).className, 'action-events');
   assert.equal(completedSteps(rows, 1000), 0);
   pending[2].stepMs = 600;
@@ -266,6 +266,30 @@ test('replay path follows the playback clock in both directions before the batch
   log.stop();
 });
 
+test('screen actions pair icons with action numbers and keep descriptions in the list', t => {
+  viewer(t);
+  const layer = new Node(), draw = actionOverlay(layer);
+  const rows = [
+    { type: 'move', x: 10, y: 30, state: 'done' },
+    { type: 'click', x: 20, y: 40, state: 'submitted' },
+    { type: 'wait', ms: 500, state: 'submitted' },
+    { type: 'screenshot', state: 'done' },
+    { type: 'click', x: 30, y: 50, state: 'failed' },
+  ].map((row, i) => ({ ...row, n: i + 1 }));
+  draw(null, rows, 100, 100, true);
+  const [, move, click, events] = layer.children;
+  assert.equal(move.dataset.move, '');
+  assert.equal(click.dataset.pending, '');
+  assert.equal(events.children.length, 3);
+  assert.equal(events.children[0].dataset.pending, '');
+  assert.equal(events.children[2].dataset.issue, '');
+  for (const [index, item] of [move, click, ...events.children].entries()) {
+    assert.equal(item.children.length, 2);
+    assert.ok(item.children[0].viewBox);
+    assert.equal(item.children[1].textContent, '#' + (index + 1));
+  }
+});
+
 test('overlays use the recorded outcome at step time, scale with the frame and clear on gaps', t => {
   viewer(t);
   const row = { n: 1, type: 'click', variant: 'right', x: 80, y: 100, state: 'submitted' };
@@ -278,7 +302,9 @@ test('overlays use the recorded outcome at step time, scale with the frame and c
   const pin = layer.children[0];
   assert.equal(pin.style.left, '25%');
   assert.equal(pin.style.top, '50%');
-  assert.equal(pin.children[1].children[0].textContent, 'Right click');
+  assert.equal(pin.children.length, 2);
+  assert.equal(pin.dataset.pending, undefined);
+  assert.equal(pin.children[1].textContent, '#1');
   assert.equal(row.state, 'submitted');
   replay(row, null, 320, 200);
   assert.equal(layer.children[0], pin);

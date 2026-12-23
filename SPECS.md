@@ -179,7 +179,8 @@ accessible receipt emoji. Load action rows as they approach the visible area
 and keep rendering work bounded as runs grow. Selecting an action pauses
 playback, seeks within available footage and highlights that action and
 all later actions in the same turn. Only highlighted steps appear on the
-game screen. Show the whole numbered path when a turn arrives, clearing
+game screen as numbered icons and connecting arrows. Keep descriptive labels
+in the list. Show the whole path when a turn arrives, clearing
 its steps as execution progresses. In live view, use recent decision intervals
 to extend fast action highlights into idle time. Never advance ahead of
 execution, delay the next turn or change recorded timings. Indicate when
@@ -188,7 +189,9 @@ Selecting a turn header pauses playback,
 highlights every action in that turn and shows the complete diagram.
 Let viewers step through its actions. Distinguish pending gestures from
 confirmed ones and drags from inferred links between positions.
-Keep screen styling optional and separate from captured frames. Distinguish estimated times
+Use a CRT mode switch in the ScummWEB-style settings drawer in the header
+for live games and replays. Remember the choice locally when possible and keep it separate
+from captured frames. Distinguish estimated times
 from recorded step times. Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block
 play or grading. Final results still require independent

@@ -11,40 +11,42 @@
 .watch-state:before{content:'';width:7px;height:7px;border-radius:50%;background:#ffbf69}
 .watch-state.connected:before{background:var(--green)}
 .watch-glass,.action-overlay,.action-route{position:absolute;inset:0}
-.watch-display{display:flex;border-radius:7px;padding:3px;background:#20231e;margin-right:auto}
-.watch-display button{padding:5px 9px;border:0;border-radius:5px;background:none;color:var(--muted);font-size:12px;font-weight:600}
-.watch-display button[aria-pressed=true]{color:#142110;background:var(--green)}
-.watch-detail .watch-screen.crt{border-radius:4% / 5%;background:linear-gradient(150deg,#4e4e4b,#252624 52%,#383834);box-shadow:inset 0 2px 2px #ffffff3d,inset 0 -3px 2px #080909,0 3px 7px #0009}
-.crt .watch-glass{inset:5% 6% 7%;isolation:isolate;background:#000;border-radius:7% / 10%;box-shadow:0 0 0 5px #141514,0 2px 0 6px #ffffff24,0 -2px 0 6px #101010}
-/* Match ScummWEB's canvas mask on the game image only. */
-.crt .watch-video{
-  mask-image: linear-gradient(#000 35%, rgb(0 0 0 / 76%) 80%, #000);
-  mask-size: 100% 3px;
-  mask-size: 100% clamp(2px, round(nearest, 0.45%, 1px), 6px);
+:root[data-screen-style="crt"] .watch-detail .watch-screen{
+  border-radius:4% / 5%;background:linear-gradient(150deg,#4e4e4b,#252624 52%,#383834);box-shadow:inset 0 2px 2px #ffffff3d,inset 0 -3px 2px #080909,0 3px 7px #0009;
+  & .watch-glass{inset:5% 6% 7%;isolation:isolate;background:#000;border-radius:7% / 10%;box-shadow:0 0 0 5px #141514,0 2px 0 6px #ffffff24,0 -2px 0 6px #101010}
+  /* Match ScummWEB's canvas mask on the game image only. */
+  & .watch-video{
+    mask-image: linear-gradient(#000 35%, rgb(0 0 0 / 76%) 80%, #000);
+    mask-size: 100% 3px;
+    mask-size: 100% clamp(2px, round(nearest, 0.45%, 1px), 6px);
+  }
+  & .action-overlay{z-index:1}
+  & .watch-video,& .watch-glass:after{border-radius:inherit}
+  & .watch-glass:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 38% -18%,#fff2,transparent 48%),radial-gradient(ellipse,transparent 58%,#05080665 95%);box-shadow:inset 0 0 14px #000b}
+  &:before,&:after{content:'';position:absolute;bottom:2.1%;height:1.25%}
+  &:before{left:36%;width:28%;background:repeating-linear-gradient(90deg,#121311 0 2px,#ffffff12 2px 3px,transparent 3px 5px)}
+  &:after{right:6%;aspect-ratio:1;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
 }
-.crt .action-overlay{z-index:1}
-.crt .watch-video,.crt .watch-glass:after{border-radius:inherit}
-.crt .watch-glass:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 38% -18%,#fff2,transparent 48%),radial-gradient(ellipse,transparent 58%,#05080665 95%);box-shadow:inset 0 0 14px #000b}
-.crt:before,.crt:after{content:'';position:absolute;bottom:2.1%;height:1.25%}
-.crt:before{left:36%;width:28%;background:repeating-linear-gradient(90deg,#121311 0 2px,#ffffff12 2px 3px,transparent 3px 5px)}
-.crt:after{right:6%;aspect-ratio:1;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
 .action-overlay{pointer-events:none;container-type:inline-size;color:var(--green)}
 .action-route,.action-pin svg{width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #0009)}
 .action-pin{position:absolute;width:clamp(30px,6cqw,46px);aspect-ratio:1;transform:translate(-25%,-25%)}
 .action-pin svg{display:block;transform-origin:25% 25%;scale:var(--flip-x,1) var(--flip-y,1)}
 .action-pin[data-right]{--flip-x:-1}
 .action-pin[data-bottom]{--flip-y:-1}
-.action-badge{display:inline-flex;align-items:center;padding:2px;gap:4px;background:#0e120ff5;color:#fffceb;box-shadow:0 1px 3px #0008;border-radius:6px;white-space:nowrap;font-size:clamp(10px,1.7cqw,13px);font-weight:600;line-height:1.4}
-.action-pin .action-badge{position:absolute;left:25%;bottom:95%;transform:translateX(-50%)}
+.action-pin[data-move]{color:#fffceb}
+.action-overlay [data-pending]{color:#ffcf74}
+.action-events,.watch-waiting{position:absolute;top:1.5%;left:5%}
+.action-events{right:5%;display:flex;gap:4px;flex-wrap:wrap;max-height:25%;overflow:hidden}
+.action-badge,.watch-waiting{display:inline-flex;align-items:center;height:22px;background:#0e120ff5;box-shadow:0 1px 3px #0008;border-radius:5px;line-height:1.3;white-space:nowrap}
+.action-badge{gap:4px;padding:0 5px;font-size:clamp(10px,1.5cqw,12px)}
+.action-badge b,.action-pin .action-badge{color:#fff}
+.action-pin .action-badge{position:absolute;left:25%;bottom:88%;transform:translateX(-50%)}
 .action-pin[data-left] .action-badge{transform:none}
 .action-pin[data-right] .action-badge{transform:translateX(-100%)}
 .action-pin[data-top] .action-badge{top:100%;bottom:auto}
-.action-badge b{background:var(--green);color:#12200d;padding:1px 4px;border-radius:4px}
-.action-badge[data-pending] b{background:#ffcf74;color:#211809}
-.action-badge span{padding:1px 4px}
-.action-events{position:absolute;top:5%;left:4%;right:4%;display:flex;gap:4px;flex-wrap:wrap;max-height:25%;overflow:hidden}
-.action-events .action-badge{padding:4px}
-.action-events svg{width:16px;height:16px;stroke:var(--green);stroke-width:1.8;fill:none;stroke-linecap:round}
+.action-pin[data-bottom] .action-badge{bottom:144%}
+.action-badge[data-issue]{color:#ff998b}
+.action-events svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round}
 .watch-metrics{display:grid;grid-template-columns:1fr .9fr 1.65fr;gap:8px;padding:18px}
 .watch-metrics span{display:grid;gap:5px;align-content:space-between}
 .watch-metrics b{font-size:20px;letter-spacing:-.04em;color:var(--text)}
@@ -158,7 +160,7 @@
   .watch-log ol button{padding:0 7px 0 14px;gap:6px;font-size:12px}
 }
 @media(pointer:coarse){
-  .watch-log summary,.watch-log .turn-map,.turn-steps button,.watch-display button{min-height:36px}
+  .watch-log summary,.watch-log .turn-map,.turn-steps button{min-height:36px}
   .watch-log{--action-height:32px}
 }
 @media(max-width:500px){.watch-title{padding:13px}.watch-nav{margin-bottom:15px}.watch-metrics{padding:14px}.watch-metrics small{font-size:12px}.watch-id strong{font-size:16px}}

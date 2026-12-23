@@ -403,20 +403,7 @@ export function watchView(game, run, { detail, replay = false }) {
   const stats = element('div', 'watch-stats');
   if (detail) {
     const state = element('div', 'watch-session');
-    const display = element('div', 'watch-display');
-    display.setAttribute('role', 'group');
-    display.setAttribute('aria-label', 'Screen style');
-    const clean = element('button', '', 'Clean'), crt = element('button', '', 'CRT');
-    function style(framed) {
-      screen.className = framed ? 'watch-screen crt' : 'watch-screen';
-      clean.setAttribute('aria-pressed', !framed);
-      crt.setAttribute('aria-pressed', framed);
-    }
-    clean.onclick = () => style(false);
-    crt.onclick = () => style(true);
-    style(true);
-    display.append(clean, crt);
-    state.append(display, status, time);
+    state.append(status, time);
     stats.append(state, metrics);
     if (run.headless) {
       log.tabIndex = 0;

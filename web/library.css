@@ -1320,3 +1320,79 @@ button.nav-icon-link {
 .hero-actions .hero-license { color: inherit; }
 .game-screenshot-thumb img { display: block; }
 .poster-media > picture { display: contents; }
+
+/* ScummWEB settings drawer and section controls, 2d1f8606. */
+body:has(.settings-drawer[open]) { overflow: hidden; }
+.settings-trigger svg, .settings-drawer svg {
+  width: 1.25rem; height: 1.25rem; flex-shrink: 0;
+  stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.settings-drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0;
+  width: min(38rem, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh;
+  border: 0; border-radius: 0; border-left: 1px solid #343434; background: #191919;
+  color: var(--ink); font-size: .875rem; overflow: hidden; user-select: none;
+  transform: translateX(100%);
+  transition: transform 240ms cubic-bezier(.2,.8,.2,1), display 240ms allow-discrete, overlay 240ms allow-discrete;
+}
+.settings-drawer[open] { transform: translateX(0); }
+.settings-drawer:focus { outline: none; }
+.settings-drawer::backdrop {
+  background: rgb(0 0 0 / 55%); opacity: 0;
+  transition: opacity 240ms ease, display 240ms allow-discrete, overlay 240ms allow-discrete;
+}
+.settings-drawer[open]::backdrop { opacity: 1; }
+@starting-style {
+  .settings-drawer[open] { transform: translateX(100%); }
+  .settings-drawer[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-drawer, .settings-drawer::backdrop { transition: none; }
+}
+.settings-content {
+  --pad-left: max(1.25rem, env(safe-area-inset-left));
+  --pad-right: max(1.25rem, env(safe-area-inset-right));
+  display: flex; flex-direction: column; height: 100%;
+  padding-top: calc(var(--close-top, 2.375rem) - 1.375rem);
+}
+.settings-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-inline: var(--pad-left) var(--pad-right); padding-bottom: 1rem; border-bottom: 1px solid #363636;
+}
+.settings-heading h2 { margin: 0; font-family: var(--font-display), sans-serif; font-size: 1.35rem; letter-spacing: -.04em; }
+.settings-close {
+  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0;
+  margin-right: calc(var(--close-right) - var(--pad-right) - 1.375rem);
+  border: 0; background: transparent; color: var(--ink);
+}
+.settings-close svg { width: 1.5rem; height: 1.5rem; }
+.settings-close:hover, .settings-trigger[aria-expanded=true] { color: var(--accent-strong); }
+.settings-body {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: .375rem var(--pad-right) max(1.25rem, env(safe-area-inset-bottom)) var(--pad-left);
+}
+.settings-section-heading {
+  display: flex; align-items: center; gap: .85rem; padding: 1.25rem 0;
+  border-bottom: 1px solid #444; list-style: none; font-size: 1rem; font-weight: 750;
+}
+.settings-section-heading::-webkit-details-marker { display: none; }
+.settings-section-heading span { flex: 1; }
+[open] > .settings-section-heading { border-bottom-color: var(--accent-strong); box-shadow: inset 0 -2px var(--accent-strong); }
+[open] > .settings-section-heading svg:last-child { transform: rotate(180deg); }
+.settings-switch {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: .2rem 1rem; padding: .85rem .65rem; border-bottom: 1px solid #444; cursor: pointer;
+}
+.settings-switch strong { font-size: .9375rem; }
+.settings-switch span { grid-area: 2 / 1; font-size: .875rem; line-height: 1.55; color: #d2cfce; }
+.settings-switch input {
+  grid-area: 1 / 2 / span 2; appearance: none; position: relative; width: 2.4rem; height: 1.3rem;
+  margin: 0; border: 1px solid #8a8a8a; border-radius: 1rem; background: #494949; cursor: pointer;
+}
+.settings-switch input::before {
+  content: ""; position: absolute; top: 50%; left: .15rem; width: .92rem; height: .92rem;
+  transform: translateY(-50%); border-radius: 50%; background: #f6f6f5;
+}
+.settings-switch input:checked { border-color: #83b37d; background: #476c41; }
+.settings-switch input:checked::before { left: calc(100% - 1.07rem); }
+.settings-content :focus-visible, .settings-trigger:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 4px; }

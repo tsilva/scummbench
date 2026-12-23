@@ -1,4 +1,4 @@
-import { actionIcon, actionName, description, element } from './watch.js';
+import { actionIcon, element } from './watch.js';
 
 function svg(tag, attrs) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -61,32 +61,28 @@ function route(segments, width, height) {
   return path;
 }
 
-function pointer(rows, width, height, diagram) {
-  const row = rows.at(-1), move = actionName(row) === 'Move', drag = row.type === 'drag';
+function pointer(rows, width, height) {
+  const row = rows.at(-1);
+  const move = row.type === 'move' || (row.type === 'mouse' && !row.buttons);
+  const drag = row.type === 'drag';
   const pin = element('div', 'action-pin');
   const x = 100 * row.x / width, y = 100 * row.y / height;
   pin.style.left = x + '%';
   pin.style.top = y + '%';
+  if (row.state === 'submitted') pin.dataset.pending = '';
+  if (move) pin.dataset.move = '';
   const icon = svg('svg', { viewBox: '0 0 40 40' });
   icon.append(svg('path', { d: drag ? 'M4 16h3v-4h4V9h4v2h4v2h4v10l-3 7H10L4 20Z' : 'M10 10v21l6-5 5 10 5-3-5-9 8-1Z',
-    'paint-order': 'stroke', stroke: '#0b100b', 'stroke-width': 4, fill: move ? '#fffceb' : 'var(--green)' }));
+    'paint-order': 'stroke', stroke: '#0b100b', 'stroke-width': 4, fill: 'currentColor' }));
   if (drag) icon.append(svg('path', { d: 'M11 12v5m4-5v5m4-3v4', stroke: '#101910', 'stroke-width': 1.8 }));
   else if (!move) icon.append(svg('path', { d: 'M3 10h3M5 4l2 2m4-5v4m7-1-3 3m-9 8-3 2',
-    stroke: 'var(--green)', 'stroke-width': 2.5 }));
-  const badge = element('span', 'action-badge');
-  if (row.state === 'submitted') badge.dataset.pending = '';
-  if (diagram) {
-    const ids = rows.length > 3 ? '#' + rows[0].n + ' +' + (rows.length - 1) : rows.map(r => '#' + r.n).join(' · ');
-    badge.append(element('b', '', ids));
-  }
-  if (rows.length === 1 || (rows.length === 2 && rows[0].type === 'move')) {
-    badge.append(element('span', '', (rows.length > 1 ? 'Move + ' : '') + actionName(row)));
-  }
+    stroke: 'currentColor', 'stroke-width': 2.5 }));
   if (x > 75) pin.dataset.right = '';
   if (x < 25) pin.dataset.left = '';
   if (y < 20) pin.dataset.top = '';
   if (y > 85) pin.dataset.bottom = '';
-  pin.append(icon, badge);
+  const ids = rows.length > 3 ? '#' + rows[0].n + ' +' + (rows.length - 1) : rows.map(r => '#' + r.n).join(' · ');
+  pin.append(icon, element('b', 'action-badge', ids));
   return pin;
 }
 
@@ -104,19 +100,14 @@ export function actionOverlay(layer, recording) {
     const recorded = recording && !running ? rows.map(row => recording[row.n - 1]) : rows;
     const { stops, segments, events } = actionPlan(recorded, width, height, { planned: !!diagram });
     if (segments.length) layer.append(route(segments, width, height));
-    for (const rows of stops) layer.append(pointer(rows, width, height, diagram));
+    for (const rows of stops) layer.append(pointer(rows, width, height));
     if (events.length) {
       const strip = element('div', 'action-events');
       for (const row of events) {
-        const ok = row.state === 'done' || row.state === 'replayed';
         const event = element('span', 'action-badge');
         if (row.state === 'submitted') event.dataset.pending = '';
-        if (diagram) event.append(element('b', '', '#' + row.n));
-        event.append(actionIcon(row.type));
-        if (!diagram || events.length <= 4 || (!ok && row.state !== 'submitted')) {
-          const label = row.type === 'wait' || row.type === 'wait_ticks' ? description(row) : actionName(row);
-          event.append(element('span', '', ok || (diagram && row.state === 'submitted') ? label : label + ' · ' + row.state));
-        }
+        else if (row.state !== 'done' && row.state !== 'replayed') event.dataset.issue = '';
+        event.append(actionIcon(row.type), element('b', '', '#' + row.n));
         strip.append(event);
       }
       layer.append(strip);

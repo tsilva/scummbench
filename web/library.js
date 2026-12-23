@@ -517,3 +517,84 @@ export function mountLibrary() {
     filter();
   };
 }
+
+// Shared by the library, live dashboard and standalone replay page.
+// Follow ScummWEB's settings drawer without depending on its React runtime.
+function mountSettings() {
+  const trigger = document.createElement('button');
+  trigger.className = 'nav-icon-link settings-trigger';
+  trigger.title = 'Settings';
+  trigger.setAttribute('aria-label', 'Settings');
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.setAttribute('aria-controls', 'site-settings');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M10 2h4l.6 2.4 1.6.7 2.1-1.3 2.9 2.9-1.3 2.1.7 1.6L23 11v3l-2.4.6-.7 1.6 1.3 2.1-2.9 2.9-2.1-1.3-1.6.7L14 23h-4l-.6-2.4-1.6-.7-2.1 1.3-2.9-2.9 1.3-2.1-.7-1.6L1 14v-3l2.4-.6.7-1.6-1.3-2.1 2.9-2.9 2.1 1.3 1.6-.7Z" />
+    <circle cx="12" cy="12" r="3.5"/></svg>`;
+  find('.nav-actions').append(trigger);
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'site-settings';
+  dialog.className = 'settings-drawer';
+  dialog.setAttribute('aria-labelledby', 'settings-title');
+  dialog.innerHTML = `<div class="settings-content">
+    <header class="settings-heading">
+      <h2 id="settings-title">Settings</h2>
+      <button class="settings-close" aria-label="Close settings" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+      </button>
+    </header>
+    <div class="settings-body">
+      <details open>
+        <summary class="settings-section-heading">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
+          <span>Display</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <label class="settings-switch">
+          <strong id="crt-title">CRT mode</strong>
+          <span id="crt-description">Show a curved frame and scanlines on live games and replays.</span>
+          <input type="checkbox" role="switch" aria-labelledby="crt-title" aria-describedby="crt-description">
+        </label>
+      </details>
+    </div>
+  </div>`;
+  document.body.append(dialog);
+
+  const key = 'scummbench.screenStyle';
+  const crt = dialog.querySelector('input');
+  function apply(value) {
+    const style = value === 'normal' ? 'normal' : 'crt';
+    document.documentElement.dataset.screenStyle = style;
+    crt.checked = style === 'crt';
+  }
+  let saved;
+  try { saved = localStorage.getItem(key); } catch { /* Storage is optional. */ }
+  apply(saved);
+  crt.onchange = () => {
+    const style = crt.checked ? 'crt' : 'normal';
+    apply(style);
+    try { localStorage.setItem(key, style); } catch { /* Keep this page's choice. */ }
+  };
+  window.addEventListener('storage', event => { if (event.key === key) apply(event.newValue); });
+
+  function alignCloseButton() {
+    const { left, width, top, height } = trigger.getBoundingClientRect();
+    dialog.style.setProperty('--close-right', dialog.offsetLeft + dialog.offsetWidth - left - width / 2 + 'px');
+    dialog.style.setProperty('--close-top', top + height / 2 + 'px');
+  }
+  trigger.onclick = () => {
+    dialog.showModal();
+    trigger.setAttribute('aria-expanded', 'true');
+    alignCloseButton();
+    window.addEventListener('resize', alignCloseButton);
+  };
+  dialog.querySelector('.settings-close').onclick = () => dialog.close();
+  dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
+  dialog.onclose = () => {
+    window.removeEventListener('resize', alignCloseButton);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.focus({ preventScroll: true });
+  };
+}
+mountSettings();

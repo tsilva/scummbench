@@ -125,7 +125,7 @@ their numbers. See [action outcomes](agent-protocol.md#action-log-and-recovery)
 for the separate execution counts.
 
 During playback, the viewer shows the whole path when a turn arrives.
-Amber numbers mark submitted actions awaiting confirmation. Each step
+Amber icons mark submitted actions awaiting confirmation. Each step
 stays visible at least until the next step starts or the turn finishes.
 In a focused live view, the viewer uses recent gaps between decisions to
 spread fast steps across roughly 80% of the expected interval, up to 1.5
@@ -134,7 +134,7 @@ This only affects the live highlights. Game time, recorded timestamps and
 replay speed stay unchanged. Without individual step times, several steps
 may clear together in a replay.
 
-**Waiting for agent** appears when the live view has caught up and the
+**Waiting for agent** appears at the top left when the live view has caught up and the
 action feed has no pending submissions. It clears when a turn arrives,
 when you leave the live edge or when either feed becomes unavailable.
 
@@ -146,18 +146,21 @@ the highlighted actions appear on the image. Select the header again to
 restore the full path. If the selection predates the buffered footage,
 the viewer labels the diagram and keeps the current frame in place.
 
-The numbers on the image match the action list. A green pointer marks a click, a light
+The numbers beside the icons match the action list, which shows the
+labels and timings. A green pointer marks a click, a light
 pointer marks a move and a hand marks a drag destination. A solid line
 connects the endpoints of a drag. Dashed arrows show the order of positions
 without claiming the mouse followed that path. Actions without coordinates
-and failed or skipped inputs appear along the edge. Key names and typed
+and failed or skipped inputs appear along the edge. Coral icons mark issues. Key names and typed
 text stay private.
 Use the arrows inside the turn to step through individual actions, including
 those that share a frame. Resume or scrub to leave the diagram.
 
-**CRT** adds a curved bezel and ScummWEB's scanline pattern to the game
-image. **Clean** shows it edge to edge without scanlines. Pointers and
-diagrams stay sharp in both modes. Neither mode alters the recording.
+Open the gear in the header and find the **CRT mode** switch under
+**Display**. It starts on and adds a curved bezel and ScummWEB's scanline
+pattern. Turn it off for the normal edge-to-edge image. The browser
+remembers your choice for live games and replays when storage is available.
+Pointers and diagrams stay sharp in both modes. Neither mode alters the recording.
 
 The list stays in place so you can compare nearby actions. Live jumps are
 limited to the footage buffered in this tab. An ≈ marks an estimated time,
