@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { libraryBridge } from './library-bridge.js';
 import { installedGames } from './local-library.js';
 import { unfinished } from './recovery.js';
 import { actionReplies } from './action-replies.js';
@@ -11,19 +13,26 @@ const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const maxBody = 1024 * 1024;
 const reconnectWindow = 10 * 60_000;
-export async function dashboardOptions() {
+export async function dashboardOptions(options = {}) {
   const local = await json(path.join(root, '.local/dashboard.json')).catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return {};
   });
   const playerDir = local.playerDir ?? path.resolve(root, '../agentscumm');
-  const scummweb = local.scummweb ?? process.env.SCUMMWEB_DIR ?? path.resolve(root, '../scummweb');
+  const scummweb = options.scummweb ?? local.scummweb ?? process.env.SCUMMWEB_DIR ?? path.resolve(root, '../scummweb');
   if (![playerDir, scummweb].every(p => path.isAbsolute(p))) throw new Error('Invalid dashboard checkout');
   if (local.runtime !== undefined && local.runtime !== 'headless') throw new Error('ScummBench MCP only supports headless games.');
   const games = local.games ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? path.join(scummweb, '.local/replay/games');
-  const archives = local.library ?? process.env.SCUMMBENCH_LIBRARY;
+  const archives = options.library ?? local.library ?? process.env.SCUMMBENCH_LIBRARY;
   if (!path.isAbsolute(games) || (archives !== undefined && !path.isAbsolute(archives))) throw new Error('Use absolute library paths');
+  if (options.library && !supportsPairing(scummweb))
+    throw new Error('Use --scummweb with a checkout supporting automatic archive selection.');
   return { playerDir, scummweb, games, archives };
+}
+
+function supportsPairing(scummweb) {
+  return existsSync(path.join(scummweb, 'agent-backbone/src/headless-library.js'))
+    && existsSync(path.join(scummweb, 'app/scummbench-library.mjs'));
 }
 
 // Streamable HTTP, JSON responses only. Each client owns a supervised gateway.
@@ -322,6 +331,8 @@ export function dashboardMcp({ playerDir, scummweb, games, archives, profiles = 
   let listing;
   return {
     handle,
+    bridge: archives && supportsPairing(scummweb)
+      ? libraryBridge(archives, path.join(profiles, 'library-links')) : undefined,
     async library() {
       listing ??= installedGames(scummweb, games, archives).then(map => [...map.keys()].sort())
         .finally(() => { listing = undefined; });

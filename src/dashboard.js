@@ -22,6 +22,11 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, withA
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://games.scummweb.tsilva.eu; media-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    if (mcp?.bridge && ['/api/library/pair', '/api/library/revoke', '/api/library/sync'].includes(request.url)) {
+      try { await mcp.bridge(request, response, server.address().port); }
+      catch { if (!response.headersSent) response.writeHead(503); response.end(); }
+      return;
+    }
     // The live feed contains local run metadata. A loopback bind alone does not
     // prevent DNS rebinding or cross-origin requests from unrelated websites.
     try {
@@ -79,6 +84,10 @@ export function startDashboard({ host = '127.0.0.1', port = 0, mcp, fonts, withA
       let content = file === path.join(root, 'index.html')
         ? (await readFile(file, 'utf8')).replace('src="./app.js"', 'src="./spectator.js"')
         : await readFile(file);
+      if (mcp?.bridge && file === path.join(root, 'index.html')) {
+        content = content.replace('<a class="text-button" id="manage-games"',
+          '<button class="text-button" id="pair-player">Pair local player</button><a class="text-button" id="manage-games"');
+      }
       if (withArtwork && file === path.join(root, 'library.js')) content = withArtwork(content.toString('utf8'));
       response.setHeader('Content-Type', mime[path.extname(file)]);
       response.writeHead(200); response.end(request.method === 'HEAD' ? undefined : content);

@@ -16,7 +16,7 @@ const help = `ScummBench development runner (Node.js 22+)
 
   scummbench run --game queen --agent observer
   scummbench headless --games DIR --game TARGET [--game TARGET] --agent NAME|PATH [--scummweb DIR] [--jobs N] [--replay-jobs N] [--turns N] [--out DIR]
-  scummbench dashboard [--port PORT]
+  scummbench dashboard [--port PORT] [--library DIR] [--scummweb DIR]
   scummbench games
   scummbench library --games DIR [--manifest FILE | --index] [--scummweb DIR]
   scummbench agents
@@ -76,7 +76,7 @@ async function main() {
     game: { type: 'string' }, prices: { type: 'string' },
     backend: { type: 'string' }, agent: { type: 'string' }, task: { type: 'string' }, out: { type: 'string' },
     scummweb: { type: 'string' }, 'base-url': { type: 'string' }, run: { type: 'string', multiple: true },
-    port: { type: 'string' }, help: { type: 'boolean' }, version: { type: 'boolean' },
+    port: { type: 'string' }, library: { type: 'string' }, help: { type: 'boolean' }, version: { type: 'boolean' },
   } });
   const [command] = positionals;
   requireThat(positionals.length <= 1, 'Unexpected positional arguments');
@@ -87,7 +87,7 @@ async function main() {
   }
   if (values.help || !command) { process.stdout.write(help); return; }
   const allowed = {
-    library: ['games', 'manifest', 'index', 'scummweb'], games: ['backend'], agents: [], dashboard: ['port'], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
+    library: ['games', 'manifest', 'index', 'scummweb'], games: ['backend'], agents: [], dashboard: ['port', 'library', 'scummweb'], tasks: [], paths: [], 'init-config': ['scummweb', 'base-url', 'out'], doctor: ['backend'],
     run: ['backend', 'agent', 'task', 'game', 'prices', 'out'], replay: ['run', 'out'], verify: ['run'], aggregate: ['run'],
   };
   requireThat(Object.hasOwn(allowed, command), 'Unknown command');
@@ -98,7 +98,11 @@ async function main() {
     const { dashboardMcp, dashboardOptions } = await import('./dashboard-mcp.js');
     const port = Number(values.port ?? 47833);
     requireThat(Number.isInteger(port) && port >= 0 && port <= 65535, 'Invalid dashboard port');
-    const mcp = dashboardMcp(await dashboardOptions());
+    const options = await dashboardOptions(values);
+    // Replay rendering runs in this process and reads the operator environment.
+    if (values.library) process.env.SCUMMBENCH_LIBRARY = options.archives;
+    if (values.scummweb) process.env.SCUMMWEB_DIR = options.scummweb;
+    const mcp = dashboardMcp(options);
     const server = startDashboard({ port, mcp });
     const stop = () => { server.close(); void mcp.close(); };
     process.once('SIGINT', stop);

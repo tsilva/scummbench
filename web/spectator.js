@@ -299,3 +299,55 @@ function mount(params) {
 }
 
 attachSpectator(mount);
+
+// This module is served only by the local dashboard. No pairing code goes
+// into the ScummWEB link, the URL bar or the public results application.
+document.getElementById('pair-player')?.addEventListener('click', async () => {
+  const dialog = element('dialog', '');
+  const header = element('div', 'dialog-heading');
+  const close = element('button', 'text-button', 'Close');
+  header.append(element('h2', '', 'Pair local player'), close);
+  const info = element('p', '', 'Preparing a code…');
+  info.setAttribute('role', 'status');
+  dialog.setAttribute('aria-label', 'Pair local player');
+  dialog.append(header, info);
+  document.body.append(dialog);
+  dialog.onclose = () => dialog.remove();
+  close.onclick = () => dialog.close();
+  dialog.showModal();
+  async function post(action) {
+    const response = await fetch('/api/library/' + action, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (!response.ok) throw Error('Unavailable');
+    return response;
+  }
+  try {
+    const { code, paired } = await (await post('pair')).json();
+    info.textContent = 'Paste this code in ScummWEB under Manage library within five minutes. Pairing replaces the local selection and any previous connection. Only matching ZIPs and ISOs in your configured folder will be available.';
+    const input = element('input', '');
+    Object.assign(input, { value: code, readOnly: true, size: code.length + 2 });
+    input.setAttribute('aria-label', 'Pairing code');
+    input.onclick = () => input.select();
+    const copy = element('button', 'text-button', 'Copy code');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(code); copy.textContent = 'Copied'; }
+      catch { input.select(); copy.textContent = 'Copy manually'; }
+    };
+    const link = document.getElementById('manage-games').cloneNode(false);
+    link.removeAttribute('id');
+    link.textContent = 'Open ScummWEB ↗';
+    dialog.append(input, copy, element('p', ''), link);
+    if (paired) {
+      const revoke = element('button', 'text-button', 'Disconnect and clear selection');
+      revoke.onclick = async () => {
+        try {
+          await post('revoke');
+          dialog.close();
+          window.dispatchEvent(new Event('focus'));
+        } catch { info.textContent = 'Could not disconnect. Check access to the archive folder.'; }
+      };
+      dialog.append(revoke);
+    }
+  } catch { info.textContent = 'Check that your archive folder is connected and open the dashboard on 127.0.0.1.'; }
+});

@@ -139,7 +139,11 @@ live validation. Checkpoint tasks, deterministic stepping, enforced isolation
 and statistically powered model comparisons require later validation.
 
 A separately linked local player reads ScummWEB's current archive selection
-on discovery and launch. Removing a game prevents new launches of that copy
+on discovery and launch. After one-time pairing, changes in the hosted
+ScummWEB library automatically update the local selection, including in
+browsers without direct file writing. Send only archive fingerprints as
+library data. Read matching originals from the configured folder in place.
+Removing a game prevents new launches of that copy
 without interrupting play or deleting files. Keep browser permissions, saves
 and archive paths private. Use the same headless MCP, live view and replay
 path. Distinguish full games from demos and verify the edition for replay.

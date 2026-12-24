@@ -70,24 +70,44 @@ For agent play, keep the original trusted ZIPs and ISOs in one folder or
 its subfolders, one game per archive. Install the matching ScummWEB app and
 backbone dependencies. The browser and local player need separate access.
 
-1. In ScummWEB choose **Manage library → Connect local player**. Save
-   `scummweb-library.json` in the archive folder. Keep that exact filename.
-2. Set `"library": "/absolute/archives"` in ScummBench's private
-   `.local/dashboard.json` and start the dashboard. Alternatively set the
-   environment variable below on the dashboard or stdio MCP process.
-   Skip this step if the archives already share the configured games root.
+1. Set `"library": "/absolute/archives"` in ScummBench's private
+   `.local/dashboard.json` or pass the folder when starting the dashboard.
+   Use a ScummWEB checkout with automatic archive selection support.
 
-```sh
-SCUMMBENCH_LIBRARY=/absolute/archives scummbench dashboard
-```
+   ```sh
+   scummbench dashboard --library /absolute/archives --scummweb /absolute/scummweb
+   ```
 
-ScummWEB keeps the file updated with local archive fingerprints. New starts
-and `list_games` read the current selection without restarting. The local
-dashboard refreshes **Installed** when it regains focus. Removal leaves the
-original archive and running session alone. **Disconnect local player** clears
-the selection and forgets the file handle. If file access expires, choose
-**Reconnect local player** and select the same file. Until the next successful
-write, the local player sees the last saved selection.
+2. Open the printed `http://127.0.0.1` address, choose **Pair local player**
+   in Game Library and copy the code. Keep the same dashboard port across
+   restarts. The default is 47833. Use `--port PORT` to choose another.
+3. In [ScummWEB](https://scummweb.tsilva.eu/?connect=scummbench#library)
+   open **Manage library**, paste the code and choose **Pair local player**
+   within five minutes. Allow local network access if prompted. Pairing
+   replaces the previous link and selection for this folder.
+
+Add, remove and undo in ScummWEB. Only saved local ZIP and ISO fingerprints
+go to the paired dashboard. It updates `scummweb-library.json` in the
+archive folder. Keep the drive writable. The first lookup can take time
+while the player matches archives. New starts and `list_games` read the
+current selection. **Installed** refreshes when the dashboard regains focus.
+Removal leaves the original and running sessions alone. A game saved only
+in the browser needs a matching archive on disk.
+
+If the dashboard or drive is offline, the last successful selection remains
+in effect. ScummWEB retries while the library is visible and on reopening.
+**Disconnect paired player** clears the list when the dashboard is reachable.
+You can also disconnect from the dashboard's pairing dialog. If the port
+changed, choose **Forget offline link** in ScummWEB and pair again. Forgetting
+or clearing browser data alone leaves the selection in place. The dashboard keeps a verifier
+under its private profile directory. Pair again if that directory changes.
+
+For stdio MCP, set `SCUMMBENCH_LIBRARY` to the same folder. The dashboard
+must be running to receive changes through the bridge. As a file-based
+alternative, browsers with direct file writing can use **Connect local
+player** and save `scummweb-library.json` in that folder. Reconnect if file
+access expires. **Disconnect local player** clears the list and forgets the
+handle. Use a single connection per folder.
 
 Keep the generated lookup cache `.scummbench-sync.json` private. It contains
 relative paths and archive metadata. No game files or browser saves are
@@ -102,7 +122,7 @@ cannot verify the edition, engine support or completion criteria.
 
 ### Manual fallback
 
-If the browser cannot write files directly, choose **Download local
+Without either automatic connection, choose **Download local
 selection** and refresh the private index after changes.
 
 ```sh
