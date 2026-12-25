@@ -8,6 +8,8 @@ verified display results is independent of collecting local evidence. Keep the r
 future participant can supply the compute and model access without ScummBench
 funding either. Local consistency checks alone never establish official eligibility.
 
+## Sessions and player identity
+
 An MCP player initiates play. Starting a game creates a benchmark session
 automatically. Reusing an active game preserves the session and its accounting.
 Resolve omitted game fields against the active session. Changing the game or
@@ -20,12 +22,16 @@ usage to the prepared save scope and forwards only model, tier and token counts.
 Missing telemetry stays unknown. Standalone stdio remains available. The standalone line-protocol runner
 still selects a local player and game by name and accepts manual overrides.
 
+## Scoring and comparison
+
 The benchmark compares agents one game at a time. Each attempt
 starts fresh and reports the furthest progress verified by ScummWEB and the
 total API-equivalent model cost in USD for the entire attempt. Unfinished runs
 count, including spending after the last milestone. Only a verified ending
 earns 100%. Missing progress or cost stays unknown. Separate puzzle and chapter
 suites and a combined score across games are out of scope for now.
+
+## AgentSCUMM and ScummWEB responsibilities
 
 All new AgentSCUMM gameplay uses ScummBench exclusively. The dashboard and
 standalone clients use the same gateway with no direct backend fallback.
@@ -39,6 +45,8 @@ including migrated historical AgentSCUMM records and verified private archive
 copies. Original conversation archives remain intact. Every new AgentSCUMM
 playthrough records its agent package version and clean starting commit, including
 resume revisions, separately from ScummWEB and benchmark contract versions.
+
+## Player tools and virtual time
 
 ScummBench exposes one [player MCP](docs/agent-protocol.md#external-mcp-players)
 with `list_games`, `session`, `act` and `observe`. All player MCP sessions run headlessly.
@@ -57,6 +65,9 @@ Report the available interval and actual gesture completion times relative
 to the opening view. A single read-only observation tool returns timestamped
 frames or an on-demand video clip. History reads must preserve the clock,
 input state and replay evidence. Never pace the engine to a media clock.
+
+### Action evidence
+
 Record decisions, gestures and virtual time separately. One private,
 append-only action log supplies the MCP trajectory, live dashboard, replay
 timeline, recovery and action metrics. Number each submitted gesture once
@@ -70,6 +81,9 @@ Finalize the recording, clock and metrics before confirming native success.
 Retain read-only recovery until close. A failed finalization must preserve
 the detected match as incomplete evidence wherever storage permits.
 Keep keys and typed text out of spectator and replay data.
+
+### Recovery
+
 Sync the opening frame, submissions and individual gesture checkpoints during
 play. An interrupted MCP session survives worker loss, idle eviction and host
 reconnection. Rebuild the same attempt from its original start and verify
@@ -83,6 +97,8 @@ never dispatch twice. Recovery cannot start a new attempt.
 Discard a late response to a timed-out request once without disturbing the
 connection or silently resending input.
 AgentSCUMM owns no runtime, native window or spectator.
+
+## Headless diagnostics
 
 The opt-in [headless diagnostic](docs/agent-protocol.md#headless-development-batches)
 runs independent line-protocol players in parallel through ScummBench. ScummWEB
@@ -99,15 +115,18 @@ Keep video encoding out of the action path and label observation-only playback.
 Diagnostics have no score, cost estimate, benchmark registration or automatic publication.
 The batch process format remains available for existing local players.
 
-The global `scummbench` command supports `uv tool install --editable` from this
-checkout. It runs the live repository implementation, so subsequent source and
-task edits take effect on the next invocation without reinstalling. Already
-running workers change only on an explicit reload or recovery after failure.
+## Installation and updates
+
+The [editable installation](docs/agent-protocol.md#editable-installation)
+must pick up source and task edits on the next `scummbench` invocation
+without reinstalling. Running workers change only on explicit reload or
+recovery after failure.
 Interactive MCP connections support routine gateway and backbone updates without
 restarting Codex. Reload preserves saved profile data, requires idle sessions and
 clean committed source, verifies replacement provenance, and never replays game
-inputs. Incompatible tool schemas still require host reconnection. Existing
-connections need one refresh to adopt this capability. Node.js 22+ remains required.
+inputs. Incompatible tool schemas still require host reconnection. Node.js 22+ remains required.
+
+## Evaluation and eligibility
 
 - Task definitions version the starting state, visible objective, permitted
   inputs, budgets, and engine-state success condition.
@@ -138,6 +157,8 @@ use a separate native win rule. Full-game results remain provisional pending
 live validation. Checkpoint tasks, deterministic stepping, enforced isolation
 and statistically powered model comparisons require later validation.
 
+## Game library
+
 A separately linked local player reads ScummWEB's current archive selection
 on discovery and launch. After one-time pairing, changes in the hosted
 ScummWEB library automatically update the local selection, including in
@@ -149,27 +170,19 @@ and archive paths private. Use the same headless MCP, live view and replay
 path. Distinguish full games from demos and verify the edition for replay.
 Library membership alone establishes neither compatibility nor a grading rule.
 
+### Discovery and navigation
+
 ScummWEB owns personal library membership. After an explicit connection,
 show included and recognized saved titles in My games in the same browser
 profile. Reflect additions, removals, undo and disconnection without a
 second import. Share only known catalog IDs between the two production
 origins. Keep the complete catalog available independently of
-playability, local ownership or available results. Selecting a library poster
-scrolls to that game's paused hero and preserves library filters. The hero
-title opens the game's Runs page. View runs shows the game's run count and
-opens the same page. With zero runs it is gray, disabled and labeled No runs yet.
-Browse games returns to the filtered library. Where ScummWEB provides them,
-show the game's screenshots and a link to its readme or license. Recently
-Played orders games by latest recorded run and keeps missing progress unknown.
-Preserve distinct catalog and benchmark identities,
-including empty games. Replays and local Live views stay scoped to the game.
-The catalog contains display metadata and references to ScummWEB artwork only.
-Match ScummWEB's background gradient regardless of ScummBench's library size.
-Match its image previews while heroes, posters and screenshots load.
-Preserve the visible keyboard focus ring and
-the working CDN thumbnail URLs. Match its carousel, gallery and sort controls. Keep title search,
-activity filters and result counts. Label distinct editions that share a
-title without changing their links or combining their evidence.
+playability, local ownership or available results. Preserve filters, per-game navigation
+and separate identities for editions and benchmark results. Follow the
+[dashboard interaction specification](docs/specs/dashboard.md) for browsing,
+live viewing and replay controls.
+
+## Results and costs
 
 The results page presents one chart with stepped lines
 at verified milestones and dated individual runs. The local explorer supports
@@ -181,6 +194,8 @@ completion; unfinished attempts have no actions-to-finish value. Sample data is
 explicitly labelled and remains separate from recorded results. See
 [the results explorer](docs/results-page.md) for the display export and controls.
 
+## Live spectators
+
 Local full-game attempts refresh during play by default. Display provisional
 native progress, submitted actions and reported cumulative cost under the same
 run ID as the final result. Stale snapshots must expire. Keep live data out of
@@ -191,34 +206,20 @@ native windows on launch, restart and resume. Keep the frame source private
 and exclude native window controls from HTTP discovery and execution.
 Standalone player MCP also suppresses native windows. Use existing
 ScummWEB frames, recent sanitized actions and receipts, milestone progress and
-cumulative API-equivalent USD. A focused viewer can scrub buffered frames while
-live updates continue and return to the latest frame. Keep the action list and
-metrics synchronized with playback. Show the game title and run statistics in
-the banner with a link back to the game's runs. In live and replay views,
-group actions by submitted turn, expanded by default, with elapsed times and
-accessible receipt emoji. Load action rows as they approach the visible area
-and keep rendering work bounded as runs grow. Selecting an action pauses
-playback, seeks within available footage and highlights that action and
-all later actions in the same turn. Only highlighted steps appear on the
-game screen as numbered icons and connecting arrows. Keep descriptive labels
-in the list. Show the whole path when a turn arrives, clearing
-its steps as execution progresses. In live view, use recent decision intervals
-to extend fast action highlights into idle time. Never advance ahead of
-execution, delay the next turn or change recorded timings. Indicate when
-the connected live view is waiting for agent actions.
-Selecting a turn header pauses playback,
-highlights every action in that turn and shows the complete diagram.
-Let viewers step through its actions. Distinguish pending gestures from
-confirmed ones and drags from inferred links between positions.
-Use a CRT mode switch in the ScummWEB-style settings drawer in the header
-for live games and replays. Remember the choice locally when possible and keep it separate
-from captured frames. Distinguish estimated times
-from recorded step times. Spectators must never generate game input,
+cumulative API-equivalent USD. Keep live playback synchronized with
+the action list and metrics.
+
+Spectators must never generate game input,
 additional observations or model usage. A missing spectator cannot block
 play or grading. Final results still require independent
-evidence checks. Recorded results also refresh from registered archive receipts. Missing progress is reported rather than inferred. Unknown or
-dirty comparison provenance isolates a run in a legacy version. Progress samples
-stay private to evaluation and results; they are never added to player observations.
+evidence checks.
+
+Refresh recorded results from registered archive receipts. Report missing
+progress explicitly. Isolate runs with unknown or dirty comparison provenance
+in a legacy version. Keep progress samples private to evaluation and results.
+Never add them to player observations.
+
+## Replay and archive recovery
 
 Players can record a playthrough locally and export a portable, seekable
 snapshot during play or after it ends. Explicitly published snapshots appear
@@ -233,6 +234,7 @@ legacy archives even when screenshots are invalid. Image gaps remain explicit;
 unknown action totals remain null. Progress snapshots without verified action
 alignment have no fabricated chart trajectory or actions-to-finish value.
 
+## Public results
 
 The public explorer is served at scummbench.tsilva.eu from a verified,
 public-safe results feed published exclusively to Cloudflare R2. Finished, verified runs publish automatically without

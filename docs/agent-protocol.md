@@ -1,5 +1,13 @@
 # Agent process protocols
 
+## Editable installation
+
+From the checkout run `uv tool install --editable .` to install the global
+`scummbench` command. It uses the live checkout and requires Node.js 22 or
+newer. Refresh connections that predate gateway reload support once to
+adopt it. Already running workers keep their code until an explicit reload
+or recovery after failure.
+
 ## External MCP players
 
 ScummBench exposes one player interface over dashboard HTTP and standalone
