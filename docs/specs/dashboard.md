@@ -44,6 +44,11 @@ edge, decoding from the previous keyframe. Offer Go live and a short seek
 window during play. When capture ends, extend the timeline to the full
 recording at the same URL. Keep unverified broadcasts out of scored results.
 
+Preload a bounded window of verified chunks in playback order. Adapt the
+window to playback speed, prioritize the new position after seeking and
+keep catalog refreshes independent of playback. Reuse content hashes as
+cache tokens across live viewing and replay. Keep the mutable catalog fresh.
+
 ## Live and replay controls
 
 In live and replay views, group actions by submitted turn, expanded by default,

@@ -260,8 +260,18 @@ the current and previous keyframe groups and up to 80 recent actions. A
 closed recording gets a full index with the same media and complete sanitized
 timeline. A closed video makes no claim about game completion or score.
 
-The player polls the catalog every 2.5 seconds during a broadcast. Expect
-several seconds of delay plus any upload backlog. The live label expires
+The player requests up to four video parts in parallel and appends verified
+parts in playback order. It looks ahead about 30 seconds at normal speed and
+up to 24 chunks at higher speeds. Pausing shortens the lookahead. Seeking
+cancels obsolete requests and starts at the preceding keyframe. The browser
+uses the full SHA-256 filename as the cache token for each immutable chunk
+and index. Live viewing, replay and seeks reuse identical URLs. Failed video
+requests retry with a fresh fetch. The changing catalog bypasses caches.
+
+The player polls the catalog every 2.5 seconds independently of video loading.
+Joining a broadcast or choosing **Go live** targets six seconds behind the
+latest published frame when available. This gives playback two chunks of
+headroom. Capture, upload and discovery add to that delay. The live label expires
 20 seconds after the last media timestamp, so keep host clocks synchronized.
 If capture fails before the final index, the last published window remains
 available. A viewer can seek the full recording only after finalization.

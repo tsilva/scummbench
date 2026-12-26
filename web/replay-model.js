@@ -109,9 +109,15 @@ export function position(r, time) {
 }
 
 export const replayBase = 'https://scummbench-replays.tsilva.eu/replays/';
-async function get(name, request) {
-  const response = await request(replayBase + name,
-    { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(15000) });
+// The full SHA-256 filename is the cache token. Live playback, seeking and
+// replay must all use exactly the same URL. Only the catalog changes in place.
+async function get(name, request, { signal, reload = false } = {}) {
+  const timeout = AbortSignal.timeout(15000);
+  const response = await request(replayBase + name, {
+    credentials: 'omit', redirect: 'error',
+    cache: name === 'catalog.json' ? 'no-store' : reload ? 'reload' : 'force-cache',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
   check(response.ok && Number(response.headers.get('content-length')) <= maxIndex);
   const bytes = await response.arrayBuffer();
   check(bytes.byteLength <= maxIndex);
@@ -121,9 +127,9 @@ export async function publishedReplays(request = fetch) {
   return catalog(JSON.parse(new TextDecoder().decode(await get('catalog.json', request))));
 }
 export const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
-export async function mediaPart(hashValue, request = fetch) {
+export async function mediaPart(hashValue, request = fetch, options) {
   check(typeof hashValue === 'string' && hash.test(hashValue));
-  const bytes = await get(hashValue + '.mp4', request);
+  const bytes = await get(hashValue + '.mp4', request, options);
   check(hex(await crypto.subtle.digest('SHA-256', bytes)) === hashValue);
   return bytes;
 }

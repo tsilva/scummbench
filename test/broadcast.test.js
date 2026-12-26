@@ -43,7 +43,8 @@ function storage() {
 test('stream window starts at a keyframe and stale runs disappear from Live', () => {
   const r = { stream: { start: 4, chunks: Array(7) } };
   assert.deepEqual(windowFor(r, 33), { first: 8, last: 10 });
-  assert.deepEqual(windowFor(r, 0), { first: 4, last: 8 });
+  assert.deepEqual(windowFor(r, 0), { first: 4, last: 10 });
+  assert.deepEqual(windowFor(r, 0, 0), { first: 4, last: 8 });
   assert.equal(broadcasting({ updated: 500 }, 550), true);
   assert.equal(broadcasting({ updated: 500 }, 20500), false);
   assert.equal(broadcasting({ updated: 500, finished: true }, 550), false);

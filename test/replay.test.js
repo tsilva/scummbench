@@ -259,6 +259,7 @@ test('replay upload pins the separate broker, publishes catalog last and resists
   const get = async (url, options) => {
     assert.equal(options.credentials, 'omit');
     assert.ok(url.startsWith(replayBase));
+    assert.equal(options.cache, url.endsWith('catalog.json') ? 'no-store' : 'force-cache');
     return new Response(objects.get(url.slice(replayBase.length)).data);
   };
   const [entry] = await publishedReplays(get);

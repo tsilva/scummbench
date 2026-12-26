@@ -1,4 +1,4 @@
-import { playStream } from './stream.js';
+import { liveDelay, playStream } from './stream.js';
 import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
@@ -139,7 +139,7 @@ function player(r, src, { source, count } = {}) {
   if (source === 'observations') status.title = 'Continuous playback unavailable. Showing the saved agent screenshots on the game clock.';
   if (r.stream) {
     const edge = element('button', '', 'Go live');
-    edge.onclick = () => { seek(r.duration - 3000); video.play().catch(() => {}); };
+    edge.onclick = () => { seek(r.duration - liveDelay); video.play().catch(() => {}); };
     controls.append(edge);
     const stop = playStream(video, r, (next, message) => {
       status.textContent = message;
