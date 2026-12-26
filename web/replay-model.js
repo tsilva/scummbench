@@ -20,19 +20,22 @@ function validateSummary(r) {
     && typeof r.finished === 'boolean' && count(r.size) && r.size > 0 && typeof r.video === 'string' && hash.test(r.video));
 }
 export function summary(r, index) {
-  return { ...Object.fromEntries(summaryKeys.map(k => [k, r[k]])), index };
+  return { ...Object.fromEntries(summaryKeys.map(k => [k, r[k]])), index,
+    ...(r.stream && { updated: r.stream.updated }) };
 }
 export function catalog(list) {
   check(Array.isArray(list));
   const seen = new Set();
   for (const row of list) {
-    check(fields(row, [...summaryKeys, 'index']) && typeof row.index === 'string' && hash.test(row.index) && !seen.has(row.id));
+    check(fields(row, [...summaryKeys, 'index', 'updated']) && typeof row.index === 'string' && hash.test(row.index) && !seen.has(row.id));
     validateSummary(row);
+    check(!('updated' in row) || count(row.updated));
     seen.add(row.id);
   }
   return list;
 }
-export function validateReplay(r) {
+export function validateReplay(r) { return validateTimeline(r, 0); }
+function validateTimeline(r, base) {
   check(fields(r, [...summaryKeys, 'schema', 'offset', 'actions', 'points', 'usage', 'gaps', 'idle']) && r.schema === 1);
   validateSummary(r);
   check(count(r.offset) && r.offset < r.duration);
@@ -41,7 +44,7 @@ export function validateReplay(r) {
     for (const [i, row] of list.entries()) {
       check(count(row.at) && row.at <= r.duration && (!i || list[i - 1].at <= row.at));
       if (list === r.actions) {
-        check(typeof row.type === 'string' && Object.hasOwn(numeric, row.type) && row.n === i + 1
+        check(typeof row.type === 'string' && Object.hasOwn(numeric, row.type) && row.n === base + i + 1
           && fields(row, ['at', 'n', 'turn', 'stepMs', 'type', 'state', 'received', 'variant', ...numeric[row.type]])
           && (!('variant' in row) || (row.type === 'click' && ['right', 'middle', 'double', 'long', 'menu'].includes(row.variant)))
           && ('turn' in row) === ('turn' in list[0])
@@ -53,7 +56,7 @@ export function validateReplay(r) {
             && count(row.received) && row.received >= row.at && row.received <= r.duration));
       } else if (list === r.points) {
         check(fields(row, ['at', 'progress', 'actions', 'cost']) && count(row.progress) && row.progress <= (r.finished ? 100 : 99)
-          && (!i || list[i - 1].progress < row.progress) && count(row.actions) && row.actions <= r.actions.length && cost(row.cost));
+          && (!i || list[i - 1].progress < row.progress) && count(row.actions) && row.actions <= base + r.actions.length && cost(row.cost));
       } else {
         check(fields(row, ['at', 'cost', 'tokens']) && cost(row.cost) && (row.tokens === null
           || Array.isArray(row.tokens) && row.tokens.length === 3 && row.tokens.every(count)));
@@ -63,6 +66,24 @@ export function validateReplay(r) {
   for (const ranges of [r.gaps, r.idle]) check(Array.isArray(ranges) && ranges.every(g => Array.isArray(g) && g.length === 2
     && g.every(count) && g[0] < g[1] && g[1] <= r.duration));
   return r;
+}
+
+// Live indexes cover the current and preceding 12-second keyframe groups.
+// A sealed index references the entire run, including its short last segment.
+export function validateStream(r) {
+  const { stream: s, ...timeline } = r;
+  check(fields(s, ['start', 'chunks', 'previous', 'updated', 'base']) && count(s.updated)
+    && count(s.base) && count(s.start) && s.start % 4 === 0 && Array.isArray(s.chunks)
+    && s.chunks.length > 0 && s.chunks.every(h => typeof h === 'string' && hash.test(h))
+    && (s.previous === null || typeof s.previous === 'string' && hash.test(s.previous)));
+  validateTimeline(timeline, s.base);
+  const length = r.duration - r.offset;
+  check(s.updated === Date.parse(r.started) + r.duration && length % 125 === 0 && Math.ceil(length / 3000) === s.start + s.chunks.length
+    && (r.finished ? !s.start && !s.base : length % 3000 === 0 && s.chunks.length <= 8));
+  return r;
+}
+export function broadcasting(row, now = Date.now()) {
+  return !row.finished && Math.abs(now - row.updated) < 20000;
 }
 
 export function through(list, time) {
@@ -83,7 +104,7 @@ export function position(r, time) {
   }
   const recent = r.actions.slice(first, count).reverse()
     .map(row => row.received > time ? { ...row, state: 'submitted' } : row);
-  return { count, recent, progress: r.points[through(r.points, time) - 1]?.progress,
+  return { count: count + (r.stream?.base ?? 0), recent, progress: r.points[through(r.points, time) - 1]?.progress,
     cost: r.usage[through(r.usage, time) - 1]?.cost };
 }
 
@@ -100,13 +121,20 @@ export async function publishedReplays(request = fetch) {
   return catalog(JSON.parse(new TextDecoder().decode(await get('catalog.json', request))));
 }
 export const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
-export async function parseIndex(bytes, expected) {
+export async function mediaPart(hashValue, request = fetch) {
+  check(typeof hashValue === 'string' && hash.test(hashValue));
+  const bytes = await get(hashValue + '.mp4', request);
+  check(hex(await crypto.subtle.digest('SHA-256', bytes)) === hashValue);
+  return bytes;
+}
+export async function parseIndex(bytes, expected, streamed = false) {
   check(bytes.byteLength <= maxIndex && hex(await crypto.subtle.digest('SHA-256', bytes)) === expected);
-  return validateReplay(JSON.parse(new TextDecoder().decode(bytes)));
+  return (streamed ? validateStream : validateReplay)(JSON.parse(new TextDecoder().decode(bytes)));
 }
 export async function openPublished(item, request = fetch) {
   catalog([item]);
-  const replay = await parseIndex(await get(item.index + '.json', request), item.index);
+  const replay = await parseIndex(await get(item.index + '.json', request), item.index, item.updated != null);
+  check(item.updated === replay.stream?.updated);
   check(summaryKeys.every(key => replay[key] === item[key]));
-  return { replay, src: replayBase + replay.video + '.mp4' };
+  return { replay, src: replay.stream ? null : replayBase + replay.video + '.mp4' };
 }

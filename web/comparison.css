@@ -31,3 +31,6 @@
   .compare-track { grid-column:1 / -1; grid-row:2; }
   #headless-title + p { display:block; margin:5px 0; }
 }
+
+#headless-rows .needs-progress { color:#ffca65; white-space:nowrap; }
+#headless-title + p code { color:var(--cream); overflow-wrap:anywhere; }

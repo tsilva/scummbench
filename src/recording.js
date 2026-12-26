@@ -7,10 +7,11 @@ import path from 'node:path';
 import { cleanEnv } from './process.js';
 
 export const frameMs = 125;
+export const encoding = ['-threads', '2', '-preset', 'veryfast', '-crf', '16', '-g', '96', '-sc_threshold', '0'];
 
-// Only read the spectator's existing JPEGs. Recording never issues an MCP
+// Only read the spectator's existing frames. Recording never issues an MCP
 // request, waits in the input path or holds up the benchmark on encoder failure.
-export function recording(directory, identity) {
+export function recording(directory, identity, codec = 'mjpeg') {
   const start = Date.parse(identity.started_at);
   const file = name => path.join(directory, name);
   let encoder, closed, journal, drained, timer, busy, stopped, failed;
@@ -42,9 +43,9 @@ export function recording(directory, identity) {
     // One complete fragment per encoded picture makes the active file
     // snapshot-safe. Export remuxes it into a normal indexed MP4 without loss.
     encoder = spawn('ffmpeg', ['-nostdin', '-loglevel', 'error', '-probesize', '32', '-analyzeduration', '0',
-      '-f', 'image2pipe', '-framerate', String(1000 / frameMs), '-vcodec', 'mjpeg', '-i', 'pipe:0',
+      '-threads', '1', '-f', 'image2pipe', '-framerate', String(1000 / frameMs), '-vcodec', codec, '-i', 'pipe:0',
       '-an', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264',
-      '-threads', '2', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '18', '-g', '24',
+      ...encoding, '-tune', 'zerolatency', '-bf', '0',
       '-movflags', '+empty_moov+frag_every_frame+default_base_moof+skip_trailer', '-flush_packets', '1',
       '-n', file('recording.mp4')], { env: cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'] });
     encoder.stdin.on('error', fail);
@@ -61,7 +62,8 @@ export function recording(directory, identity) {
   async function sample(read) {
     let frame;
     try { frame = await read(); } catch { return; }
-    if (stopped || failed) return;
+    if (!frame || stopped || failed) return;
+    if (!Buffer.isBuffer(frame)) frame = Buffer.from(frame);
     const at = Date.now() - start;
     if (!encoder) open(at);
     const target = Math.round((at - first) / frameMs);

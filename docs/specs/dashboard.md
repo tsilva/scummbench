@@ -13,7 +13,7 @@ them, show the game's screenshots and a link to its readme or license. Recently
 Played orders games by latest recorded run and keeps missing progress unknown.
 
 Preserve distinct catalog and benchmark identities, including empty games. Replays
-and local Live views stay scoped to the game. The catalog contains display metadata
+and Live views stay scoped to the game. The catalog contains display metadata
 and references to ScummWEB artwork only.
 
 Match ScummWEB's background gradient regardless of ScummBench's library size. Match
@@ -23,12 +23,26 @@ and sort controls. Keep title search, activity filters and result counts. Label
 distinct editions that share a title without changing their links or combining
 their evidence.
 
+## Milestone revisions
+
+On the local Runs page, make it easy to find headless attempts that need
+progress recomputed. Distinguish stale readings from absent ones and show
+when the map or trace is unavailable. Keep earlier progress visible with
+its status. Only chart comparable progress. Viewing results must never
+start a replay to recompute milestones.
+
 ## Live viewing
 
 A focused viewer can scrub buffered frames while live updates continue and return
 to the latest frame. Keep the action list and metrics synchronized with playback.
 Show the game title and run statistics in the banner with a link back to the game's
 runs.
+
+Public Live lists only explicitly published broadcasts with a recent media
+timestamp. Refresh discovery while the page is visible. Join near the live
+edge, decoding from the previous keyframe. Offer Go live and a short seek
+window during play. When capture ends, extend the timeline to the full
+recording at the same URL. Keep unverified broadcasts out of scored results.
 
 ## Live and replay controls
 

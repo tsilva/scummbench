@@ -8,6 +8,11 @@ import { SetupError } from './local-run.js';
 export const localTarget = /^local-[a-f0-9]{64}$/;
 const library = directory => import(pathToFileURL(path.join(directory, 'agent-backbone/src/headless-library.js')));
 
+export function displayGame(run) {
+  return localTarget.test(run.game) && typeof run.slug === 'string' && /^[a-z0-9-]{1,100}$/.test(run.slug)
+    ? run.slug : Object.hasOwn(targets, run.game) ? targets[run.game] : run.game.toLowerCase().replaceAll('_', '-');
+}
+
 export async function installedGames(directory, games, archives = games) {
   const entries = await readdir(games, { withFileTypes: true }).catch(error => {
     if (archives !== games && error.code === 'ENOENT') return [];

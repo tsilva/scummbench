@@ -31,6 +31,14 @@ count, including spending after the last milestone. Only a verified ending
 earns 100%. Missing progress or cost stays unknown. Separate puzzle and chapter
 suites and a combined score across games are out of scope for now.
 
+Treat a playthrough and the progress derived from it as separate evidence.
+When the milestone map changes, identify runs that need recomputation. Use
+headless replay of the original inputs to compute progress under the new map
+without another agent run. Accept the new timeline only when ScummWEB verifies
+the replay through its final tick. Keep the original reading and evidence.
+Compare progress only under the same map revision and otherwise compatible
+conditions. A changed map cannot confer benchmark eligibility.
+
 ## AgentSCUMM and ScummWEB responsibilities
 
 All new AgentSCUMM gameplay uses ScummBench exclusively. The dashboard and
@@ -235,7 +243,11 @@ snapshot during play or after it ends. Explicitly published snapshots appear
 on the public dashboard under a stable run link. Playback synchronizes recorded
 game frames, sanitized actions, receipts and available progress and cost totals.
 Keep replay publication separate from verified results. Replay availability
-confers no official status. Live broadcasting is out of scope. See
+confers no official status. An operator can explicitly broadcast one recording
+to the replay bucket during play. Publish verified three-second video chunks
+and a sanitized display timeline, retire stale live indicators and reuse the
+same chunks and link for replay after capture closes. Public spectators need
+neither game assets nor access to the game host. See
 [playthrough replays](docs/replays.md).
 
 Verified action and native-progress measurements can be recovered from unfinished

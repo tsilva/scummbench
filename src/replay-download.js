@@ -7,6 +7,7 @@ import { root } from './contracts.js';
 import { discover } from './results-feed.js';
 import { exportReplay } from './replay.js';
 import { headlessRows } from './headless-library.js';
+import { inspectProgress } from './regrade.js';
 import { renderHeadless } from './headless-replay.js';
 import { runId } from '../web/replay-model.js';
 
@@ -55,8 +56,9 @@ export function replayDownloads(runsDirectory, onCatalog) {
     const match = /^\/api\/replays\/([a-f0-9-]{36})\.scummreplay$/.exec(pathname);
     if (!match && pathname !== '/api/replays') return response.writeHead(404).end();
     const library = await recordings(runsDirectory);
+    await inspectProgress(match ? [library.get(match[1])].filter(Boolean) : library.values());
     if (!match) {
-      const rows = [...library.values()].map(({ directory, target, ...row }) => row);
+      const rows = [...library.values()].map(({ directory, target, mapRevision, currentRevision, ...row }) => row);
       onCatalog?.(rows);
       return response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(rows));
     }

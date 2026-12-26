@@ -2,7 +2,7 @@ import { open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { Agent, request } from 'node:https';
 import { digest, requireThat } from './contracts.js';
-import { maxIndex, catalog, summary, validateReplay } from '../web/replay-model.js';
+import { maxIndex, catalog, summary, validateReplay, validateStream } from '../web/replay-model.js';
 
 const partSize = 16 * 1024 * 1024;
 const immutable = 'public, max-age=31536000, immutable';
@@ -53,9 +53,41 @@ async function bytes(handle, offset, length) {
   return block;
 }
 
-async function inspect(handle) {
+// The broker can read exactly one operator-supplied packet. It never follows
+// links from a manifest or opens the recording directory.
+async function inspectLive(handle, stat) {
+  const header = await bytes(handle, 0, 48);
+  const length = header.readUInt32BE(8), initSize = header.readUInt32BE(44);
+  const size = stat.size - 48 - length - initSize;
+  requireThat(header.toString('utf8', 0, 8) === 'SCUMML01' && length <= maxIndex &&
+    initSize <= 65536 && size > 0 && size <= partSize, 'Invalid broadcast header');
+  const index = await bytes(handle, 48, length);
+  const replay = validateStream(JSON.parse(index));
+  requireThat(JSON.stringify(replay) === index.toString() && digest(index) === header.toString('hex', 12, 44),
+    'Invalid broadcast timeline');
+  const init = await bytes(handle, 48 + length, initSize);
+  const chunk = await bytes(handle, 48 + length + initSize, size);
+  requireThat(digest(init) === replay.video && digest(chunk) === replay.stream.chunks.at(-1), 'Corrupt chunk');
+  function boxes(data, types) {
+    let pos = 0;
+    for (const type of types) {
+      const n = data.readUInt32BE(pos);
+      requireThat(n >= 8 && pos + n <= data.length && data.toString('utf8', pos + 4, pos + 8) === type, 'Invalid fragment');
+      pos += n;
+    }
+    requireThat(pos === data.length, 'Trailing media');
+  }
+  boxes(init, ['ftyp', 'moov']);
+  requireThat(init.includes('avcC') && init.includes('vide') && !init.includes('soun'), 'Expected video only');
+  const frames = ((replay.duration - replay.offset) / 125 - 1) % 24 + 1;
+  boxes(chunk, Array(frames).fill(['moof', 'mdat']).flat());
+  return { replay, index, init, chunk };
+}
+
+async function inspect(handle, live) {
   const stat = await handle.stat();
   requireThat(stat.isFile(), 'Expected a file');
+  if (live) return inspectLive(handle, stat);
   const header = await bytes(handle, 0, 44);
   const length = header.readUInt32BE(8);
   requireThat(header.toString('utf8', 0, 8) === 'SCUMMR01' && length <= maxIndex, 'Invalid replay header');
@@ -94,9 +126,9 @@ async function inspect(handle) {
   return { replay, index, parts };
 }
 
-async function ensureObject(send, key, size, hash, type, write) {
+async function ensureObject(send, key, size, hash, type, write, create = false) {
   const headers = { 'Content-Type': type, 'Cache-Control': immutable, 'x-amz-meta-sha256': hash };
-  let check = await send('HEAD', key);
+  let check = create ? { status: 404 } : await send('HEAD', key);
   if (check.status === 404) {
     const result = await write(headers);
     requireThat([200, 412].includes(result.status), 'Upload failed');
@@ -156,7 +188,7 @@ export async function initializeCatalog(send) {
 export async function publishReplay(file, send) {
   const handle = await open(file, 'r');
   try {
-    const { replay, index, parts } = await inspect(handle);
+    const { replay, index, parts, init, chunk } = await inspect(handle, file.endsWith('/.pending.live.scummreplay'));
     const row = summary(replay, digest(index));
     const url = 'https://scummbench.tsilva.eu/replays.html?run=' + row.id;
     for (let i = 0; i < 4; i++) {
@@ -168,11 +200,30 @@ export async function publishReplay(file, send) {
       if (old) requireThat(!old.finished && old.started === row.started && old.game === row.game
         && old.agent === row.agent && old.version === row.version && (row.duration > old.duration
           || row.finished && row.duration === old.duration), 'Conflicting or stale snapshot');
+      if (chunk) {
+        const same = old && old.duration === row.duration;
+        const previousDuration = replay.offset + (replay.stream.start + replay.stream.chunks.length - 1) * 3000;
+        requireThat((old?.index ?? null) === replay.stream.previous &&
+          (!old || old.updated != null && old.video === row.video) &&
+          (same || (old?.duration ?? replay.offset) === previousDuration) &&
+          row.size === (old?.size ?? init.length) + (same ? 0 : chunk.length), 'Out of order broadcast');
+      } else requireThat(old?.updated == null, 'Cannot replace broadcast');
       if (!i) {
         const media = 'replays/' + row.video + '.mp4', timeline = 'replays/' + row.index + '.json';
-        await ensureObject(send, media, row.size, row.video, video, h => putVideo(send, media, handle, parts, h));
-        await ensureObject(send, timeline, index.length, row.index, json,
-          h => send('PUT', timeline, index, { ...h, 'If-None-Match': '*' }));
+        if (chunk) {
+          // A fresh segment and its immutable index can upload concurrently.
+          // Only the catalog commit makes them discoverable.
+          const objects = old ? [chunk, index] : [init, chunk, index];
+          await Promise.all(objects.map(data => {
+            const hash = digest(data), key = data === index ? timeline : 'replays/' + hash + '.mp4';
+            return ensureObject(send, key, data.length, hash, data === index ? json : video,
+              h => send('PUT', key, data, { ...h, 'If-None-Match': '*' }), true);
+          }));
+        } else {
+          await ensureObject(send, media, row.size, row.video, video, h => putVideo(send, media, handle, parts, h));
+          await ensureObject(send, timeline, index.length, row.index, json,
+            h => send('PUT', timeline, index, { ...h, 'If-None-Match': '*' }));
+        }
       }
       const body = Buffer.from(JSON.stringify([row, ...list.filter(entry => entry.id !== row.id)]));
       requireThat(body.length <= maxIndex, 'Catalog limit reached');

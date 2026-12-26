@@ -65,7 +65,7 @@ async function videoHash(file) {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
-async function timeline(dir, frames, final) {
+export async function timeline(dir, frames, final, broadcast = false) {
   const file = path.join(dir, 'recording.jsonl');
   await regular(file, maxIndex * 2);
   const data = await readFile(file, 'utf8');
@@ -74,8 +74,9 @@ async function timeline(dir, frames, final) {
   const offset = events.find(e => e.video != null)?.video;
   const duration = offset + frames * frameMs;
   const actions = [], points = [], usage = [], gaps = [], idle = [];
-  const finished = !!final && events.at(-1)?.closed === frames;
-  if (finished) requireThat(final.run_id === id && (final.game_id ?? final.game) === game
+  const sealed = events.at(-1)?.closed === frames;
+  const finished = (!!final || broadcast) && sealed;
+  if (finished && final) requireThat(final.run_id === id && (final.game_id ?? final.game) === game
     && final.started_at === started, 'Run mismatch');
   for (const e of events) {
     if (e.idle) {
@@ -97,7 +98,7 @@ async function timeline(dir, frames, final) {
     } else if (e.progress != null) points.push({ at, progress: e.progress, actions: e.actions, cost: e.cost });
     else if ('cost' in e) usage.push({ at, cost: e.cost, tokens: e.tokens });
   }
-  if (finished) {
+  if (finished && final) {
     requireThat(final.usage.submitted_actions === actions.length, 'Incomplete actions');
     const read = final.kind === 'interactive_mcp' ? interactiveResult : fixedResult;
     const result = await read(dir, { localCosts: true }).catch(() => null);

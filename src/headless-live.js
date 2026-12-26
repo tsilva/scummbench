@@ -1,6 +1,8 @@
 import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { actionFeed, spectator } from './spectator.js';
+import { recording } from './recording.js';
+import { displayGame } from './local-library.js';
 import { headlessSchedule } from './headless-timing.js';
 
 // The engine can advance seconds in a few milliseconds. Give every viewer
@@ -30,7 +32,13 @@ export function liveFrames(now = () => performance.now()) {
 
 export function headlessLive(directory, agent, run, reclaim = false) {
   const frames = liveFrames();
-  const activity = actionFeed();
+  // Opt in to a wall-clock copy of the spectator view. No credentials or
+  // uploader run inside the gateway. Never capture journal reconstruction.
+  const recorder = !reclaim && process.env.SCUMMBENCH_LIVE_CAPTURE === '1' && process.env.SCUMMBENCH_RECORD !== '0'
+    ? recording(directory, { run_id: run.id, game: displayGame(run), started_at: run.started,
+      label: agent.replaceAll(' ', '-') }, 'png') : null;
+  const activity = actionFeed(recorder);
+  let count = 0, draining;
   const schedule = headlessSchedule();
   let batch, submitted;
   const channel = spectator({ run_id: run.id, reclaim, headlessFrame: frames.read }, activity.recent);
@@ -67,6 +75,7 @@ export function headlessLive(directory, agent, run, reclaim = false) {
   function progress(story) {
     if (!story || closing || story.points.length <= (run.story?.points.length ?? 0)) return;
     run.story = story;
+    recorder?.milestones(story.points.map(({ progress }) => ({ progress, at: Date.now(), actions: count, api_equivalent_usd: null })));
     refresh();
   }
   return {
@@ -78,7 +87,9 @@ export function headlessLive(directory, agent, run, reclaim = false) {
       run.storyTimes = run.story.points.map(({ tick }) => recording.checks[tick - 1]?.[1] - start);
     },
     observe(png, states, stoppedMs) {
+      if (closing) return;
       frames.observe(png);
+      recorder?.start(frames.read);
       if (batch) {
         const duration = frames.previewMs || Math.max(0, Date.now() - submitted);
         // Omitted steps never consume preview time. Show their receipts at
@@ -91,6 +102,8 @@ export function headlessLive(directory, agent, run, reclaim = false) {
       }
     },
     submit(actions, offset, turn, timestamp = new Date().toISOString()) {
+      if (closing) return;
+      count = offset + actions.length;
       submitted = Date.parse(timestamp);
       batch = actions;
       activity.submit(actions, offset, timestamp, undefined, turn);
@@ -98,9 +111,10 @@ export function headlessLive(directory, agent, run, reclaim = false) {
     },
     closing() {
       closing = { ...run };
+      draining = recorder?.stop();
       refresh();
     },
     finalize,
-    async stop() { await Promise.all([channel.stop(), finalize()]); }
+    async stop() { await Promise.all([channel.stop(), finalize(), draining ?? recorder?.stop()]); }
   };
 }

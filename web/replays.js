@@ -1,3 +1,4 @@
+import { playStream } from './stream.js';
 import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
@@ -8,6 +9,7 @@ const $ = id => document.getElementById(id);
 const requestedGame = new URLSearchParams(location.search).get('game');
 $('about-button').onclick = () => $('about-dialog').showModal();
 gameHeader(requestedGame, 'replays');
+const liveOnly = !local && new URLSearchParams(location.search).has('live') && !new URLSearchParams(location.search).has('run');
 const selected = new URLSearchParams(location.search).get('run');
 const game = r => gameTitle(r.game);
 let stopLog;
@@ -55,7 +57,7 @@ function player(r, src, { source, count } = {}) {
   controls.append(play, prev, next, slider, speed, label);
   root.append(controls);
   const seek = ms => {
-    video.currentTime = (Math.max(r.offset, Math.min(ms, r.duration)) - r.offset) / 1000;
+    video.currentTime = (Math.max(Number(slider.min), Math.min(ms, r.duration)) - r.offset) / 1000;
     render();
   };
   const button = row => {
@@ -65,16 +67,21 @@ function player(r, src, { source, count } = {}) {
     li.append(jump);
     return { li, jump };
   };
-  const steps = r.points.map(point => {
-    const { li, jump } = button(point);
-    jump.append(element('b', '', point.progress + '%'), element('small', '', clock(point.at)),
-      element('span', '', '#' + point.actions), element('span', '', usd(point.cost)));
-    milestones.append(li);
-    return jump;
-  });
-  if (!steps.length) milestones.append(element('li', 'watch-empty', 'No progress recorded'));
+  let steps;
+  function showSteps() {
+    milestones.replaceChildren();
+    steps = r.points.map(point => {
+      const { li, jump } = button(point);
+      jump.append(element('b', '', point.progress + '%'), element('small', '', clock(point.at)),
+        element('span', '', '#' + point.actions), element('span', '', usd(point.cost)));
+      milestones.append(li);
+      return jump;
+    });
+    if (!steps.length) milestones.append(element('li', 'watch-empty', 'No progress recorded'));
+  }
+  showSteps();
   const updateLog = actionLog(log, at => { video.pause(); seek(at); });
-  const overlay = actionOverlay(marker, r.actions);
+  let overlay = actionOverlay(marker, r.stream?.base ? null : r.actions);
   stopLog = updateLog.stop;
   let lastRows, rows, at = r.offset;
   function render() {
@@ -88,7 +95,7 @@ function player(r, src, { source, count } = {}) {
     values[2].textContent = usd(state.cost);
     fill.style.width = (state.progress ?? 0) + '%';
     prev.disabled = !through(r.actions, at - 1) || at <= r.offset;
-    next.disabled = state.count === r.actions.length;
+    next.disabled = state.count === r.actions.length + (r.stream?.base ?? 0);
     steps.forEach((step, i) => step.classList.toggle('future', r.points[i].at > at));
     gap.hidden = !r.gaps.some(([start, end]) => at >= start && at < end);
     const key = state.count + ':' + state.recent.map(row => row.state).join(',');
@@ -101,7 +108,7 @@ function player(r, src, { source, count } = {}) {
   }
   play.onclick = video.onclick = () => {
     if (!video.paused) return video.pause();
-    if (video.ended) seek(r.offset);
+    if (video.ended) seek(Number(slider.min));
     video.play().catch(() => { signal.textContent = 'Could not play this video.'; });
   };
   prev.onclick = () => seek(r.actions[through(r.actions, at - 1) - 1]?.at ?? r.offset);
@@ -130,7 +137,25 @@ function player(r, src, { source, count } = {}) {
     play.disabled = true;
   };
   if (source === 'observations') status.title = 'Continuous playback unavailable. Showing the saved agent screenshots on the game clock.';
-  video.src = src;
+  if (r.stream) {
+    const edge = element('button', '', 'Go live');
+    edge.onclick = () => { seek(r.duration - 3000); video.play().catch(() => {}); };
+    controls.append(edge);
+    const stop = playStream(video, r, (next, message) => {
+      status.textContent = message;
+      if (!next) return;
+      r = { ...next, actions: timedActions(next.actions) };
+      slider.min = r.offset + r.stream.start * 3000;
+      slider.max = r.duration;
+      edge.hidden = r.finished;
+      label.hidden = !r.idle.length;
+      overlay = actionOverlay(marker, r.stream.base ? null : r.actions);
+      lastRows = null;
+      showSteps();
+      render();
+    });
+    stopLog = () => { stop(); updateLog.stop(); };
+  } else video.src = src;
   if (local && source) video.play().catch(() => { /* The browser may require another click. */ });
   render();
 }
@@ -164,15 +189,18 @@ async function load() {
   if (document.body.classList.contains('watching-run')) return;
   const item = selected && runId.test(selected) && rows.find(row => row.id === selected);
   const id = requestedGame || item?.game;
-  const list = rows.filter(row => !id || row.game === id).sort((a, b) => b.started.localeCompare(a.started));
-  gameHeader(id, 'replays', { count: list.length });
+  const scoped = rows.filter(row => !id || row.game === id);
+  const list = scoped.filter(row => !liveOnly || row.live).sort((a, b) =>
+    Number(!!b.live) - Number(!!a.live) || b.started.localeCompare(a.started));
+  gameHeader(id, liveOnly ? 'live' : 'replays', { count: scoped.length, live: scoped.filter(row => row.live).length });
+  $('list-title').textContent = liveOnly ? 'Live now' : 'Recordings';
   const selector = $('recordings');
   selector.hidden = !list.length;
   selector.replaceChildren();
   $('list').replaceChildren();
   selector.add(new Option('All replays', ''));
   selector.onchange = () => location.assign(gameUrl(id, 'replays', selector.value));
-  $('message').textContent = list.length ? '' : local ? 'No recordings yet.' : 'No replays published yet.';
+  $('message').textContent = list.length ? '' : liveOnly ? 'No live runs right now.' : local ? 'No recordings yet.' : 'No replays published yet.';
   for (const row of list) {
     const label = row.headless ? row.agent + ' · #' + row.id.slice(0, 8) + ' · ' + new Date(row.started).toLocaleString()
       : (row.agent || '#' + row.id.slice(0, 8)) + ' · ' + row.started.slice(0, 10);
@@ -182,7 +210,7 @@ async function load() {
     link.href = gameUrl(row.game, 'replays', row.id);
     link.append(element('strong', '', game(row)), element('span', 'muted', label));
     if (row.duration) link.append(element('span', '', clock(row.duration)));
-    link.append(element('b', '', row.headless ? '▶ Play' : row.finished === false ? 'Watch snapshot ↗' : 'Watch replay ↗'));
+    link.append(element('b', '', row.live && !local ? 'Watch live ↗' : row.headless ? '▶ Play' : row.finished === false ? 'Watch snapshot ↗' : 'Watch replay ↗'));
     group.append(link);
     if (local) {
       const download = element('a', 'download', 'Download ↓');
@@ -206,7 +234,9 @@ async function load() {
     await openFile(await response.blob(), item, { source: response.headers.get('X-Replay-Source'), count: list.length });
   } else {
     $('message').textContent = 'Loading replay…';
-    const { replay, src } = await openPublished(item);
+    const entry = { ...item };
+    delete entry.live;
+    const { replay, src } = await openPublished(entry);
     player(replay, src, { count: list.length });
   }
 }
@@ -217,7 +247,7 @@ async function refresh() {
     $('recording-library').hidden = false;
     $('message').textContent = selected ? 'This replay is unavailable.' : local ? 'Local recordings are unavailable.' : 'Published replays are unavailable.';
   }
-  if (local && !selected && !document.body.classList.contains('watching-run')) {
+  if (!selected && !document.body.classList.contains('watching-run')) {
     setTimeout(() => {
       if (!document.hidden) refresh();
       else document.addEventListener('visibilitychange', refresh, { once: true });

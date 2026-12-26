@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'dist');
 const data = validateResults(JSON.parse(await readFile(path.join(root, 'web/results.json'), 'utf8')));
 if (data.publication?.mode !== 'snapshot') throw new Error('Export a verified public results snapshot before building.');
-const files = ['library.js', 'library-query.js', 'catalog.js', 'library.css', 'replays.html', 'replays.js', 'replays.css', 'replay-model.js', 'watch.js', 'watch.css',
+const files = ['library.js', 'library-query.js', 'catalog.js', 'library.css', 'replays.html', 'replays.js', 'stream.js', 'replays.css', 'replay-model.js', 'watch.js', 'watch.css',
   'action-overlay.js', 'index.html', 'styles.css', 'app.js', 'chart.js', 'results-model.js', 'live-results.js', 'sample-data.js', 'results.json', 'favicon.png', 'fonts'];
 async function inventory(directory, prefix = '') {
   const result = [];

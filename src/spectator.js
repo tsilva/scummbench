@@ -207,6 +207,7 @@ export function actionFeed(recorder) {
       if (offsets[i] != null) row.stepMs = offsets[i];
       if (received != null) row.received = received;
     }
+    recorder?.finish(batch, new Date().toISOString());
   }
   return { recent, submit, sample, finish, completeStep };
 }

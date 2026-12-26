@@ -7,7 +7,7 @@ import { localTarget } from './local-library.js';
 import { resolveHeadless } from './backbone.js';
 import { boundedFile, digest, json, requireThat, root } from './contracts.js';
 import { cleanEnv } from './process.js';
-import { frameMs } from './recording.js';
+import { encoding, frameMs } from './recording.js';
 import { packageReplay } from './replay.js';
 import { hash } from '../web/replay-model.js';
 import { headlessSchedule } from './headless-timing.js';
@@ -130,7 +130,7 @@ async function encode(source, video) {
   const encoder = spawn('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'pipe',
     '-f', 'image2pipe', '-framerate', String(1000 / frameMs), '-vcodec', 'png', '-i', 'pipe:0',
     '-an', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264',
-    '-threads', '2', '-preset', 'veryfast', '-crf', '16', '-g', '24', '-movflags', '+faststart', '-n', video],
+    ...encoding, '-movflags', '+faststart', '-n', video],
     { env: cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], timeout: 630000 });
   const result = once(encoder, 'close').catch(() => [1]);
   try {
@@ -142,7 +142,7 @@ async function encode(source, video) {
   }
 }
 
-async function engineFor(target) {
+export async function replayConfig(target) {
   // Use operator configuration only. A run must never select a module
   // to import, even when its original --scummweb checkout still exists.
   const local = await json(path.join(root, '.local/headless-replay.json')).catch(error => {
@@ -156,6 +156,11 @@ async function engineFor(target) {
   const { directory: checkout } = await resolveHeadless(process.env.SCUMMWEB_DIR ?? local.scummweb);
   const archives = localTarget.test(target) ? process.env.SCUMMBENCH_LIBRARY ?? local.library : undefined;
   const games = archives ?? process.env.SCUMMBENCH_HEADLESS_GAMES ?? local.games ?? path.join(checkout, '.local/replay/games');
+  return { checkout, games };
+}
+
+export async function engineFor(target) {
+  const { checkout, games } = await replayConfig(target);
   if (path.isAbsolute(games) && (localTarget.test(target) || (await lstat(path.join(games, target))).isDirectory())
       && (await lstat(path.join(checkout, 'agent-backbone/src/headless.js'))).isFile()) return { checkout, games };
 }
@@ -166,7 +171,7 @@ export async function renderHeadless(entry) {
   const { directory, game, id, started, target } = entry;
   const trace = await boundedFile(path.join(directory, 'recording.json'), 64 * 1024 * 1024);
   const events = await boundedFile(path.join(directory, 'trajectory.jsonl'), 32 * 1024 * 1024);
-  const key = digest(JSON.stringify([3, id, game, started, entry.agent, digest(trace), digest(events),
+  const key = digest(JSON.stringify([4, id, game, started, entry.agent, digest(trace), digest(events),
     ...(entry.points ? [entry.points] : [])]));
   const file = mode => path.join(directory, '.' + mode + '-' + key + '.scummreplay');
   const cached = async mode => {

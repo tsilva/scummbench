@@ -101,7 +101,9 @@ is inferred from an agent's completion claim or a conversation ending.
 
 Use **Replays** to download a local recording at any point, review a portable
 file, or browse explicitly published playthroughs on the public site. Matching
-public run details link to the recording. See [recording, export and replay
+public run details link to the recording. The public **Live** tab shows
+[opted-in broadcasts](replays.md#broadcast-a-run) from the replay bucket.
+The site reads no private dashboard endpoints. See [recording, export and replay
 publication](replays.md) for setup, privacy and limitations.
 
 ## Local full-game costs
@@ -270,7 +272,9 @@ there is no sequential version number to renumber when a late result arrives.
 Only the selected game and version are drawn. Switching versions replaces every
 line, label, detail and accessible table. New incompatible versions appear in the
 selector without switching away from the version being inspected. No cross-version
-trend, compatibility inference or retrospective rescoring is performed.
+trend, compatibility inference or retrospective rescoring of benchmark
+results is performed. Local unscored headless attempts support separate
+[progress recomputation](replays.md#recompute-headless-progress).
 
 ## Metric semantics
 

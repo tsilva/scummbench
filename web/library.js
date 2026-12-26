@@ -1,6 +1,6 @@
 import { displayName, editionLabel, queryLibrary, recentlyPlayed, referenceGridHeight, sharedCatalog } from './library-query.js';
 import { artwork, bundledCounts, games, posterSizes } from './catalog.js';
-import { publishedReplays, runId } from './replay-model.js';
+import { broadcasting, publishedReplays, runId } from './replay-model.js';
 
 export const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const $ = id => document.getElementById(id);
@@ -16,12 +16,16 @@ export function gameTitle(id, label) {
 export function gameUrl(game, tab = 'runs', run) {
   const query = new URLSearchParams();
   if (game) query.set('game', game);
+  if (!local && tab === 'live') {
+    if (!run) query.set('live', '1');
+    tab = 'replays';
+  }
   if (tab === 'live') query.set('watch', run || '');
   if (tab === 'replays' && run) query.set('run', run);
   return (tab === 'replays' ? './replays.html' : './') + (query.size ? '?' + query : '');
 }
 export async function recordings() {
-  if (!local) return publishedReplays();
+  if (!local) return (await publishedReplays()).map(row => ({ ...row, live: broadcasting(row) }));
   const response = await fetch('./api/replays', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error('Recordings unavailable');
   return (await response.json()).filter(row => runId.test(row.id));
@@ -111,7 +115,7 @@ export function gameHeader(id, tab, { label, count, live, demo = false, focused 
   $('runs-link').hidden = focused && !id;
   $('replays-link').hidden = focused && !fromFile;
   $('replays-link').textContent = count == null ? 'Replays' : 'Replays (' + count + ')';
-  $('live-link').hidden = focused || !local || demo;
+  $('live-link').hidden = focused || demo;
   $('live-link').textContent = live == null ? 'Live' : 'Live (' + live + ')';
   for (const name of ['runs', 'replays', 'live']) {
     const link = $(name + '-link');
@@ -508,7 +512,7 @@ export function mountLibrary() {
   function scroll() { nav.toggleAttribute('data-scrolled', scrollY > 24); schedule(); }
   for (const genre of [...new Set(games.map(game => game.genre))].sort()) $('genre').add(new Option(genre, genre));
   $('activity').querySelector('[value="replays"]').disabled = true;
-  if (local) $('activity').add(new Option('Live now', 'live'));
+  $('activity').add(new Option('Live now', 'live'));
   toggle.onclick = () => {
     $('filters').hidden = !$('filters').hidden;
     toggle.setAttribute('aria-expanded', String(!$('filters').hidden));
@@ -559,9 +563,10 @@ export function mountLibrary() {
   scroll();
   return (data, rows) => {
     const results = data?.games ?? [];
-    const liveHeadless = rows?.filter(row => row.headless && row.live) ?? [];
+    const liveHeadless = rows?.filter(row => (!local || row.headless) && row.live) ?? [];
     const active = local ? results.reduce((sum, game) => sum + game.benchmarks.reduce((total, version) =>
-      total + version.runs.filter(run => run.live).length, 0), liveHeadless.length) : 0;
+      total + version.runs.filter(run => run.live).length, 0), liveHeadless.length) : liveHeadless.length;
+    $('all-live').href = gameUrl(null, 'live');
     $('all-live').hidden = !active;
     $('all-live').textContent = 'Live (' + active + ')';
     $('activity').querySelector('[value="replays"]').disabled = !rows;
@@ -574,7 +579,7 @@ export function mountLibrary() {
       const runs = results.find(item => item.id === id)?.benchmarks.flatMap(item => item.runs) ?? [];
       const entries = rows?.filter(row => row.game === id) ?? [];
       const count = runs.length + entries.filter(row => row.headless).length;
-      byGame.set(id, { live: local ? runs.filter(run => run.live).length + liveHeadless.filter(row => row.game === id).length : 0,
+      byGame.set(id, { live: local ? runs.filter(run => run.live).length + liveHeadless.filter(row => row.game === id).length : entries.filter(row => row.live).length,
         runs: data || count ? count : undefined, replays: entries.filter(row => row.playable !== false).length });
     }
     recent(results, library, rows);

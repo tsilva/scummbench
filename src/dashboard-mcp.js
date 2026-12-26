@@ -42,7 +42,7 @@ export function dashboardMcp({ playerDir, scummweb, games, archives, profiles = 
   let discovery, stopping = false, workers = 0;
   async function connect(directory) {
     const env = archives ? { SCUMMBENCH_LIBRARY: archives } : {};
-    for (const key of ['CODEX_HOME', 'SCUMMBENCH_RUNS_DIR']) {
+    for (const key of ['CODEX_HOME', 'SCUMMBENCH_RUNS_DIR', 'SCUMMBENCH_LIVE_CAPTURE', 'SCUMMBENCH_RECORD']) {
       if (process.env[key]) env[key] = process.env[key];
     }
     if (workers >= 8) throw new Error('Dashboard worker limit reached');

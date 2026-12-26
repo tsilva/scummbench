@@ -88,7 +88,7 @@ test('public build preserves unknown metrics and rejects extra output or linked 
       assert.match(code, /synthetic-preview/);
       assert.doesNotMatch(code, /raw\.githubusercontent\.com/);
     }
-    for (const file of ['watch.css', 'watch.js', 'action-overlay.js', 'replay-model.js', 'replays.html', 'replays.js', 'replays.css']) {
+    for (const file of ['watch.css', 'watch.js', 'action-overlay.js', 'replay-model.js', 'replays.html', 'replays.js', 'stream.js', 'replays.css']) {
       const content = await readFile(path.join(root, 'dist', file), 'utf8');
       assert.doesNotMatch(content, /api\/live|viewerUrl|SCUMMBENCH_REPLAY_ENDPOINT|recording.jsonl/);
     }

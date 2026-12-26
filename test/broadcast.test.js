@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { broadcast } from '../src/broadcast.js';
+import { headlessLive } from '../src/headless-live.js';
+import { digest } from '../src/contracts.js';
+import { encoding } from '../src/recording.js';
+import { publishReplay } from '../src/replay-upload.js';
+import { broadcasting, mediaPart, openPublished, publishedReplays, validateStream } from '../web/replay-model.js';
+import { windowFor } from '../web/stream.js';
+
+const ffmpeg = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes('libx264');
+async function folder(t) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bench-cast-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function storage() {
+  const objects = new Map();
+  const request = async url => new Response(objects.get('replays/' + url.split('/').at(-1)).body);
+  async function send(method, key, body, headers) {
+    const item = objects.get(key);
+    if (method === 'PUT') {
+      if (item && headers['If-Match'] !== item.etag) return { status: 412 };
+      if (!item) assert.equal(headers['If-None-Match'], '*');
+      const etag = '"' + digest(body).slice(0, 32) + '"';
+      objects.set(key, { etag, body, headers: { 'content-type': headers['Content-Type'],
+        'content-length': body.length, 'cache-control': headers['Cache-Control'],
+        'x-amz-meta-sha256': headers['x-amz-meta-sha256'] } });
+      return { status: 200, etag };
+    }
+    return item ? { status: 200, ...item } : { status: 404 };
+  }
+  return { send, request, objects };
+}
+
+test('stream window starts at a keyframe and stale runs disappear from Live', () => {
+  const r = { stream: { start: 4, chunks: Array(7) } };
+  assert.deepEqual(windowFor(r, 33), { first: 8, last: 10 });
+  assert.deepEqual(windowFor(r, 0), { first: 4, last: 8 });
+  assert.equal(broadcasting({ updated: 500 }, 550), true);
+  assert.equal(broadcasting({ updated: 500 }, 20500), false);
+  assert.equal(broadcasting({ updated: 500, finished: true }, 550), false);
+  assert.equal(broadcasting({ finished: false }), false);
+});
+
+test('headless live capture publishes before stop, excludes key text and seals the last chunk',
+  { skip: !ffmpeg, timeout: 20000 }, async t => {
+    const dir = await folder(t);
+    const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x100',
+      '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
+    const run = { id: randomUUID(), game: 'queen', started: new Date().toISOString() };
+    const prior = process.env.SCUMMBENCH_LIVE_CAPTURE;
+    process.env.SCUMMBENCH_LIVE_CAPTURE = '1';
+    const live = headlessLive(dir, 'Synthetic Agent', run);
+    if (prior === undefined) delete process.env.SCUMMBENCH_LIVE_CAPTURE;
+    else process.env.SCUMMBENCH_LIVE_CAPTURE = prior;
+    let stopped = false;
+    t.after(() => stopped ? undefined : live.stop());
+    live.observe(png);
+    live.submit([{ type: 'key', key: 'secret' }], 0, 1);
+    live.observe(png);
+    live.progress({ points: [{ progress: 5 }] });
+    await delay(500);
+    const { send, request, objects } = storage();
+    let calls = 0;
+    await broadcast(dir, async file => {
+      if (!calls++) throw new Error('Temporary outage');
+      const result = await publishReplay(file, send);
+      assert.equal(result.unchanged, false);
+      assert.equal((await publishReplay(file, send)).unchanged, true);
+      const [row] = await publishedReplays(request);
+      if (!stopped) {
+        assert.ok(broadcasting(row));
+        await delay(400);
+        live.closing();
+        await live.stop();
+        stopped = true;
+      }
+    }, run.id);
+    const [row] = await publishedReplays(request);
+    const { replay } = await openPublished(row, request);
+    assert.ok(row.finished);
+    assert.ok(replay.stream.chunks.length >= 2);
+    assert.equal(replay.stream.chunks.length, Math.ceil((replay.duration - replay.offset) / 3000));
+    assert.equal(replay.actions[0].state, 'done');
+    assert.equal(replay.points[0].progress, 5);
+    assert.throws(() => validateStream({ ...replay, stream: { ...replay.stream, raw: true } }));
+    for (const [key, { body }] of objects) if (key.endsWith('.json')) assert.ok(!body.includes('secret'));
+    await broadcast(dir, () => assert.fail('Unexpected duplicate'));
+  });
+
+test('late joins and final replay decode from the same immutable parts, with exact or short tails',
+  { skip: !ffmpeg }, async t => {
+    for (const frames of [240, 243]) {
+      const dir = await folder(t);
+      const journal = path.join(dir, 'recording.jsonl');
+      const id = randomUUID(), started = new Date().toISOString();
+      await writeFile(journal, JSON.stringify({ id, started, game: 'queen' }) + '\n{"video":10}\n');
+      const video = path.join(dir, 'recording.mp4');
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x100:rate=8',
+        '-frames:v', String(frames), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', ...encoding, '-bf', '0',
+        '-movflags', '+empty_moov+frag_every_frame+default_base_moof+skip_trailer', video]);
+      const { request, send } = storage();
+      let count = 0;
+      const decode = async (replay, first) => {
+        const input = Buffer.concat(await Promise.all([replay.video, ...replay.stream.chunks.slice(first - replay.stream.start)]
+          .map(async hash => Buffer.from(await mediaPart(hash, request)))));
+        return execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', '-', '-f', 'rawvideo', '-'], {
+          input, maxBuffer: 8000000 }).length / 24000;
+      };
+      await broadcast(dir, async file => {
+        await publishReplay(file, send);
+        const [row] = await publishedReplays(request);
+        const { replay } = await openPublished(row, request);
+        if (!count) {
+          const corrupt = await readFile(file);
+          corrupt[corrupt.length - 1] ^= 1;
+          await writeFile(file, corrupt);
+          await assert.rejects(publishReplay(file, send), /Corrupt chunk/);
+          await assert.rejects(mediaPart(row.video, async () => new Response(corrupt)));
+        }
+        if (++count === 10) {
+          assert.equal(replay.stream.start, 4);
+          const { first } = windowFor(replay, 29);
+          assert.equal(await decode(replay, first), 48);
+          await appendFile(journal, JSON.stringify({ closed: frames }) + '\n');
+        }
+        if (row.finished) {
+          assert.equal(row.duration, 10 + frames * 125);
+          assert.equal(await decode(replay, 0), frames);
+        }
+      }, id);
+      assert.equal(count, 11);
+    }
+  });

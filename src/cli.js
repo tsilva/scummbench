@@ -16,6 +16,8 @@ const help = `ScummBench development runner (Node.js 22+)
 
   scummbench run --game queen --agent observer
   scummbench headless --games DIR --game TARGET [--game TARGET] --agent NAME|PATH [--scummweb DIR] [--jobs N] [--replay-jobs N] [--turns N] [--out DIR]
+  scummbench broadcast --list
+  scummbench broadcast --run UUID|DIR --publisher JSON_ARGV
   scummbench dashboard [--port PORT] [--library DIR] [--scummweb DIR]
   scummbench games
   scummbench library --games DIR [--manifest FILE | --index] [--scummweb DIR]
@@ -24,6 +26,7 @@ const help = `ScummBench development runner (Node.js 22+)
   scummbench tasks
   scummbench init-config --scummweb /absolute/scummweb --base-url URL --out local/backend.json
   scummbench run --game NAME --agent NAME|PATH [--backend PATH] [--out DIR] [--prices PATH]
+  scummbench regrade [--game SLUG] [--run UUID] [--runs DIR] [--apply]
   scummbench replay --run DIR --out FILE.scummreplay
   scummbench verify --run runs/attempt-001
   scummbench aggregate --run runs/attempt-001 --run runs/attempt-002
@@ -59,6 +62,14 @@ async function inspectBackend(config, provenance) {
 }
 
 async function main() {
+  if (process.argv[2] === 'broadcast') {
+    const { broadcastCommand } = await import('./broadcast.js');
+    return broadcastCommand(process.argv.slice(3));
+  }
+  if (process.argv[2] === 'regrade') {
+    const { regradeCommand } = await import('./regrade.js');
+    return regradeCommand(process.argv.slice(3));
+  }
   if (process.argv[2] === 'headless') {
     const { headlessCommand } = await import('./headless.js');
     return headlessCommand(process.argv.slice(3));

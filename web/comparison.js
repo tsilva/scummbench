@@ -9,8 +9,12 @@ const svg = (tag, attrs, value) => {
   return item;
 };
 
+function comparable(row) {
+  return row.points?.length && (row.progressState === 'current' || row.progressState === 'recomputed');
+}
+
 export function comparisons(rows) {
-  const measured = rows.filter(r => r.points?.length);
+  const measured = rows.filter(comparable);
   const timed = measured.every(r => r.times?.length === r.points.length && Number.isFinite(r.duration));
   const series = measured.map(row => {
     const points = row.points.map(({ tick, progress }, i) => ({ x: timed ? row.times[i] : tick, progress }));
@@ -60,10 +64,10 @@ export function comparison(section) {
       return;
     }
     for (const row of rows) {
-      const pct = row.points?.at(-1)?.progress;
+      const pct = comparable(row) ? row.points.at(-1).progress : null;
       const button = element('button', 'charted', label(row));
       button.style.setProperty('--dot', row.color);
-      button.append(element('span', '', pct == null ? 'No progress data' : pct + '%'));
+      button.append(element('span', '', pct == null ? (row.points ? 'Excluded' : 'No progress data') : pct + '%'));
       button.disabled = pct == null || series.length === 1;
       if (pct == null) button.classList.add('unmeasured');
       if (!button.disabled) {
@@ -149,7 +153,7 @@ export function comparison(section) {
       document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './comparison.css' }));
     }
     rows = entries.map((row, i) => ({ ...row, color: palette[i % palette.length] }));
-    if (!rows.some(row => row.id === selected && row.points?.length)) selected = null;
+    if (!rows.some(row => row.id === selected && comparable(row))) selected = null;
     draw();
     return rows;
   };

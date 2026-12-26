@@ -63,8 +63,9 @@ attempt without an engine trace stays visible without a Play link.
 **Progress** follows ScummWEB's milestone map for the detected game and
 edition. Each new high appears at the first engine tick that proves it,
 including during a long wait. Seeking restores the latest percentage at or
-before the playhead. The replay uses the readings recorded during play, so
-later map changes cannot silently change the timeline. **Unknown** means no
+before the playhead. The replay uses the original readings unless an explicit
+[recomputation](#recompute-headless-progress) verified a new timeline for
+the current map. **Unknown** means no
 supported reading is available, including older captures without milestones.
 A tracked game can show **0%**. These local readings carry no benchmark score.
 
@@ -130,12 +131,48 @@ allows it to be regenerated on demand. Retain the original recording,
 trajectory, screenshots and summary. Watching a run never changes its
 verification status or publishes it.
 
+## Recompute headless progress
+
+Use `scummbench regrade` to list local headless runs and count candidates
+without launching the engine. Use the same ScummWEB checkout, game directory
+and library settings as local replay. Restrict discovery with `--runs DIR`
+for a custom dashboard store. Filter by game slug or `--run UUID`.
+
+```sh
+scummbench regrade --game beneath-a-steel-sky
+scummbench regrade --game beneath-a-steel-sky --apply
+```
+
+The local **Runs** page counts **Compute progress** (missing readings) and
+**Recompute progress** (a different compiled map or tracker revision).
+The count is a list of candidates. A matching game installation and successful
+verification are still required. An unavailable map, unsupported or absent
+recording, or ongoing capture cannot be recomputed. The progress chart uses
+only readings on the current map. Actions and turns remain available separately.
+
+With `--apply`, ScummBench checks one candidate at a time using ScummWEB's
+headless verifier. It never calls an agent or encodes video. Replay must match
+the recorded edition, input, engine checks and observed frames through the
+final tick. The returned milestones must match the requested game and map.
+A private `.progress-<revision>.json` beside the trace stores the new points,
+engine times and a fingerprint of the original recording and trajectory.
+Repeated runs reuse valid readings. A changed trace invalidates a derived
+reading. Original metadata, usage, scores and published results stay unchanged.
+
+The command reports counts and a status for each run. An apply pass exits
+with code 1 if any selected runs failed or remain unavailable or pending.
+For a failed check, verify the original runtime, edition and trace before
+retrying. An observation video cannot establish native progress.
+This command covers local headless diagnostics. It cannot upgrade legacy
+videos, regrade archived benchmark scores or make a run official.
+
 ## What travels with a replay
 
 The recorder samples ScummWEB's private cropped frame history at up to 8 fps.
 It makes no MCP observations. The private run holds a fragmented H.264 video
 and a separate display journal. Repeated frames are encoded using inter-frame
-compression. The encoder uses CRF 18, a three-second maximum keyframe interval,
+compression. New recordings use x264 veryfast at CRF 16 with a maximum
+keyframe interval of 96 frames (12 seconds at 8 fps), scene cuts disabled,
 and padding to even dimensions for 4:2:0 compatibility. No audio is recorded.
 During a short outage the player marks missing footage. A prolonged interruption
 can end the recording early, leaving an exportable snapshot.
@@ -165,17 +202,77 @@ multiple actions.
 
 The public display schema excludes typed key values, raw messages, prompts,
 native variable banks, evaluator predicates, saves, viewer URLs and machine
-paths. **Review the entire recording before sharing it.** Any text or private
+paths. **Review recorded snapshots before sharing them.** Any text or private
 content visible inside the game image will also be visible in the video.
 Publish only recordings you are entitled to share. Use packages from your own
 trusted recorder. The uploader checks package structure and digests, but it
 cannot assess the contents of arbitrary video supplied by someone else.
 
+## Broadcast a run
+
+The public [Live page](https://scummbench.tsilva.eu/replays.html?live=1)
+shows opted-in video. Viewers need a browser with H.264 and Media Source
+support. They do not need the game or a connection to the player's machine.
+
+1. For headless games, start a new dashboard, standalone MCP or headless batch
+   with `SCUMMBENCH_LIVE_CAPTURE=1`. This records a silent wall-clock copy
+   of the spectator view, including agent thinking time and sampled animation.
+   It leaves the original engine trace and virtual-time replay intact. Existing
+   processes, resumed sessions and runs with `SCUMMBENCH_RECORD=0` do not
+   start this extra capture. Viewer-backed runs already record by default.
+2. Run `scummbench broadcast --list` on the same host to find recent captures.
+   Check the UUID, the game and your right to share everything on screen.
+   **Publishing exposes video from the start of capture and future frames
+   immediately, including any text visible in the game.** It also exposes
+   the run ID, display identity, sanitized action history and any available
+   progress and costs. Closing the uploader cannot recall public objects.
+3. Start a separate publisher for exactly one trusted run. Supply your
+   operator's authorized replay launcher as a JSON argument vector. The
+   first element must be an absolute executable path. The command appends
+   one absolute packet filename and runs without shell expansion. For example
+
+   ```sh
+   SCUMMBENCH_LIVE_CAPTURE=1 scummbench dashboard
+   # In a second terminal
+   scummbench broadcast --list
+   scummbench broadcast --run UUID --publisher '["/absolute/path/to/replay-launcher","--file"]'
+   ```
+
+   A run directory also works for `--run`. Keep the publisher running until
+   capture closes. It prints a stable public link after the first successful
+   catalog update. If interrupted, repeat the same command with the original
+   directory intact. The private `.pending.live.scummreplay` packet and
+   `.broadcast.json` receipt support retry after uncertain network results.
+   Only one publisher should operate on a recording at once.
+
+Capture never signs requests. The operator launcher must run the approved
+`scripts/replay-upload.js --file FILE` client in the separate environment
+described below. The broker reads one packet and has no access to the run
+directory. Install the updated client and viewer before the first broadcast.
+There is no anonymous write API or automatic publication of all local games.
+
+The publisher groups 24 complete fragmented MP4 pictures per chunk. The last
+chunk may be shorter. Live encoding disables B-frames. The uploader checks
+the packet, creates immutable hash-named objects, verifies object metadata
+and conditionally advances the catalog after the previous index. A viewer
+checks digests and decodes from the preceding keyframe. Live indexes retain
+the current and previous keyframe groups and up to 80 recent actions. A
+closed recording gets a full index with the same media and complete sanitized
+timeline. A closed video makes no claim about game completion or score.
+
+The player polls the catalog every 2.5 seconds during a broadcast. Expect
+several seconds of delay plus any upload backlog. The live label expires
+20 seconds after the last media timestamp, so keep host clocks synchronized.
+If capture fails before the final index, the last published window remains
+available. A viewer can seek the full recording only after finalization.
+Budget for about 1,200 media objects, 1,200 indexes and 1,200 catalog updates
+per hour of play, plus verification, retries and viewer reads. Monitor shared
+R2 limits. Intermediate immutable indexes also consume storage.
+
 ## Publish an approved snapshot
 
 Publishing is an explicit owner operation, separate from automatic benchmark
-publication. The public website has no write endpoint. It never streams active
-games. The release needs the separate replay storage and signing route below.
+publication. The public website has no write endpoint. The release needs the separate replay storage and signing route below.
 The existing results-only grant cannot publish replays.
 
 The uploader entrypoint is `node scripts/replay-upload.js FILE.scummreplay`

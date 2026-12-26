@@ -29,6 +29,7 @@ async function refreshRecordings() {
     else {
       const count = rows.filter(row => row.playable !== false && (!state.game || row.game === state.game)).length;
       $('replays-link').textContent = 'Replays (' + count + ')';
+      $('live-link').textContent = 'Live (' + rows.filter(row => row.live && (!state.game || row.game === state.game)).length + ')';
       for (const cell of document.querySelectorAll('[data-recording]')) replayLink(cell, cell.dataset.recording);
       if (inspectedId) dialogReplay(inspectedId);
     }
@@ -44,7 +45,7 @@ function replayLink(cell, id) {
   cell.textContent = '–';
   if (!match) return;
   cell.replaceChildren(Object.assign(document.createElement('a'), {
-    href: gameUrl(state.game, 'replays', id), textContent: match.finished === false ? '▶ Snapshot' : '▶ Replay',
+    href: gameUrl(state.game, 'replays', id), textContent: match.live ? 'Watch live' : match.finished === false ? '▶ Snapshot' : '▶ Replay',
   }));
 }
 function dialogReplay(id) {
@@ -172,7 +173,15 @@ function renderHeadless(entries) {
   const rows = $('headless-rows');
   rows.replaceChildren();
   entries.sort((a, b) => Number(!!b.live) - Number(!!a.live) || b.started.localeCompare(a.started));
-  for (const entry of compareRuns?.(entries) ?? entries) {
+  const compared = compareRuns?.(entries) ?? entries;
+  const count = entries.filter(row => ['outdated', 'missing'].includes(row.progressState)).length;
+  const notice = $('headless-runs').querySelector('p');
+  notice.textContent = 'Local, unscored attempts';
+  if (count) {
+    notice.append(' · ' + count + (count === 1 ? ' run needs' : ' runs need') + ' progress recomputed. ',
+      Object.assign(document.createElement('code'), { textContent: 'scummbench regrade --game ' + entries[0].game + ' --apply' }));
+  }
+  for (const entry of compared) {
     const row = rows.insertRow();
     const seconds = Math.floor(entry.duration / 1000);
     const duration = entry.live ? 'Live' : entry.duration == null ? 'Unknown' :
@@ -184,7 +193,16 @@ function renderHeadless(entries) {
       row.cells[0].style.setProperty('--dot', entry.color);
     }
     const progress = entry.points?.at(-1)?.progress;
-    row.insertCell().textContent = progress == null ? 'Unknown' : progress + '%';
+    const score = row.insertCell();
+    score.textContent = progress == null ? 'Unknown' : progress + '%';
+    const note = {
+      missing: 'Compute progress', outdated: 'Recompute progress', blocked: 'Cannot recompute',
+      unknown: 'Map unavailable', recomputed: 'Recomputed', pending: progress == null ? '' : 'Earlier map',
+    }[entry.progressState];
+    if (note) score.append(document.createElement('br'), Object.assign(document.createElement('small'), {
+      className: ['outdated', 'missing'].includes(entry.progressState) ? 'needs-progress' : 'muted',
+      textContent: note,
+    }));
     const health = row.insertCell();
     const status = {
       recording: 'Recording', suspended: 'Suspended', degraded: 'Trace incomplete', finalizing: 'Saving', recovering: 'Rebuilding from journal',
@@ -234,7 +252,8 @@ function render() {
   const recordingsForGame = state.demo ? undefined : replayRows?.filter(row => !state.game || row.game === state.game);
   const count = recordingsForGame?.filter(row => row.playable !== false).length;
   const headless = isLocal ? recordingsForGame?.filter(row => row.headless) ?? [] : [];
-  const liveCount = active.length + headless.filter(row => row.live).length;
+  const liveCount = isLocal ? active.length + headless.filter(row => row.live).length
+    : recordingsForGame?.filter(row => row.live).length;
   renderHeadless(headless);
   const attempts = isLocal && !state.demo ? fullGameAttempts(scoped) : [];
   const target = followAttempt(attempts, followedId, followNew && !$('run-dialog').open, preferredGame)
@@ -382,9 +401,9 @@ $('recorded-button').addEventListener('click', () => { $('about-dialog').close()
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('click', event => { if (event.target === dialog) { const box = dialog.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close(); } });
 await load(state.demo);
-if (watching) {
+if (watching || !isLocal) {
   // Headless attempts are independent of benchmark revisions.
-  setInterval(() => { if (!document.hidden) refreshRecordings(); }, 1500);
+  setInterval(() => { if (!document.hidden) refreshRecordings(); }, isLocal ? 1500 : 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshRecordings(); });
 }
 document.fonts.ready.then(() => chart.draw());

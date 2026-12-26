@@ -1,8 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { boundedFile, digest } from './contracts.js';
-import targets from './headless-targets.json' with { type: 'json' };
-import { localTarget } from './local-library.js';
+import { displayGame } from './local-library.js';
 import { hash, runId } from '../web/replay-model.js';
 
 // Only expose first crossings, never raw native state or map predicates.
@@ -48,13 +47,12 @@ export async function headlessRows(directory, batch) {
       const id = run.id ?? legacyId(fingerprint, run.directory);
       const started = run.started ?? new Date(end - meta.wall_ms + run.start_ms).toISOString();
       if (typeof id !== 'string' || !runId.test(id) || new Date(started).toISOString() !== started) continue;
-      const game = localTarget.test(run.game) && typeof run.slug === 'string' && /^[a-z0-9-]{1,100}$/.test(run.slug)
-        ? run.slug : Object.hasOwn(targets, run.game) ? targets[run.game] : run.game.toLowerCase().replaceAll('_', '-');
+      const game = displayGame(run);
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
       // Project only bounded counters and known states. Worker messages and
       // private paths must never reach the recording catalog.
       const points = storyPoints(run.story, game);
-      const health = points ? { points } : {};
+      const health = points ? { points, mapRevision: run.story.revision } : {};
       const times = run.storyTimes;
       if (points && Array.isArray(times) && times.length === points.length && count(run.game_ms) != null
           && times.every((ms, i) => count(ms) != null && ms <= run.game_ms && (!i || ms >= times[i - 1]))) {
