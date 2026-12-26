@@ -60,6 +60,22 @@ Choose **Watch live** during play. The focused live view offers **Play replay**
 when the trace is ready, even if other games in the batch are still running. A failed
 attempt without an engine trace stays visible without a Play link.
 
+The **Recording** column counts compressed input blocks saved during play.
+The final block may be shorter and is included at close. A block holds up to
+16,384 clock reads and polls combined. ScummWEB hashes telemetry as it arrives.
+The private trajectory retains the compressed blocks and the final recording
+contains the complete input, tick checks and digest. A recorder error invalidates
+the trace even when the game kept running.
+
+If an MCP worker cannot produce a complete recording, ScummBench rebuilds it
+once from the confirmed action journal. **Recovered** means that the rebuilt
+trace matched the saved checkpoints. Independent video verification still
+runs on playback. **Recovery failed** means the reconstruction or second
+capture failed. **Save failed** indicates a storage problem or file conflict.
+Preserve the run directory and check space, permissions and the original
+ScummWEB revision. Existing files are never overwritten. Closing an older
+run does not upgrade the engine that produced its evidence.
+
 For MCP games, the live dashboard and replay timeline use the same
 [submitted gesture IDs and outcomes](agent-protocol.md#action-log-and-recovery).
 Totals include every submitted gesture. A confirmed gesture appears as

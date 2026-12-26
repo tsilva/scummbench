@@ -137,6 +137,12 @@ export function playerConnection() {
       const parameters = op === 'start' && current?.sessionId
         ? { ...args, game: args.game ?? current.game, run_id: args.run_id ?? current.runId } : args;
       const launch = await dispatch('session', parameters);
+      if (op === 'close' && launch.recordingFailed) {
+        current = previous = undefined;
+        initial = false;
+        return { isError: true, content: [text({ phase: 'idle', recording: 'failed',
+          error: 'Session closed but recording failed. Check the Runs tab for details.' })] };
+      }
       if (launch.isError) return failure('Session change failed. Check the local edition and clean Git checkout.');
       current = previous = undefined;
       initial = op === 'start';

@@ -38,8 +38,17 @@ export async function actionLog(directory, run, usage, live, resume = false) {
   let position = 0, pending, lastInputTurn = 0;
   let update = actionMetrics(), chain = run.id, confirmed = 0, unknown, recovered;
   let identity, commands = createHash('sha256');
+  let blocks = createHash('sha256'), blockCount = 0;
   function apply(event) {
-    const native = (event.opening ?? event.proof)?.native;
+    const proof = event.opening ?? event.proof;
+    if (proof?.blocks) {
+      for (const block of proof.blocks) blocks.update(block + '\n');
+      blockCount += proof.blocks.length;
+      run.recording_blocks = blockCount;
+      run.recording_tick = proof.tick;
+    }
+    if (proof?.traceFailed) run.recording = 'degraded';
+    const native = proof?.native;
     if (native) {
       identity ??= native.identity;
       requireThat(identity === native.identity, 'Engine identity changed');
@@ -52,6 +61,8 @@ export async function actionLog(directory, run, usage, live, resume = false) {
   }
   function proof(frame, overlay, advanced) {
     return { tick: frame.tick, sha256: digest(frame.png), overlay: overlay && digest(overlay.png),
+      ...(advanced && frame.blocks?.length && { blocks: frame.blocks }),
+      ...(advanced && frame.traceFailed && { traceFailed: true }),
       native: advanced ? frame.native : undefined, stop: frame.stop ?? undefined };
   }
   async function append(event) {
@@ -114,6 +125,8 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     pending = unknown = undefined;
     update = actionMetrics();
     commands = createHash('sha256');
+    blocks = createHash('sha256');
+    blockCount = 0;
     let opening = false, outcome, shots, stoppedMs;
     const check = ok => requireThat(ok, 'Replay mismatch');
     for await (const entry of journalRows(file)) {
@@ -205,6 +218,15 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     clock: elapsed => append({ type: 'clock', elapsed }),
     submit, finish, recover, replay,
     verifyRecording(recording) {
+      requireThat(!recording.input?.error, 'Incomplete native recording');
+      if (blockCount || recording.input?.version === 2) {
+        const saved = recording.input.blocks;
+        requireThat(Array.isArray(saved) && saved.length >= blockCount && saved.length <= blockCount + 1,
+          'Missing recording blocks');
+        const prefix = createHash('sha256');
+        for (let i = 0; i < blockCount; i++) prefix.update(saved[i] + '\n');
+        requireThat(prefix.digest('hex') === blocks.copy().digest('hex'), 'Changed recording blocks');
+      }
       if (!identity) return;
       const actual = createHash('sha256');
       for (const command of recording.commands) actual.update(JSON.stringify(command) + '\n');

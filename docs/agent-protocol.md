@@ -76,9 +76,11 @@ durations are virtual milliseconds subject to tick boundaries. The pointer
 stays at its destination. The old `m` and `k` tuples are rejected.
 
 Slow engines can take longer than a minute to load or advance. The supervisor
-allows 210 seconds for a start and 600 seconds for a batch. The dashboard
+allows 210 seconds for a start, 600 seconds for a batch and one hour for
+resume or close because both can reconstruct a full session. The dashboard
 and bundled client add a 30-second margin. External clients should allow
-at least 240 seconds for starts and 630 seconds for batches. A shorter
+at least 240 seconds for starts, 630 seconds for batches and 3,630 seconds
+for resume or close. A shorter
 client timeout can leave the engine running. Check status and recover the
 last result before sending another action. These wall-clock limits leave
 the virtual time budget unchanged.
@@ -292,7 +294,18 @@ confirmed boundary, and resumes only after all checks match. It never sends
 an uncertain gesture or its suffix to the replacement. A native stop still
 ends the run at its recorded tick. Replay charges no extra decisions, gestures,
 observations or model calls. On close, `recording.json` includes the original
-and continued native inputs, clock and checks. Keep this file, the trajectory,
+and continued native inputs, clock and checks. With input version 2, the
+opening proof and advancing checkpoints include any newly completed compressed
+blocks. Each journal append is synced before another gesture. A failed
+capture or mismatched final trace triggers one reconstruction with the same
+engine and profile. The replacement must match the opening, every confirmed
+gesture, native prefix, timing and observations. It never submits new actions
+or reruns the parent evaluator. A successful reconstruction adds a private
+`restored` record with reason `recording`. Storage conflicts never overwrite
+evidence. If export ultimately fails, close reports an idle session with
+`recording: "failed"` and an incomplete manifest.
+
+Keep this file, the trajectory,
 manifest and screenshots together for local reproduction. Checksums detect
 divergence but cannot establish the authenticity of a third-party run.
 

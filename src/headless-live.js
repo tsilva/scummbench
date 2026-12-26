@@ -36,9 +36,12 @@ export function headlessLive(directory, agent, run, reclaim = false) {
   const channel = spectator({ run_id: run.id, reclaim, headlessFrame: frames.read }, activity.recent);
   const file = path.join(directory, 'headless.json');
   const temp = path.join(directory, '.headless-' + run.id);
-  let pending;
+  let pending, closing;
   async function publish(live) {
-    const meta = { schema_version: 1, mode: 'headless-development', agent, run, live };
+    // Rebuilding the journal must not rewind the displayed action counters.
+    const snapshot = closing && live
+      ? { ...closing, recording: run.recording, recording_error: run.recording_error } : run;
+    const meta = { schema_version: 1, mode: 'headless-development', agent, run: snapshot, live };
     try {
       await writeFile(temp, JSON.stringify(meta) + '\n', { flag: 'wx', mode: 0o600 });
       await rename(temp, file);
@@ -79,6 +82,10 @@ export function headlessLive(directory, agent, run, reclaim = false) {
       batch = actions;
       activity.submit(actions, offset, timestamp, undefined, turn);
       return frames.beginStep();
+    },
+    closing() {
+      closing = { ...run };
+      refresh();
     },
     finalize,
     async stop() { await Promise.all([channel.stop(), finalize()]); }

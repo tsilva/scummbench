@@ -20,12 +20,12 @@ const save = (directory, name, value) => writeFile(path.join(directory, name),
 async function play(pool, game, directory, { agent, turns, responseMs, warmup, signal, replayJobs }, offset) {
   const started = now();
   const result = { id: randomUUID(), started: new Date().toISOString(), game, directory: path.basename(directory),
-    start_ms: started - offset, verified: false, decisions: 0, actions: 0, agent_ms: 0,
+    start_ms: started - offset, verified: false, recording: 'recording', decisions: 0, actions: 0, agent_ms: 0,
     step_ms: 0, capture_ms: 0, archive_ms: 0 };
   let session, player, replay, live, phase = 'setup';
   const frames = [];
   const record = row => appendFile(path.join(directory, 'trajectory.jsonl'),
-    JSON.stringify({ at_ms: now() - offset, ...row }) + '\n', { mode: 0o600 });
+    JSON.stringify({ at_ms: now() - offset, ...row }) + '\n', { mode: 0o600, flush: Boolean(row.blocks) });
   const cancel = () => player?.fail(Error('Cancelled'));
   signal.addEventListener('abort', cancel, { once: true });
   try {
@@ -46,7 +46,13 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
       const content = [{ type: 'image', mimeType: 'image/png', data: Buffer.from(frame.png).toString('base64') }];
       const [image] = await archiveContent(content, directory);
       frames.push({ tick: frame.tick, sha256: image.sha256 });
-      await record({ type: 'observation', tick: frame.tick, image, capture_ms: frame.captureMs });
+      await record({ type: 'observation', tick: frame.tick, image, capture_ms: frame.captureMs,
+        ...(frame.blocks?.length && { blocks: frame.blocks }) });
+      if (frame.blocks?.length) {
+        result.recording_blocks = (result.recording_blocks ?? 0) + frame.blocks.length;
+        result.recording_tick = frame.tick;
+      }
+      if (frame.traceFailed) result.recording = 'degraded';
       result.archive_ms += now() - start;
       return content;
     };
@@ -91,21 +97,26 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
       content = await observe(frame);
     }
     phase = 'finalize';
+    result.recording = 'finalizing';
+    live.closing();
     const recording = await session.finish();
+    requireThat(!recording.input.error, 'Incomplete native recording');
     await session.close();
     session = null;
     await player.close();
     player = null;
     const file = path.join(directory, 'recording.json');
     const bytes = Buffer.from(JSON.stringify(recording) + '\n');
-    await writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
+    await writeFile(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
+    result.recording = 'ready';
     result.game_ms = recording.elapsed;
-    result.native_events = recording.input.events.length;
+    result.native_events = recording.input.eventCount ?? recording.input.events.length;
     result.images = frames.length;
     result.unique_images = new Set(frames.map(f => f.sha256)).size;
     signal.throwIfAborted();
     if (replayJobs) replay = { file, hash: digest(bytes), frames };
   } catch (error) {
+    if (result.recording !== 'ready') result.recording = 'failed';
     result.failure = signal.aborted ? 'cancelled' : error instanceof TimeoutError ? 'agent_timeout' : phase;
   } finally {
     signal.removeEventListener('abort', cancel);

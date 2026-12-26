@@ -414,3 +414,18 @@ test('preflight and preview failures keep IDs across replay and recovery without
   rows.find(row => row.type === 'outcome').states = ['skipped', 'executed'];
   assert.throws(() => headlessTimeline({ target: 'ft-demo' }, recording, rows), /Invalid gesture outcome/);
 });
+
+test('a failed close export releases the game and marks its manifest incomplete', async t => {
+  const { session, evidence } = await lifecycleFixture(t);
+  await writeFile(path.join(evidence, 'recording.json'), 'reserved', { flag: 'wx' });
+  const reply = await session('close');
+  assert.equal(reply.isError, true);
+  assert.equal(JSON.parse(reply.content[0].text).recording, 'failed');
+  assert.doesNotMatch(JSON.stringify(reply), /reserved|EEXIST|recording.json/);
+  const manifest = await json(path.join(evidence, 'mcp-run.json'));
+  assert.equal(manifest.status, 'incomplete');
+  assert.equal(manifest.reason, 'recording_failed');
+  assert.equal(textResult(await session('status')).phase, 'idle');
+  assert.equal(textResult(await session('start', { game: 'beneath-a-steel-sky' })).phase, 'ready');
+  await session('close');
+});

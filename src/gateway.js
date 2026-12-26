@@ -273,7 +273,16 @@ export async function serve(argv) {
           }
         } else await journal;
         if (start && !reuse && result.isError) await finishRun('start_failed');
-        if (name === 'session' && parameters.operation === 'close' && !result.isError) await finishRun('session_closed');
+        if (name === 'session' && parameters.operation === 'close') {
+          if (!result.isError) await finishRun('session_closed');
+          else if (run && engine.status().phase === 'idle') {
+            // The engine was released even though export failed. Do not
+            // leave a resumable manifest pointing at a closed session.
+            await saveManifest(run, 'recording_failed', 'incomplete');
+            run = undefined;
+            result.recordingFailed = true;
+          }
+        }
       } else {
         send({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Unsupported MCP method' } }); return;
       }

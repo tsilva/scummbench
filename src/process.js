@@ -18,7 +18,7 @@ export class TimeoutError extends Error {}
 export function gatewayTimeout(name, args) {
   if (name === 'act') return 600_000;
   if (name === 'session' && args?.operation === 'start') return 210_000;
-  if (name === 'session' && args?.operation === 'resume') return 3_600_000;
+  if (name === 'session' && ['resume', 'close'].includes(args?.operation)) return 3_600_000;
   return 60_000;
 }
 

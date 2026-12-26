@@ -151,6 +151,7 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
       }
       requireThat(!cancelled.has(request.id), 'Cancelled before dispatch');
       const result = await client.request(request.method, request.params, gatewayTimeout(name, request.params?.arguments), id => pending.set(request.id, id));
+      if (result.recordingFailed) lastStatus = undefined;
       if (name === 'session' && !result.isError && ['start', 'resume', 'close'].includes(operation)) {
         lastStatus = textResult(result);
         if (operation === 'resume') await report?.restore(lastStatus.runId, result.accounting);

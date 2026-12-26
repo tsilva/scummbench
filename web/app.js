@@ -173,7 +173,24 @@ function renderHeadless(entries) {
     const duration = entry.live ? 'Live' : entry.duration == null ? 'Unknown' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     for (const value of [entry.agent + ' · #' + entry.id.slice(0, 8), new Date(entry.started).toLocaleString(),
       entry.decisions ?? 'Unknown', entry.actions ?? 'Unknown', duration]) row.insertCell().textContent = value;
+    const health = row.insertCell();
+    const status = {
+      recording: 'Recording', suspended: 'Suspended', degraded: 'Trace incomplete', finalizing: 'Saving', recovering: 'Rebuilding from journal',
+      ready: 'Saved', recovered: 'Recovered', failed: entry.recordingError === 'storage' ? 'Save failed'
+        : entry.recordingError === 'recovery' ? 'Recovery failed' : 'Recording failed',
+    };
+    health.textContent = status[entry.recording] ?? (entry.playable ? 'Available' : 'Unknown');
+    if (entry.blocks) {
+      health.append(document.createElement('br'), Object.assign(document.createElement('small'), {
+        className: 'muted', textContent: entry.blocks + (entry.blocks === 1 ? ' block saved' : ' blocks saved'),
+        title: entry.checkpointTick ? 'Last checkpoint at tick ' + entry.checkpointTick : '',
+      }));
+    }
     const cell = row.insertCell();
+    if (['finalizing', 'recovering'].includes(entry.recording)) {
+      cell.textContent = 'Preparing';
+      continue;
+    }
     if (entry.live) {
       row.classList.add('playing');
       cell.append(Object.assign(document.createElement('a'), {
@@ -181,14 +198,14 @@ function renderHeadless(entries) {
       }));
       continue;
     }
-    if (entry.failed) cell.append('Failed ');
+    if (entry.failed && entry.recording !== 'failed') cell.append('Failed ');
     if (entry.playable) {
       const play = document.createElement('a');
       play.href = gameUrl(entry.game, 'replays', entry.id);
       play.textContent = '▶ Play';
       play.setAttribute('aria-label', 'Play replay for run ' + entry.id.slice(0, 8));
       cell.append(play);
-    } else if (!entry.failed) cell.textContent = 'Unavailable';
+    } else if (!entry.failed || entry.recording === 'failed') cell.textContent = 'Unavailable';
   }
 }
 

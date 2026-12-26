@@ -112,6 +112,11 @@ batches. The Live tab shows concurrent headless games and recent sanitized
 actions during play. Watching must preserve the agent's inputs, observations
 and virtual game clock. After play, the same run links to its on-demand replay.
 Keep video encoding out of the action path and label observation-only playback.
+Persist completed native input blocks with the private gesture checkpoints.
+If final capture fails, retry once from the confirmed MCP journal in a fresh
+worker. Require matching evidence at every boundary and preserve accounting.
+Never accept a truncated trace. Show recording health, recovery and failure
+separately from gameplay, replay verification and scoring.
 Diagnostics have no score, cost estimate, benchmark registration or automatic publication.
 The batch process format remains available for existing local players.
 

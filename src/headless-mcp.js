@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { link, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -65,8 +65,8 @@ export async function headlessBackend({ directory, games, archives = games, data
     };
     await state.log.replay(driver, reason);
   }
-  async function replaceLost(current) {
-    if (current.failed || current.sealed || !current.session.lost) return;
+  async function replaceLost(current, reason = 'worker') {
+    if (current.failed || (reason === 'worker' && (current.sealed || !current.session.lost))) return;
     await current.session.close();
     try {
       const { profile, run } = current;
@@ -75,26 +75,58 @@ export async function headlessBackend({ directory, games, archives = games, data
       Object.assign(current, { session, frame: session.first, menu: undefined, overlay: undefined });
       // The private parent evaluator survived. Only the new worker needs
       // to consume the historical samples.
-      await restore(current, 'worker');
+      await restore(current, reason);
     } catch (error) {
       current.failed = true;
       await current.session.close();
       throw error;
     } finally { loading = undefined; }
   }
+  async function capture(current) {
+    const recording = await current.session.finish();
+    requireThat(recording.tick === current.frame.tick, 'Recording ended on a different tick');
+    current.log.verifyRecording(recording);
+    return recording;
+  }
   async function record(current) {
-    await replaceLost(current);
-    const { session, run, dir } = current;
+    const { run, dir } = current;
     try {
-      if (current.failed) { run.failure = 'engine'; return; }
-      const recording = await session.finish();
-      requireThat(recording.tick === current.frame.tick, 'Recording ended on a different tick');
-      current.log.verifyRecording(recording);
-      await writeFile(path.join(dir, 'recording.json'), JSON.stringify(recording) + '\n',
-        { flag: 'wx', mode: 0o600, flush: true });
+      if (current.failed) { run.failure = 'engine'; run.recording = 'failed'; return; }
+      run.recording = 'finalizing';
+      current.live.closing();
+      let recording;
+      try {
+        recording = await capture(current);
+      } catch {
+        // A failed finish consumes the worker. Recreate it once, checking
+        // every durable proof without issuing new turns or grading again.
+        run.recording = 'recovering';
+        run.recording_error = 'capture';
+        const totals = { ...run }, usage = { ...current.usage };
+        try {
+          await replaceLost(current, 'recording');
+          recording = await capture(current);
+        } catch (error) {
+          Object.assign(run, totals);
+          Object.assign(current.usage, usage);
+          run.recording_error = 'recovery';
+          throw error;
+        }
+      }
+      // Never expose a partial file or replace an earlier recording.
+      const temp = path.join(dir, '.recording-' + randomUUID());
+      try {
+        await writeFile(temp, JSON.stringify(recording) + '\n', { flag: 'wx', mode: 0o600, flush: true });
+        await link(temp, path.join(dir, 'recording.json'));
+      } finally { await rm(temp, { force: true }); }
       await current.log.clock(recording.elapsed);
-    } catch (error) { run.failure = 'recording'; throw error; }
-    finally { await session.close(); }
+      run.recording = run.recording_error ? 'recovered' : 'ready';
+    } catch (error) {
+      run.failure = 'recording';
+      run.recording = 'failed';
+      if (run.recording_error !== 'recovery') run.recording_error = 'storage';
+      throw error;
+    } finally { await current.session.close(); }
   }
   // Release the engine at the terminal tick. Keep the indexed journal and
   // spectator available for read-only recovery until the session closes.
@@ -144,12 +176,12 @@ export async function headlessBackend({ directory, games, archives = games, data
     } finally { loading = undefined; }
     const dir = manifest.directory;
     const run = { id: manifest.run_id, game: target, ...(localTarget.test(target) && { slug: args.game }), directory: '001', started: manifest.started_at,
-      verified: false, decisions: 0, actions: 0 };
+      verified: false, decisions: 0, actions: 0, recording: 'recording' };
     const live = headlessLive(dir, manifest.agent?.label ?? 'MCP', run, resume);
     let log;
     try { log = await actionLog(dir, run, manifest.usage, live, resume); }
     catch (error) { await Promise.all([session.close(), live.stop()]); throw error; }
-    active = { profile, game: args.game, scope: manifest.run_scope ?? args.run_id ?? randomUUID(), sessionId: manifest.mechanics_session_id ?? randomUUID(), session, dir, run, live, log, frame: session.first };
+    active = { profile, usage: manifest.usage, game: args.game, scope: manifest.run_scope ?? args.run_id ?? randomUUID(), sessionId: manifest.mechanics_session_id ?? randomUUID(), session, dir, run, live, log, frame: session.first };
     try {
       if (condition) {
         active.trial = await startTrial({ directory, dataDir, condition, sessionId: active.sessionId,
@@ -243,6 +275,7 @@ export async function headlessBackend({ directory, games, archives = games, data
       const current = active;
       requireThat(current && !current.failed && !current.sealed && !current.trial?.ended, 'Cannot suspend');
       active = undefined;
+      current.run.recording = 'suspended';
       await Promise.all([current.session.close(), current.live.stop(), current.log.close(), current.trial?.abandon()]);
     },
     get terminalPending() { return active?.trial?.ended && !active.sealed; },
@@ -255,7 +288,7 @@ export async function headlessBackend({ directory, games, archives = games, data
         const installed = await editions();
         return { content: [text({ games: [...installed.keys()].sort().map(slug => ({ slug, launchable: true })) })] };
       }
-      if (active && name !== 'list_games') await replaceLost(active);
+      if (active && !(name === 'session' && args.operation === 'close')) await replaceLost(active);
       if (name === 'status') return { content: [text(status())] };
       if (name === 'session') {
         if (args.operation === 'recover' && active && args.session_id === active.sessionId)

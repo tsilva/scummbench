@@ -197,17 +197,19 @@ export function dashboardMcp({ playerDir, scummweb, games, archives, profiles = 
   async function forward(session, name, args, entry) {
     const start = name === 'session' && args.operation === 'start';
     const status = name === 'session' && ['status', 'resume'].includes(args.operation);
+    const closing = name === 'session' && args.operation === 'close';
     const result = await session.client.request('tools/call', { name, arguments: args }, clientTimeout(name, args),
       id => { if (entry) entry.id = id; });
     // The gateway already bound the private feed. Errors can include a
     // nested runtime status even when the requested tool was not status.
     for (const block of result.content) {
-      if (block.type !== 'text' || (!status && !start && !block.text.includes('"viewerUrl"'))) continue;
+      if (block.type !== 'text' || (!status && !start && !closing && !block.text.includes('"viewerUrl"'))) continue;
       let value;
       try { value = JSON.parse(block.text); } catch { continue; }
       if (!value || typeof value !== 'object') continue;
       delete value.viewerUrl;
       delete value.status?.viewerUrl;
+      if (closing && value.phase === 'idle') session.active = null;
       if (!result.isError && (status || start)) {
         if (value.scummbench) value.scummbench.spectator = 'dashboard';
         if (value.phase === 'ready') session.active = { runId: value.runId, sessionId: value.sessionId };
@@ -216,7 +218,6 @@ export function dashboardMcp({ playerDir, scummweb, games, archives, profiles = 
       }
       block.text = JSON.stringify(value);
     }
-    if (!result.isError && name === 'session' && args.operation === 'close') session.active = null;
     return result;
   }
 

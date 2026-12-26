@@ -194,7 +194,11 @@ With a viewer connected, ScummWEB can sample up to six intermediate frames
 per action batch. Viewers share a short buffer that gives priority to the
 latest turn. Fast play can skip frames. The feed never waits for a browser,
 starts a verifier or encodes video. Closing the run replaces the live link
-with an on-demand replay when a trace is available. The private heartbeat
+with an on-demand replay when a trace is available. The **Recording** column
+shows checkpoint counts and distinguishes saving, automatic reconstruction,
+recovery and failure. Saving and rebuilding are excluded from the live count.
+The dashboard exposes only status codes and counts from the private recording
+metadata. The private heartbeat
 refreshes every two seconds and expires after 15 seconds of silence.
 
 The dashboard accepts only active IDs from local results or its private

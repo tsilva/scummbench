@@ -37,15 +37,25 @@ export async function headlessRows(directory, batch) {
       const game = localTarget.test(run.game) && typeof run.slug === 'string' && /^[a-z0-9-]{1,100}$/.test(run.slug)
         ? run.slug : Object.hasOwn(targets, run.game) ? targets[run.game] : run.game.toLowerCase().replaceAll('_', '-');
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+      // Project only bounded counters and known states. Worker messages and
+      // private paths must never reach the recording catalog.
+      const health = {};
+      if (['recording', 'suspended', 'degraded', 'finalizing', 'recovering', 'ready', 'recovered', 'failed'].includes(run.recording)) {
+        health.recording = run.recording;
+        if (count(run.recording_blocks)) health.blocks = run.recording_blocks;
+        if (count(run.recording_tick)) health.checkpointTick = run.recording_tick;
+        if (['capture', 'storage', 'recovery'].includes(run.recording_error)) health.recordingError = run.recording_error;
+      } else if (run.failure === 'recording') health.recording = 'failed';
       if (live) {
-        rows.push({ id, started, game, directory: dir, headless: true, agent, playable: false, live: true,
+        rows.push({ id, started, game, directory: dir, headless: true, agent, playable: false, ...health,
+          live: !['finalizing', 'recovering'].includes(health.recording),
           actions: count(run.submitted ?? run.actions), decisions: count(run.turns ?? run.decisions) });
         continue;
       }
       const trace = await lstat(path.join(dir, 'recording.json')).catch(() => null);
       const events = await lstat(path.join(dir, 'trajectory.jsonl')).catch(() => null);
-      const playable = !!(trace?.isFile() && trace.size && events?.isFile() && events.size);
-      rows.push({ id, started, game, directory: dir, target: run.game, headless: true, agent, playable,
+      const playable = health.recording !== 'failed' && !!(trace?.isFile() && trace.size && events?.isFile() && events.size);
+      rows.push({ id, started, game, directory: dir, target: run.game, headless: true, agent, playable, ...health,
         actions: count(run.submitted ?? run.actions), decisions: count(run.turns ?? run.decisions), duration: count(run.game_ms), failed: !!run.failure });
     } catch { /* An incomplete attempt must not hide its siblings. */ }
   }
