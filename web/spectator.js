@@ -1,5 +1,6 @@
 import { actionOverlay } from './action-overlay.js';
-import { attachSpectator } from './app.js';
+import { attachComparison, attachSpectator } from './app.js';
+import { comparison } from './comparison.js';
 import { gameHeader, gameTitle, gameUrl } from './library.js';
 import { LiveResults } from './live-results.js';
 import { LiveActionPacer, LiveTimeline, waitingForAgent } from './live-timeline.js';
@@ -299,6 +300,7 @@ function mount(params) {
 }
 
 attachSpectator(mount);
+attachComparison(comparison(document.getElementById('headless-runs')));
 
 // This module is served only by the local dashboard. No pairing code goes
 // into the ScummWEB link, the URL bar or the public results application.

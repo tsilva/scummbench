@@ -132,8 +132,16 @@ test('live and finished runs expose only the first crossings from a matching sto
   const live = await entry();
   assert.equal(live.live, true);
   assert.deepEqual(live.points, [{ tick: 2, progress: 0 }, { tick: 11, progress: 50 }]);
+  run.game_ms = 1000;
+  channel.indexTimes({ checks: Array.from({ length: 11 }, (_, i) => [i + 1, 200 + i * 100]) });
   await channel.stop();
   assert.deepEqual((await entry()).points, live.points);
+  assert.deepEqual((await entry()).times, [100, 1000]);
+  for (const storyTimes of [[1], [1, 'private'], [100, 99], [0, 1001]]) {
+    const meta = { schema_version: 1, mode: 'headless-development', live: false, run: { ...run, storyTimes } };
+    await writeFile(path.join(directory, 'headless.json'), JSON.stringify(meta));
+    assert.equal((await entry()).times, undefined);
+  }
   for (const changed of [{ game: 'other' }, { revision: 'invalid' }, { points: [...story.points, { tick: 9, progress: 100 }] },
     { points: [{ tick: 1, progress: 101 }] }]) {
     const meta = { schema_version: 1, mode: 'headless-development', live: false, run: { ...run, story: { ...story, ...changed } } };

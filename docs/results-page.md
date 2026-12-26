@@ -187,6 +187,14 @@ view, up to 4,800 samples or 48 MiB of compressed images. The oldest samples
 expire first. Reloading clears the buffer. For earlier footage, use a
 recording when available.
 
+On the **Runs** tab, **Run comparison** shows each local attempt as a stepped
+line. Hover to compare progress at the same game time. Select a run in the
+legend to isolate it and select it again to restore the other lines.
+When a live or older run lacks milestone times, the whole plot uses engine
+ticks. Attempts without milestone readings remain in the legend and table.
+Use **Actions** or **Turns** to compare totals even without a progress trace.
+Local attempts remain separate from scored benchmark versions.
+
 Headless runs also appear in **Live** and have a **Watch live** link in
 **Runs**. The spectator shows progress, turns, action count and recent actions.
 ScummWEB checks its milestone map when native telemetry changes. At each

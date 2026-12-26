@@ -111,6 +111,7 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
     await writeFile(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
     result.recording = 'ready';
     result.game_ms = recording.elapsed;
+    live.indexTimes(recording);
     result.native_events = recording.input.eventCount ?? recording.input.events.length;
     result.images = frames.length;
     result.unique_images = new Set(frames.map(f => f.sha256)).size;

@@ -59,7 +59,11 @@ const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scum
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const unavailableResults = { schema_version: 1, games: [] };
 const state = { data: unavailableResults, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
-let spectator;
+let spectator, compareRuns;
+export function attachComparison(update) {
+  compareRuns = update;
+  if (!home && !watching && !state.demo && replayRows) render();
+}
 // The loopback entry point attaches after the first results load. Keep the
 // public module graph independent of private dashboard assets.
 export function attachSpectator(mount) {
@@ -167,12 +171,18 @@ function renderHeadless(entries) {
   $('headless-runs').hidden = !entries.length;
   const rows = $('headless-rows');
   rows.replaceChildren();
-  for (const entry of entries.sort((a, b) => Number(!!b.live) - Number(!!a.live) || b.started.localeCompare(a.started))) {
+  entries.sort((a, b) => Number(!!b.live) - Number(!!a.live) || b.started.localeCompare(a.started));
+  for (const entry of compareRuns?.(entries) ?? entries) {
     const row = rows.insertRow();
     const seconds = Math.floor(entry.duration / 1000);
-    const duration = entry.live ? 'Live' : entry.duration == null ? 'Unknown' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    const duration = entry.live ? 'Live' : entry.duration == null ? 'Unknown' :
+      [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
     for (const value of [entry.agent + ' · #' + entry.id.slice(0, 8), new Date(entry.started).toLocaleString(),
-      entry.decisions ?? 'Unknown', entry.actions ?? 'Unknown', duration]) row.insertCell().textContent = value;
+      entry.decisions?.toLocaleString() ?? 'Unknown', entry.actions?.toLocaleString() ?? 'Unknown', duration]) row.insertCell().textContent = value;
+    if (entry.color) {
+      row.cells[0].className = 'charted';
+      row.cells[0].style.setProperty('--dot', entry.color);
+    }
     const progress = entry.points?.at(-1)?.progress;
     row.insertCell().textContent = progress == null ? 'Unknown' : progress + '%';
     const health = row.insertCell();

@@ -1,0 +1,33 @@
+.run-compare { margin: 22px 0 24px; padding: 0 0 16px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.compare-head, .compare-legend { display:flex; align-items:center; flex-wrap:wrap; gap:12px 24px; }
+.compare-head { justify-content:space-between; }
+.compare-head h2, #headless-title { letter-spacing:-.035em; margin:0; }
+.compare-options { display:flex; background:#1b1d1b; border:1px solid #383d37; border-radius:8px; padding:3px; }
+.compare-options button { border:0; border-radius:5px; background:none; color:var(--muted); font-size:14px; padding:6px 15px; font-weight:550; }
+.compare-options button[aria-pressed=true] { color:var(--green); background:#2b3c26; }
+.compare-options button:hover, .compare-legend button:not(:disabled):hover { color:var(--cream); }
+.compare-legend { margin:10px 0 16px; }
+.compare-legend[hidden] {display:none}
+.compare-legend button { font:inherit; font-size:14px; color:var(--cream); padding:3px 0; border:none; background:none; }
+.compare-legend button[aria-pressed=true] { text-decoration:underline; text-underline-offset:5px; }
+.compare-legend button span { margin-left:9px; color:var(--dot); font-weight:650; }
+.compare-legend button.unmeasured span { color:var(--muted); font-weight:400; }
+.compare-plot { position:relative; }
+.compare-plot svg { display:block; max-width:100%; overflow:visible; }
+.compare-plot text, .compare-caption { font-size:13px; fill:var(--muted); color:var(--muted); }
+.compare-caption { display:block; text-align:center; margin-top:1px; }
+.compare-bar { display:grid; grid-template-columns:minmax(135px, 210px) minmax(50px,1fr) 75px; gap:12px; align-items:center; margin:20px 0; font-size:14px; }
+.compare-bar span { overflow-wrap:anywhere; }
+.compare-bar b { text-align:right; }
+.compare-track { background:#272a25; border-radius:3px; overflow:hidden; }
+.compare-track div { height:14px; border-radius:3px; }
+#headless-title { display:inline; }
+#headless-title + p { display:inline; margin-left:14px; font-size:14px; }
+#headless-rows td:first-child { white-space:nowrap; }
+@media(max-width:600px) {
+  .compare-plot text { font-size:11px; }
+  .compare-legend { gap:3px 15px; }
+  .compare-bar { grid-template-columns:1fr auto; gap:8px; }
+  .compare-track { grid-column:1 / -1; grid-row:2; }
+  #headless-title + p { display:block; margin:5px 0; }
+}

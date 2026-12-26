@@ -71,6 +71,12 @@ export function headlessLive(directory, agent, run, reclaim = false) {
   }
   return {
     progress,
+    // Project the clock once so the catalog never has to open engine traces.
+    indexTimes(recording) {
+      if (!run.story?.points?.length || !recording.checks?.length) return;
+      const start = recording.checks[0][1];
+      run.storyTimes = run.story.points.map(({ tick }) => recording.checks[tick - 1]?.[1] - start);
+    },
     observe(png, states, stoppedMs) {
       frames.observe(png);
       if (batch) {

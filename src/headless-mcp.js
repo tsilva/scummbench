@@ -120,6 +120,7 @@ export async function headlessBackend({ directory, games, archives = games, data
         await link(temp, path.join(dir, 'recording.json'));
       } finally { await rm(temp, { force: true }); }
       await current.log.clock(recording.elapsed);
+      current.live.indexTimes(recording);
       run.recording = run.recording_error ? 'recovered' : 'ready';
     } catch (error) {
       run.failure = 'recording';

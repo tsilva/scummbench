@@ -55,6 +55,11 @@ export async function headlessRows(directory, batch) {
       // private paths must never reach the recording catalog.
       const points = storyPoints(run.story, game);
       const health = points ? { points } : {};
+      const times = run.storyTimes;
+      if (points && Array.isArray(times) && times.length === points.length && count(run.game_ms) != null
+          && times.every((ms, i) => count(ms) != null && ms <= run.game_ms && (!i || ms >= times[i - 1]))) {
+        health.times = times;
+      }
       if (['recording', 'suspended', 'degraded', 'finalizing', 'recovering', 'ready', 'recovered', 'failed'].includes(run.recording)) {
         health.recording = run.recording;
         if (count(run.recording_blocks)) health.blocks = run.recording_blocks;
