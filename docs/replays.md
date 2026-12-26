@@ -60,6 +60,14 @@ Choose **Watch live** during play. The focused live view offers **Play replay**
 when the trace is ready, even if other games in the batch are still running. A failed
 attempt without an engine trace stays visible without a Play link.
 
+**Progress** follows ScummWEB's milestone map for the detected game and
+edition. Each new high appears at the first engine tick that proves it,
+including during a long wait. Seeking restores the latest percentage at or
+before the playhead. The replay uses the readings recorded during play, so
+later map changes cannot silently change the timeline. **Unknown** means no
+supported reading is available, including older captures without milestones.
+A tracked game can show **0%**. These local readings carry no benchmark score.
+
 The **Recording** column counts compressed input blocks saved during play.
 The final block may be shorter and is included at close. A block holds up to
 16,384 clock reads and polls combined. ScummWEB hashes telemetry as it arrives.

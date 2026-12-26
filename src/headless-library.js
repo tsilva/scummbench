@@ -3,7 +3,21 @@ import path from 'node:path';
 import { boundedFile, digest } from './contracts.js';
 import targets from './headless-targets.json' with { type: 'json' };
 import { localTarget } from './local-library.js';
-import { runId } from '../web/replay-model.js';
+import { hash, runId } from '../web/replay-model.js';
+
+// Only expose first crossings, never raw native state or map predicates.
+export function storyPoints(story, game) {
+  if (story?.game !== game || typeof story?.revision !== 'string' || !hash.test(story.revision)
+      || !Array.isArray(story.points) || !story.points.length || story.points.length > 101) return;
+  const points = [];
+  for (const point of story.points) {
+    if (!Number.isSafeInteger(point?.tick) || point.tick <= (points.at(-1)?.tick ?? 0) || point.tick > 200000
+      || !Number.isSafeInteger(point.progress) || point.progress <= (points.at(-1)?.progress ?? -1)
+      || point.progress > 100) return;
+    points.push({ tick: point.tick, progress: point.progress });
+  }
+  return points;
+}
 
 // Early batches had neither UUIDs nor absolute timestamps. Derive a stable
 // local link from the immutable batch and slot, even if the store moves.
@@ -39,7 +53,8 @@ export async function headlessRows(directory, batch) {
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
       // Project only bounded counters and known states. Worker messages and
       // private paths must never reach the recording catalog.
-      const health = {};
+      const points = storyPoints(run.story, game);
+      const health = points ? { points } : {};
       if (['recording', 'suspended', 'degraded', 'finalizing', 'recovering', 'ready', 'recovered', 'failed'].includes(run.recording)) {
         health.recording = run.recording;
         if (count(run.recording_blocks)) health.blocks = run.recording_blocks;

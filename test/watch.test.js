@@ -48,7 +48,7 @@ test('live cards and banners reserve a cost column only for benchmark runs', t =
       const view = watchView({ label: 'Game' }, { id: 'run', headless }, { detail });
       const metrics = (detail ? view.stats : view.root).children.find(el => el.className.includes('watch-metrics'));
       const labels = metrics.children.map(field => field.children[0].textContent);
-      assert.deepEqual(labels, headless ? ['Turns', 'Actions'] : detail
+      assert.deepEqual(labels, headless ? ['Progress', 'Actions', 'Turns'] : detail
         ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost']);
       assert.equal(view.values.length, labels.length);
     }

@@ -63,7 +63,14 @@ export function headlessLive(directory, agent, run, reclaim = false) {
     clearInterval(timer);
     return finalized ??= Promise.resolve(pending).then(() => publish(false));
   }
+  // Publish peaks at confirmed engine boundaries, including a tracked zero.
+  function progress(story) {
+    if (!story || closing || story.points.length <= (run.story?.points.length ?? 0)) return;
+    run.story = story;
+    refresh();
+  }
   return {
+    progress,
     observe(png, states, stoppedMs) {
       frames.observe(png);
       if (batch) {

@@ -126,7 +126,7 @@ export function recentlyPlayed(results, recordings = []) {
     }
     game.count++;
     if (game.timestamp == null || timestamp > game.timestamp) {
-      Object.assign(game, { timestamp, date: row.started.slice(0, 10), progress: undefined });
+      Object.assign(game, { timestamp, date: row.started.slice(0, 10), progress: row.points?.at(-1)?.progress });
     }
   }
   return recent.sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id));

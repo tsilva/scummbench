@@ -21,7 +21,7 @@ export function headlessTimeline(entry, recording, trajectory) {
     && elapsed <= 21600000 && Array.isArray(checks) && checks.length === tick && tick > 0 && tick <= 200000
     && checks.every((row, i) => row[0] === i + 1 && Number.isSafeInteger(row[1]) && (!i || row[1] >= checks[i - 1][1]))
     && checks.at(-1)[1] - checks[0][1] === elapsed, 'Invalid engine clock');
-  const frames = [], actions = [];
+  const frames = [], actions = [], points = [];
   const schedule = headlessSchedule();
   let batch, states, stoppedMs, ended = false, journal = false, turn = 0;
   for (const row of trajectory) {
@@ -80,12 +80,20 @@ export function headlessTimeline(entry, recording, trajectory) {
         ...(type === 'wait' ? { ms: states?.[index] === 'stopped' ? stoppedMs : ms } : x === undefined ? {} : { x, y }),
         ...(type === 'drag' && { from_x, from_y }), ...(type === 'mouse' && { buttons }) });
     }
+    // A turn is submitted before any of its engine ticks. Preserve the
+    // exact milestone time inside a wait, even if the next PNG is much later.
+    while (entry.points?.[points.length]?.tick <= row.tick) {
+      const point = entry.points[points.length];
+      points.push({ at: checks[point.tick - 1][1] - checks[0][1], progress: point.progress,
+        actions: actions.length, cost: null });
+    }
     batch = states = null;
     if (!held) frames.push({ tick: row.tick, sha256: row.image.sha256, at });
   }
   requireThat(!batch && frames.at(-1)?.tick === tick && (entry.actions == null || actions.length === entry.actions),
     'Incomplete headless trace');
-  return { frames, actions, duration: (Math.ceil(elapsed / frameMs) + 1) * frameMs };
+  requireThat(points.length === (entry.points?.length ?? 0), 'Progress beyond recording');
+  return { frames, actions, points, duration: (Math.ceil(elapsed / frameMs) + 1) * frameMs };
 }
 
 async function* observations(directory, frames, duration) {
@@ -158,7 +166,8 @@ export async function renderHeadless(entry) {
   const { directory, game, id, started, target } = entry;
   const trace = await boundedFile(path.join(directory, 'recording.json'), 64 * 1024 * 1024);
   const events = await boundedFile(path.join(directory, 'trajectory.jsonl'), 32 * 1024 * 1024);
-  const key = digest(JSON.stringify([3, id, game, started, entry.agent, digest(trace), digest(events)]));
+  const key = digest(JSON.stringify([3, id, game, started, entry.agent, digest(trace), digest(events),
+    ...(entry.points ? [entry.points] : [])]));
   const file = mode => path.join(directory, '.' + mode + '-' + key + '.scummreplay');
   const cached = async mode => {
     const stat = await lstat(file(mode)).catch(() => null);
@@ -168,7 +177,7 @@ export async function renderHeadless(entry) {
   };
   if (await cached('engine')) return { file: file('engine'), mode: 'engine' };
   const recording = JSON.parse(trace);
-  const { actions, frames, duration } = headlessTimeline(entry, recording, events.toString().trim().split('\n').map(JSON.parse));
+  const { actions, frames, duration, points } = headlessTimeline(entry, recording, events.toString().trim().split('\n').map(JSON.parse));
   const engine = await engineFor(target).catch(() => null);
   const temp = await mkdtemp(path.join(directory, '.render-'));
   try {
@@ -189,7 +198,7 @@ export async function renderHeadless(entry) {
     }
     const agent = entry.agent.replaceAll(' ', '-');
     const replay = { schema: 1, id, game, started, agent, version: null,
-      offset: 0, duration, finished: true, actions, points: [], usage: [], gaps: [], idle: [] };
+      offset: 0, duration, finished: true, actions, points, usage: [], gaps: [], idle: [] };
     await packageReplay(video, replay, path.join(temp, 'package'), file(mode));
     return { file: file(mode), mode };
   } finally { await rm(temp, { recursive: true, force: true }); }

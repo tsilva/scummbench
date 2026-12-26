@@ -117,3 +117,27 @@ test('an abandoned heartbeat disappears and never turns into a playable run', as
   await utimes(file, 1, 1);
   assert.equal((await recordings(store)).size, 0);
 });
+
+test('live and finished runs expose only the first crossings from a matching story map', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'bench-story-'));
+  const run = { id: randomUUID(), game: 'sky', started: new Date().toISOString(), directory: '001' };
+  const channel = headlessLive(directory, 'MCP', run);
+  t.after(async () => { await channel.stop(); await rm(directory, { recursive: true, force: true }); });
+  const entry = async () => (await recordings(directory)).get(run.id);
+  for (let i = 0; i < 50 && !await entry(); i++) await delay(10);
+  const story = { game: 'beneath-a-steel-sky', revision: 'c'.repeat(64),
+    points: [{ tick: 2, progress: 0 }, { tick: 11, progress: 50, label: 'private' }] };
+  channel.progress(story);
+  for (let i = 0; i < 100 && !(await entry())?.points; i++) await delay(25);
+  const live = await entry();
+  assert.equal(live.live, true);
+  assert.deepEqual(live.points, [{ tick: 2, progress: 0 }, { tick: 11, progress: 50 }]);
+  await channel.stop();
+  assert.deepEqual((await entry()).points, live.points);
+  for (const changed of [{ game: 'other' }, { revision: 'invalid' }, { points: [...story.points, { tick: 9, progress: 100 }] },
+    { points: [{ tick: 1, progress: 101 }] }]) {
+    const meta = { schema_version: 1, mode: 'headless-development', live: false, run: { ...run, story: { ...story, ...changed } } };
+    await writeFile(path.join(directory, 'headless.json'), JSON.stringify(meta));
+    assert.equal((await entry()).points, undefined);
+  }
+});

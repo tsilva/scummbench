@@ -85,6 +85,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     const [image] = await archiveContent([{ type: 'image', mimeType: 'image/png',
       data: Buffer.from(frame.png).toString('base64') }], directory);
     await append({ type: 'observation', tick: frame.tick, image, ...(!index.length && { fixture: frame.fixture, opening: proof(frame, null, true) }) });
+    live.progress(frame.story);
     live.observe(visible.png, states, stoppedMs);
   }
   async function submit(actions, startMs) {
@@ -174,7 +175,10 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       } else check(['observation', 'view', 'restored'].includes(row.type) && !pending);
       if (row.type === 'observation') {
         check((outcome || !index.length) && row.tick === driver.frame.tick && row.image.sha256 === digest(driver.frame.png));
-        if (resume) live.observe((driver.overlay ?? driver.frame).png, outcome?.states, outcome?.stopped_ms);
+        if (resume) {
+          live.progress(driver.frame.story);
+          live.observe((driver.overlay ?? driver.frame).png, outcome?.states, outcome?.stopped_ms);
+        }
         outcome = undefined;
       }
       apply(row);
@@ -237,6 +241,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       requireThat(pending.completed < pending.actions.length, 'Unexpected gesture confirmation');
       const n = pending.first + pending.completed;
       await append({ type: 'checkpoint', turn: pending.turn, n, proof: proof(frame, overlay, advanced) });
+      if (advanced) live.progress(frame.story);
       if (frame.history) pending.ends.push(frame.history.now_ms);
       if (!frame.stop?.interrupted) { pending.completed++; confirmed = n; }
     },

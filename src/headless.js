@@ -42,6 +42,7 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
     const observe = async frame => {
       requireThat(frame.width === width && frame.height === height, 'Surface changed');
       live.observe(frame.png);
+      live.progress(frame.story);
       const start = now();
       const content = [{ type: 'image', mimeType: 'image/png', data: Buffer.from(frame.png).toString('base64') }];
       const [image] = await archiveContent(content, directory);

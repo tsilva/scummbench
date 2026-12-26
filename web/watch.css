@@ -67,7 +67,6 @@
 .watch-stats .watch-state.connected{color:var(--green)}
 .watch-stats .watch-clock{font-size:15px;color:var(--text);white-space:nowrap}
 .watch-stats .watch-metrics{grid-template-columns:repeat(3,auto);gap:clamp(22px,3vw,58px);padding:0}
-.watch-metrics.headless{grid-template-columns:repeat(2,auto)}
 .watch-stats .watch-metrics b{font-size:clamp(22px,2.1vw,36px);line-height:1.15;overflow-wrap:anywhere}
 .watch-stats .watch-metrics span:last-child{text-align:right}
 .watch-detail{padding-top:18px}

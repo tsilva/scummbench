@@ -173,6 +173,8 @@ function renderHeadless(entries) {
     const duration = entry.live ? 'Live' : entry.duration == null ? 'Unknown' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     for (const value of [entry.agent + ' · #' + entry.id.slice(0, 8), new Date(entry.started).toLocaleString(),
       entry.decisions ?? 'Unknown', entry.actions ?? 'Unknown', duration]) row.insertCell().textContent = value;
+    const progress = entry.points?.at(-1)?.progress;
+    row.insertCell().textContent = progress == null ? 'Unknown' : progress + '%';
     const health = row.insertCell();
     const status = {
       recording: 'Recording', suspended: 'Suspended', degraded: 'Trace incomplete', finalizing: 'Saving', recovering: 'Rebuilding from journal',

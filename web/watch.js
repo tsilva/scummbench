@@ -386,7 +386,7 @@ export function watchView(game, run, { detail, replay = false }) {
   screen.append(glass);
   const main = element('div', 'watch-main');
   const metrics = element('div', run.headless ? 'watch-metrics headless' : 'watch-metrics');
-  const labels = run.headless ? ['Turns', 'Actions'] : detail ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost'];
+  const labels = run.headless ? ['Progress', 'Actions', 'Turns'] : detail ? ['Progress', 'Total actions', 'Total API cost'] : ['Progress', 'Actions', 'Cumulative API cost'];
   const values = labels.map(label => {
     const field = element('span', ''), value = element('b', '');
     field.append(element('small', '', label), value);
@@ -405,14 +405,8 @@ export function watchView(game, run, { detail, replay = false }) {
     const state = element('div', 'watch-session');
     state.append(status, time);
     stats.append(state, metrics);
-    if (run.headless) {
-      log.tabIndex = 0;
-      log.setAttribute('aria-label', 'Recent actions');
-      activity.append(signal, log);
-    } else {
-      stats.append(bar);
-      activity.append(activityViews(log, milestones, signal), signal, log, milestones);
-    }
+    stats.append(bar);
+    activity.append(activityViews(log, milestones, signal), signal, log, milestones);
     main.append(screen, activity);
     root.append(main);
   } else {
@@ -423,7 +417,7 @@ export function watchView(game, run, { detail, replay = false }) {
     title.append(identity, time);
     screen.append(status);
     activity.append(summary, element('b', '', 'Watch ↗'));
-    root.append(title, screen, metrics, ...(run.headless ? [] : [bar]), activity);
+    root.append(title, screen, metrics, bar, activity);
   }
 
   return { root, stats, screen, video, status, marker, time, values, fill, log, milestones, signal, summary };

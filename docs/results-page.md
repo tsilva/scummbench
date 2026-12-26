@@ -188,7 +188,11 @@ expire first. Reloading clears the buffer. For earlier footage, use a
 recording when available.
 
 Headless runs also appear in **Live** and have a **Watch live** link in
-**Runs**. The spectator shows turns, action count and recent actions.
+**Runs**. The spectator shows progress, turns, action count and recent actions.
+ScummWEB checks its milestone map when native telemetry changes. At each
+confirmed gesture or observation the dashboard receives any new highs.
+**Milestones** lists the percentage and engine tick for each increase.
+Unavailable telemetry or a missing map leaves progress unknown.
 The picture holds while the agent thinks because virtual time is frozen.
 With a viewer connected, ScummWEB can sample up to six intermediate frames
 per action batch. Viewers share a short buffer that gives priority to the

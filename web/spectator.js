@@ -151,20 +151,20 @@ function watch(item, detail, select) {
     values[1].textContent = Math.max(metrics.actions, latest?.n ?? 0, highlighted?.lastInTurn ?? 0).toLocaleString();
     if (metrics.headless) {
       const turn = Math.max(latest?.turn ?? 0, highlighted?.turn ?? 0);
-      values[0].textContent = turn ? Math.max(metrics.decisions ?? 0, turn) : metrics.decisions ?? 'Unknown';
+      values[2].textContent = turn ? Math.max(metrics.decisions ?? 0, turn) : metrics.decisions ?? 'Unknown';
     }
     if (shownData !== metrics) {
       shownData = metrics;
-      if (!metrics.headless) {
-        const progress = metrics.points.at(-1)?.progress;
-        values[0].textContent = progress == null ? 'Pending' : progress + '%';
-        values[2].textContent = usd(metrics.api_equivalent_usd);
-        fill.style.width = (progress ?? 0) + '%';
-      }
-      if (detail && !metrics.headless) {
+      const progress = metrics.points.at(-1)?.progress;
+      values[0].textContent = progress == null ? (metrics.headless ? 'Unknown' : 'Pending') : progress + '%';
+      if (!metrics.headless) values[2].textContent = usd(metrics.api_equivalent_usd);
+      fill.style.width = (progress ?? 0) + '%';
+      if (detail) {
         milestones.replaceChildren(...metrics.points.slice().reverse().map(point => {
           const li = element('li', '');
-          li.append(element('b', '', point.progress + '%'), element('span', '', point.actions + (point.actions === 1 ? ' action' : ' actions')),
+          li.append(element('b', '', point.progress + '%'));
+          if (metrics.headless) li.append(element('span', '', 'Tick ' + point.tick));
+          else li.append(element('span', '', point.actions + (point.actions === 1 ? ' action' : ' actions')),
             element('span', '', usd(point.api_equivalent_usd)));
           return li;
         }));
@@ -290,7 +290,7 @@ function mount(params) {
     for (const row of recordings ?? []) {
       if (sample || !row.headless || (gameId && row.game !== gameId) || (!row.live && row.id !== selected)) continue;
       all.push({ game: { id: row.game, label: gameTitle(row.game) }, run: {
-        ...row, label: row.agent, started_at: row.started, points: [], actions: row.actions ?? 0,
+        ...row, label: row.agent, started_at: row.started, points: row.points ?? [], actions: row.actions ?? 0,
       } });
     }
     active = all.filter(item => item.run.live);

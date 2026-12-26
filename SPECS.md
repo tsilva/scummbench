@@ -111,6 +111,10 @@ The local dashboard lists headless attempts automatically, including earlier
 batches. The Live tab shows concurrent headless games and recent sanitized
 actions during play. Watching must preserve the agent's inputs, observations
 and virtual game clock. After play, the same run links to its on-demand replay.
+Use ScummWEB's matching milestone map and native telemetry during play. Show
+the highest observed percentage live and replay each increase at its engine
+tick. Distinguish an observed zero from unavailable progress. Keep map rules,
+raw state and progress out of player observations and official scoring.
 Keep video encoding out of the action path and label observation-only playback.
 Persist completed native input blocks with the private gesture checkpoints.
 If final capture fails, retry once from the confirmed MCP journal in a fresh

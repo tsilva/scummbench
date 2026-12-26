@@ -161,3 +161,14 @@ test('same-origin playback is lazy, coalesces renders, strips private data and i
     assert.equal((await fetch(url, options)).status, 409);
     assert.ok(!(await readdir(dir)).some(name => name.startsWith('.render-')));
   });
+
+test('headless milestone times follow native ticks inside a batch with no invented cost', () => {
+  const entry = { target: 'sky', actions: 2, points: [{ tick: 1, progress: 0 }, { tick: 2, progress: 50 }] };
+  const rows = events(digest('test'));
+  rows.find(row => row.tick === 2).tick = 3;
+  const recording = { ...trace, tick: 3, checks: [[1, 100], [2, 275], [3, 600]] };
+  assert.deepEqual(headlessTimeline(entry, recording, rows).points, [
+    { at: 0, progress: 0, actions: 0, cost: null }, { at: 175, progress: 50, actions: 2, cost: null }
+  ]);
+  assert.throws(() => headlessTimeline({ ...entry, points: [{ tick: 4, progress: 100 }] }, recording, rows));
+});
