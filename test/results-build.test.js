@@ -66,12 +66,16 @@ test('public build preserves unknown metrics and rejects extra output or linked 
     const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
     assert.match(html, /<script type="module" src="\.\/app\.js">/);
     assert.match(html, /href=".\/replays.html"/);
-    assert.equal(html.match(/data:font\/woff2;base64,/g)?.length, 2);
-    assert.doesNotMatch(html, /fonts\.gstatic|fonts\/space-grotesk/);
-    assert.equal(await readFile(path.join(root, 'dist/fonts/inter-variable.woff2'), 'utf8'), 'body');
+    assert.doesNotMatch(html, /data:font|fonts\.gstatic|fonts\/space-grotesk/);
+    const css = await readFile(path.join(root, 'dist/styles.css'), 'utf8');
+    for (const [file, value] of [['inter-variable', 'body'], ['space-grotesk', 'display'], ['space-grotesk-ext', 'extended']]) {
+      assert.ok(css.includes('./fonts/' + file + '.woff2'));
+      assert.equal(await readFile(path.join(root, 'dist/fonts', file + '.woff2'), 'utf8'), value);
+    }
     // The CDN serves these ES modules from one immutable directory. A missing
     // dependency here would work on loopback but fail on the public homepage.
-    const modules = new Set(['app.js', 'chart.js', 'results-model.js', 'live-results.js', 'sample-data.js']);
+    const modules = new Set(['app.js', 'chart.js', 'results-model.js', 'live-results.js', 'sample-data.js',
+      'replays.js', 'stream.js', 'library.js', 'catalog.js', 'library-query.js', 'action-overlay.js', 'watch.js', 'replay-model.js']);
     for (const name of modules) {
       const file = path.join(root, 'dist', name);
       execFileSync(process.execPath, ['--check', file]);
@@ -80,28 +84,23 @@ test('public build preserves unknown metrics and rejects extra output or linked 
         assert.ok(modules.has(dependency), name + ' imports unpublished ' + dependency);
       }
     }
-    assert.doesNotMatch(html, /href="\.\/library.css"/);
-    assert.match(await readFile(path.join(root, 'dist/styles.css'), 'utf8'), /\.game-hero-scene/);
-    assert.match(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /function mountLibrary/);
-    for (const name of ['app.js', 'library.js']) {
-      const code = await readFile(path.join(root, 'dist', name), 'utf8');
-      assert.match(code, /synthetic-preview/);
-      assert.doesNotMatch(code, /raw\.githubusercontent\.com/);
-    }
+    const app = await readFile(path.join(root, 'dist/app.js'), 'utf8');
+    assert.match(app, /from '.\/library\.js'/);
+    assert.doesNotMatch(app, /createLibrary|synthetic-preview/);
+    const library = await readFile(path.join(root, 'dist/library.js'), 'utf8');
+    assert.match(library, /synthetic-preview/);
+    assert.doesNotMatch(library, /raw\.githubusercontent\.com/);
     for (const file of ['watch.css', 'watch.js', 'action-overlay.js', 'replay-model.js', 'replays.html', 'replays.js', 'stream.js', 'replays.css']) {
       const content = await readFile(path.join(root, 'dist', file), 'utf8');
       assert.doesNotMatch(content, /api\/live|viewerUrl|SCUMMBENCH_REPLAY_ENDPOINT|recording.jsonl/);
     }
     const viewer = await readFile(path.join(root, 'dist/replays.html'), 'utf8');
-    const version = '?v=' + 'a'.repeat(40);
-    assert.ok(viewer.includes(`src="./replays.js${version}"`));
-    assert.ok(viewer.includes(`href="./replays.css${version}"`));
-    for (const name of ['replays.js', 'stream.js', 'library.js', 'action-overlay.js']) {
-      const code = await readFile(path.join(root, 'dist', name), 'utf8');
-      const imports = [...code.matchAll(/from ['"]\.\/([^'"]+)['"]/g)];
-      assert.ok(imports.length > 0);
-      for (const [, url] of imports) assert.ok(url.endsWith(version), name + ' imports stale ' + url);
+    for (const page of [html, viewer]) {
+      assert.ok(page.includes(`<meta name="release" content="${'a'.repeat(40)}">`));
+      assert.ok(page.includes('href="./library.css"'));
     }
+    assert.ok(viewer.includes('src="./replays.js"'));
+    assert.ok(viewer.includes('href="./replays.css"'));
     assert.doesNotMatch(html, /spectator\.(js|css)/);
     assert.doesNotMatch(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /spectator\.(js|css)/);
     for (const name of ['spectator.js', 'spectator.css', 'live-timeline.js']) {

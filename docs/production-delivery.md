@@ -51,9 +51,24 @@ attaching it because the access setting exempts custom domains.
 
 The shared workflow verifies immutable browser modules, styles and fonts on
 `assets-scummbench.tsilva.eu` against the build manifest before staging.
-Keep prior versions for rollback. The app host uses shared-cache `no-store`
-for immediate build and fallback revalidation. The published feed updates
-independently of releases and has its own cache policy.
+Both HTML entries load the same content-addressed graph, including the
+catalog, replay modules, favicon, styles and three font files. Keep prior
+versions for rollback. Ship this build only with the matching two-entry
+publisher, cache Worker, purge job and observer. The old publisher omits
+dependencies required by both pages.
+
+The origin defaults to shared-cache `no-store`. Only the canonical root
+opts into the dedicated Cloudflare Worker. It caches the public HTML for
+up to five minutes for anonymous GETs without a query, cookies, credentials
+or range headers. Browsers revalidate. The feed updates independently.
+The replay document, build identity and results fallback bypass this cache.
+
+On promotion the workflow purges the site hostname before verification.
+On rollback purge the same hostname immediately, then repeat the checks.
+For a release with a cache marker, compare both HTML release stamps to
+`/build-info.json` and confirm a second anonymous GET returns
+`X-ScummBench-Cache: HIT`. A rollback to a pre-cache build must stay
+uncached. Keep the Worker unbound from all other hosts and paths.
 
 Before staging and after promotion, check the following without credentials.
 

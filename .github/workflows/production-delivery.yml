@@ -51,7 +51,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: tsilva/.github/.github/workflows/vercel-fleet.yml@c73183789a39ae9cb2543ae5c3059c8cbe64121a
+    uses: tsilva/.github/.github/workflows/vercel-fleet.yml@0f193c50151af5ac0b214621956855b0801d6d2d
     with:
       operation: sync
 
@@ -73,7 +73,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: tsilva/.github/.github/workflows/broker-sentry.yml@c73183789a39ae9cb2543ae5c3059c8cbe64121a
+    uses: tsilva/.github/.github/workflows/broker-sentry.yml@0f193c50151af5ac0b214621956855b0801d6d2d
     with:
       project_id: prj_Hgb3VY4wa4eFo9A5Xnrqnl9CuJ1X
       project_name: scummbench

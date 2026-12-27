@@ -11,7 +11,7 @@ branding asset.
 The public build and development preview use the same Google Fonts Latin
 subsets as ScummWEB revision `9732e0b03ef7a32313010f6344e169d828941aa9`.
 Inter v21 replaces the offline copy in the build output. Space Grotesk
-v22 Latin and Latin Extended are embedded in the library document. Both
+v22 Latin and Latin Extended ship as standalone WOFF2 files in the same immutable CDN bundle as the stylesheet. Both
 fonts use the SIL Open Font License. See `OFL.txt` and `SPACE-GROTESK-OFL.txt`.
 
 The navigation wordmark uses ScummWEB's published logo for its green prefix
