@@ -246,7 +246,10 @@ Keep replay publication separate from verified results. Replay availability
 confers no official status. An operator can explicitly broadcast one recording
 to the replay bucket during play. Publish verified three-second video chunks
 and a sanitized display timeline, retire stale live indicators and reuse the
-same chunks and link for replay after capture closes. Public spectators need
+same chunks and link for replay after capture closes. New headless broadcasts
+use game time for video and action markers. Include in-game waits and omit
+agent decision time. Track freshness on the publisher’s wall clock.
+Public spectators need
 neither game assets nor access to the game host. See
 [playthrough replays](docs/replays.md).
 

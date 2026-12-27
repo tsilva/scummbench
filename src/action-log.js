@@ -81,12 +81,12 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     requireThat(result.bytesRead === length && digest(bytes) === hash, 'Changed action log');
     return JSON.parse(bytes);
   }
-  async function checkpoint(frame, visible, states, stoppedMs) {
+  async function checkpoint(frame, visible, states, stoppedMs, timing) {
     const [image] = await archiveContent([{ type: 'image', mimeType: 'image/png',
       data: Buffer.from(frame.png).toString('base64') }], directory);
     await append({ type: 'observation', tick: frame.tick, image, ...(!index.length && { fixture: frame.fixture, opening: proof(frame, null, true) }) });
     live.progress(frame.story);
-    live.observe(visible.png, states, stoppedMs);
+    live.observe(visible.png, states, stoppedMs, timing);
   }
   async function submit(actions, startMs) {
     requireThat(!pending && index.length < 10000, 'Action log unavailable');
@@ -112,7 +112,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       ...(ended && { phase: 'ended' }), stopped_ms: stoppedMs, timestamp: new Date().toISOString() };
     index[turn - 1].outcome = await append(outcome);
     pending = undefined;
-    await checkpoint(frame, visible, states, stoppedMs);
+    await checkpoint(frame, visible, states, stoppedMs, timing);
     return { completed, timing };
   }
   // The same replay path handles a new gateway and a dead engine thread.
@@ -241,7 +241,6 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       requireThat(pending.completed < pending.actions.length, 'Unexpected gesture confirmation');
       const n = pending.first + pending.completed;
       await append({ type: 'checkpoint', turn: pending.turn, n, proof: proof(frame, overlay, advanced) });
-      if (advanced) live.progress(frame.story);
       if (frame.history) pending.ends.push(frame.history.now_ms);
       if (!frame.stop?.interrupted) { pending.completed++; confirmed = n; }
     },

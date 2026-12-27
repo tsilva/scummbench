@@ -45,9 +45,15 @@ the available seek window. Keep its start fixed until the full replay is
 available. Freeze the slider bounds while dragging, preview the selected
 time and seek once on release. Keep keyboard seeks immediate. New chunks must not
 pull a playing thumb backwards at normal speed. Preserve paused and rewound
-positions as new chunks arrive. Only join the live edge automatically on initial load. Indicate
+positions as new chunks arrive. Follow the live edge at the fastest supported player speed on
+initial join, Go live, dragging to the maximum or catching up naturally.
+Keep the thumb at the maximum while following. Restore the selected speed
+(default 1×) when behind or after finalization. Indicate
 sustained waits for playable frames inside the picture. Keep the indicator
 hidden during pauses, idle gameplay and buffered background retries.
+For game-time broadcasts, distinguish reaching the last published frame
+from waiting for already published footage. At 1× behind the live edge,
+preserve game speed across turns even if the agent advances faster.
 When capture ends, extend the timeline to the full
 recording at the same URL. Keep unverified broadcasts out of scored results.
 

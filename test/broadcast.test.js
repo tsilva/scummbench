@@ -54,9 +54,10 @@ test('stream window starts at a keyframe and stale runs disappear from Live', ()
 test('headless live capture publishes before stop, excludes key text and seals the last chunk',
   { skip: !ffmpeg, timeout: 20000 }, async t => {
     const dir = await folder(t);
-    const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x100',
+    const image = color => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':size=160x100',
       '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
-    const run = { id: randomUUID(), game: 'queen', started: new Date().toISOString() };
+    const png = image('black'), bright = image('white');
+    const run = { id: randomUUID(), game: 'queen', started: new Date(Date.now() - 90000).toISOString() };
     const prior = process.env.SCUMMBENCH_LIVE_CAPTURE;
     process.env.SCUMMBENCH_LIVE_CAPTURE = '1';
     const live = headlessLive(dir, 'Synthetic Agent', run);
@@ -64,9 +65,18 @@ test('headless live capture publishes before stop, excludes key text and seals t
     else process.env.SCUMMBENCH_LIVE_CAPTURE = prior;
     let stopped = false;
     t.after(() => stopped ? undefined : live.stop());
+    const sampled = [];
+    const session = { async readFrames(times) {
+      sampled.push(...times);
+      return times.map(ms => ({ ms, png: ms % 250 ? bright : png }));
+    } };
+    const capture = now_ms => live.capture(session, { png, history: { now_ms, earliest_ms: 0 } });
+    await capture(0);
     live.observe(png);
-    live.submit([{ type: 'key', key: 'secret' }], 0, 1);
-    live.observe(png);
+    live.submit([{ type: 'key', key: 'secret', duration: 130 }, { type: 'wait', ms: 7500, duration: 7500 }], 0, 1);
+    await capture(178);
+    await capture(7678);
+    live.observe(png, ['executed', 'executed'], undefined, { action_end_ms: [178, 7678] });
     live.progress({ points: [{ progress: 5 }] });
     await delay(500);
     const { send, request, objects } = storage();
@@ -80,6 +90,9 @@ test('headless live capture publishes before stop, excludes key text and seals t
       if (!stopped) {
         assert.ok(broadcasting(row));
         await delay(400);
+        live.submit([{ type: 'wait', ms: 250, duration: 250 }], 2, 2);
+        await capture(7928);
+        live.observe(png);
         live.closing();
         await live.stop();
         stopped = true;
@@ -88,7 +101,23 @@ test('headless live capture publishes before stop, excludes key text and seals t
     const [row] = await publishedReplays(request);
     const { replay } = await openPublished(row, request);
     assert.ok(row.finished);
-    assert.ok(replay.stream.chunks.length >= 2);
+    assert.equal(replay.stream.clock, 'game');
+    assert.equal(replay.offset, 0);
+    assert.equal(replay.duration, 65 * 125);
+    // A black opening and closing screen must not conceal the animation
+    // between agent observations. Decode the actual published bytes.
+    const input = Buffer.concat(await Promise.all([replay.video, ...replay.stream.chunks]
+      .map(async hash => Buffer.from(await mediaPart(hash, request)))));
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', 'scale=1:1', '-pix_fmt', 'gray',
+      '-f', 'rawvideo', '-'], { input });
+    assert.deepEqual([...pixels].map(v => v > 128), Array.from({ length: 65 }, (_, i) => i % 2 === 1));
+    assert.deepEqual(sampled, Array.from({ length: 63 }, (_, i) => (i + 1) * 125));
+    assert.deepEqual(replay.actions.map(a => [a.at, a.stepMs, a.received]),
+      [[0, 0, 7678], [0, 178, 7678], [7678, 0, 7928]]);
+    assert.equal(replay.points[0].at, 7678);
+    assert.throws(() => validateStream({ ...replay, stream: { ...replay.stream, clock: 'other' } }));
+    assert.throws(() => validateStream({ ...replay, stream: { ...replay.stream, updated: 1 } }));
+    assert.equal(replay.stream.chunks.length, 3);
     assert.equal(replay.stream.chunks.length, Math.ceil((replay.duration - replay.offset) / 3000));
     assert.equal(replay.actions[0].state, 'done');
     assert.equal(replay.points[0].progress, 5);

@@ -109,6 +109,7 @@ export async function timeline(dir, frames, final, broadcast = false) {
   }
   const label = s => typeof s === 'string' && /^[a-zA-Z0-9_.+-]{1,120}$/.test(s) ? s : null;
   return { schema: 1, id, game, started, agent: label(meta.agent) ?? 'Agent', version: label(meta.version),
+    ...(broadcast && meta.clock === 'game' && { clock: 'game' }),
     offset, duration, finished, actions, points, usage, gaps, idle };
 }
 

@@ -72,13 +72,15 @@ function validateTimeline(r, base) {
 // A sealed index references the entire run, including its short last segment.
 export function validateStream(r) {
   const { stream: s, ...timeline } = r;
-  check(fields(s, ['start', 'chunks', 'previous', 'updated', 'base']) && count(s.updated)
+  check(fields(s, ['start', 'chunks', 'previous', 'updated', 'base', 'clock']) && count(s.updated)
     && count(s.base) && count(s.start) && s.start % 4 === 0 && Array.isArray(s.chunks)
     && s.chunks.length > 0 && s.chunks.every(h => typeof h === 'string' && hash.test(h))
     && (s.previous === null || typeof s.previous === 'string' && hash.test(s.previous)));
   validateTimeline(timeline, s.base);
   const length = r.duration - r.offset;
-  check(s.updated === Date.parse(r.started) + r.duration && length % 125 === 0 && Math.ceil(length / 3000) === s.start + s.chunks.length
+  check(s.clock === 'game' ? r.offset === 0 && s.updated >= Date.parse(r.started)
+    : !('clock' in s) && s.updated === Date.parse(r.started) + r.duration);
+  check(length % 125 === 0 && Math.ceil(length / 3000) === s.start + s.chunks.length
     && (r.finished ? !s.start && !s.base : length % 3000 === 0 && s.chunks.length <= 8));
   return r;
 }

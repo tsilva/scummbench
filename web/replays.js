@@ -1,4 +1,4 @@
-import { bindScrubber, liveDelay, liveRangeEnd, playStream, watchBuffering } from './stream.js';
+import { bindScrubber, livePlayback, playbackRates, liveRangeEnd, playStream, watchBuffering } from './stream.js';
 import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
@@ -55,10 +55,14 @@ function player(initial, src, { source, count } = {}) {
   label.title = 'Skip unchanged scenes longer than five seconds';
   label.hidden = !r.idle.length;
   Object.assign(slider, { type: 'range', min: r.offset, max: r.duration, step: 1, value: r.offset });
-  for (const rate of [.5, 1, 2, 4, 8, 16]) speed.add(new Option(rate + '×', rate, rate === 1, rate === 1));
+  for (const rate of playbackRates) speed.add(new Option(rate + '×', rate, rate === 1, rate === 1));
   controls.append(play, prev, next, slider, speed, label);
   root.append(controls);
-  const seek = ms => {
+  const playback = livePlayback(video, r);
+  const edge = element('button', '', 'Go live');
+  const seek = (ms, follow = false) => {
+    if (follow && r.stream && !r.finished) ms = playback.join(r);
+    else playback.leave();
     video.currentTime = (Math.max(Number(slider.min), Math.min(ms, r.duration)) - r.offset) / 1000;
     render();
   };
@@ -84,20 +88,30 @@ function player(initial, src, { source, count } = {}) {
   showSteps();
   const updateLog = actionLog(log, at => { video.pause(); seek(at); });
   let overlay = actionOverlay(marker, r.stream?.base ? null : r.actions);
-  const stopBuffering = watchBuffering(video, badge, gap);
+  const stopBuffering = watchBuffering(video, badge, gap, () => r);
   let stopStream;
   stopLog = () => { stopStream?.(); stopBuffering(); updateLog.stop(); };
-  const preview = bindScrubber(slider, seek, render);
+  const preview = bindScrubber(slider, ms => {
+    // A subpixel release on the last frame also counts as the live edge.
+    const follow = r.stream && !r.finished && Number(slider.max) - ms < 125;
+    seek(ms, follow);
+    if (follow && video.paused) video.play().catch(() => {});
+  }, render);
   let lastRows, rows, at = r.offset;
   function syncSlider() {
     const live = r.stream && !r.finished && !video.paused && !video.seeking && video.playbackRate >= 1;
-    slider.max = live ? liveRangeEnd(slider, at, r.duration) : r.duration;
+    slider.max = live && !playback.following ? liveRangeEnd(slider, at, r.duration) : r.duration;
     slider.min = r.offset + (r.stream?.start ?? 0) * 3000;
-    slider.value = at;
+    slider.value = playback.following ? r.duration : at;
   }
   function render() {
     at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
     const state = position(r, at);
+    edge.disabled = playback.following;
+    edge.textContent = playback.following ? 'Live' : 'Go live';
+    speed.disabled = playback.following;
+    speed.value = String(playback.following ? video.playbackRate : playback.selected);
+    speed.title = playback.following ? 'Rewind to play at ' + playback.selected + '×' : 'Playback speed';
     const target = preview();
     if (target == null) syncSlider();
     const format = video.paused || target != null ? stepTime : clock;
@@ -126,14 +140,16 @@ function player(initial, src, { source, count } = {}) {
   };
   prev.onclick = () => seek(r.actions[through(r.actions, at - 1) - 1]?.at ?? r.offset);
   next.onclick = () => seek(r.actions[through(r.actions, at)]?.at ?? r.duration);
-  speed.onchange = () => { video.playbackRate = Number(speed.value); };
+  speed.onchange = () => playback.choose(Number(speed.value));
   video.onplay = video.onpause = () => {
+    if (video.paused) playback.leave();
     setPlaybackIcon(play, video.paused ? 'Play' : 'Pause');
     render();
   };
-  video.ontimeupdate = () => {
+  video.onwaiting = video.ontimeupdate = () => {
+    if (preview() == null) playback.advance(r);
     render();
-    if (idle.checked && preview() == null && !video.paused && !video.seeking) {
+    if (!playback.following && idle.checked && preview() == null && !video.paused && !video.seeking) {
       const skip = r.idle.find(([start, end]) => start + 1000 < at && at < end - 500);
       if (skip) seek(skip[1] - 500);
     }
@@ -150,20 +166,21 @@ function player(initial, src, { source, count } = {}) {
   };
   if (source === 'observations') status.title = 'Continuous playback unavailable. Showing the saved agent screenshots on the game clock.';
   if (r.stream) {
-    const edge = element('button', '', 'Go live');
-    edge.onclick = () => { seek(r.duration - liveDelay); video.play().catch(() => {}); };
+    edge.onclick = () => { seek(r.duration, true); video.play().catch(() => {}); };
     controls.append(edge);
     stopStream = playStream(video, initial, (next, message) => {
       status.textContent = message;
       if (!next) return;
       r = { ...next, actions: timedActions(next.actions) };
+      if (r.finished) playback.leave();
+      stopBuffering.sync();
       edge.hidden = r.finished;
       label.hidden = !r.idle.length;
       overlay = actionOverlay(marker, r.stream.base ? null : r.actions);
       lastRows = null;
       showSteps();
       render();
-    });
+    }, playback);
   } else video.src = src;
   if (local && source) video.play().catch(() => { /* The browser may require another click. */ });
   render();

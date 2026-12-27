@@ -33,7 +33,7 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
     await mkdir(path.join(directory, 'screenshots'), { mode: 0o700 });
     live = headlessLive(directory, agent.label, result);
     phase = 'startup';
-    session = await pool.start(game, warmup, signal);
+    session = await pool.start(game, warmup, signal, false, [], { history: live.capturing });
     const { width, height } = session.first;
     const task = { id: game + '.headless.v1', game, track: 'closed-book',
       objective: 'Explore the game and make visible progress.', observation: { width, height },
@@ -41,6 +41,7 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
       budgets: { decisions: turns, primitive_actions: 32 * turns, response_ms: responseMs } };
     const observe = async frame => {
       requireThat(frame.width === width && frame.height === height, 'Surface changed');
+      await live.capture(session, frame);
       live.observe(frame.png);
       live.progress(frame.story);
       const start = now();

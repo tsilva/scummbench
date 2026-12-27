@@ -215,11 +215,15 @@ shows opted-in video. Viewers need a browser with H.264 and Media Source
 support. They do not need the game or a connection to the player's machine.
 
 1. For headless games, start a new dashboard, standalone MCP or headless batch
-   with `SCUMMBENCH_LIVE_CAPTURE=1`. This records a silent wall-clock copy
-   of the spectator view, including agent thinking time and sampled animation.
-   It leaves the original engine trace and virtual-time replay intact. Existing
-   processes, resumed sessions and runs with `SCUMMBENCH_RECORD=0` do not
-   start this extra capture. Viewer-backed runs already record by default.
+   with `SCUMMBENCH_LIVE_CAPTURE=1`. New broadcasts sample the silent game
+   surface at 8 fps on the engine clock. At 1× a ten-second in-game wait
+   lasts ten seconds. Time spent deciding between turns adds no frames.
+   If the engine advances faster than you watch, playback falls behind
+   until you return to Live. The local spectator keeps its short previews.
+   Capture requires ScummWEB frame history. Missing history or encoder
+   overload stops capture without changing gameplay or the engine trace.
+   Resumed sessions and runs with `SCUMMBENCH_RECORD=0` skip this extra
+   capture. Viewer-backed runs continue to record wall time by default.
 2. Run `scummbench broadcast --list` on the same host to find recent captures.
    Check the UUID, the game and your right to share everything on screen.
    **Publishing exposes video from the start of capture and future frames
@@ -274,21 +278,32 @@ and index. Live viewing, replay and seeks reuse identical URLs. Failed video
 requests retry with a fresh fetch. The changing catalog bypasses caches.
 
 The player polls the catalog every 2.5 seconds independently of video loading.
-Joining a broadcast or choosing **Go live** targets six seconds behind the
-latest published frame when available. This gives playback two chunks of
-headroom. The scrubber starts at the earliest video available when you
+Joining a broadcast, choosing **Go live** or dragging the scrubber all the
+way right follows the live edge at 16×. The thumb stays at the right edge
+while the player catches up through the most recent six seconds. Rewind
+to watch at the selected speed (1× by default). Catching up naturally
+returns to Live. Pausing holds your position. A finished replay uses
+the selected speed throughout. The scrubber starts at the earliest video available when you
 join. You can return there throughout the session, even after the player
 has freed older video from memory. Drag to preview the timestamp and release
 to seek once. New chunks do not change the timestamp under the pointer.
 Keyboard seeks remain immediate. The full timeline opens when recording ends.
 Pausing or rewinding holds your place as new chunks arrive.
 Press **Play** to continue from there or **Go live** to catch up.
-**Buffering video…** appears inside the picture when playback has waited
-at least 250 ms for more video. A still scene with playable frames, a manual
+**Waiting for more gameplay…** means you reached the last published
+game frame. Playback resumes when more footage arrives. **Buffering video…**
+means the player is waiting for published video. Both indicators appear
+after 250 ms. A still scene with playable frames, a manual
 pause or a retry while buffered video plays keeps the indicator hidden.
 
 Capture, upload and discovery add to the delay. The live label expires
 20 seconds after the last media timestamp, so keep host clocks synchronized.
+For game-time streams, `stream.clock` is `game` and `stream.updated` records
+when the publisher prepared the chunk. A long decision can temporarily
+remove a run from Live. The same link keeps polling. The publisher waits
+while the local producer heartbeat remains fresh. Older streams keep their
+original timing. To review a past headless run at game speed, use its local
+engine replay.
 If capture fails before the final index, the last published window remains
 available. A viewer can seek the full recording only after finalization.
 Budget for about 1,200 media objects, 1,200 indexes and 1,200 catalog updates

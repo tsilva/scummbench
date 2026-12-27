@@ -192,7 +192,10 @@ export async function headlessBackend({ directory, games, archives = games, data
       if (resume) {
         await restore(active, 'gateway', active.trial);
         await active.trial?.restored(log);
-      } else await log.initial(active.frame);
+      } else {
+        await live.capture(session, active.frame);
+        await log.initial(active.frame);
+      }
     } catch (error) {
       if (resume) {
         const trial = active.trial;
@@ -239,6 +242,10 @@ export async function headlessBackend({ directory, games, archives = games, data
         }
         const interrupted = advanced && active.frame.stop?.interrupted;
         await log.confirm(active.frame, active.overlay, advanced);
+        if (advanced) {
+          await active.live.capture(session, active.frame);
+          active.live.progress(active.frame.story);
+        }
         failure = undefined;
         if (advanced) await trial?.sample(active.frame);
         if (interrupted) {

@@ -40,11 +40,13 @@ function packet(index, init, chunk) {
   return Buffer.concat([header, index, init, chunk]);
 }
 
-function manifest(replay, init, size, hashes, previous) {
+function manifest({ clock, ...replay }, init, size, hashes, previous) {
   const { actions, points, usage, gaps, idle, finished, duration, started } = replay;
   const start = finished ? 0 : Math.max(0, Math.floor((hashes.length - 1) / 4) * 4 - 4);
   const base = finished ? 0 : Math.max(0, actions.length - 80);
-  const stream = { start, chunks: hashes.slice(start), previous, updated: Date.parse(started) + duration, base };
+  // The engine can run ahead of wall time or stay parked on a decision.
+  const updated = clock === 'game' ? Date.now() : Date.parse(started) + duration;
+  const stream = { start, chunks: hashes.slice(start), previous, updated, base, ...(clock && { clock }) };
   const recent = rows => finished ? rows : rows.filter((row, i) => (rows[i + 1]?.at ?? Infinity) >= duration - 24000);
   const ranges = rows => finished ? rows : rows.filter(row => row[1] >= duration - 24000);
   return Buffer.from(JSON.stringify(validateStream({ ...replay, size, video: digest(init), stream,
@@ -58,11 +60,32 @@ async function save(file, data) {
   finally { await rm(temp, { force: true }); }
 }
 
-async function openMedia(file) {
+// Waiting for an agent can take longer than the media timeout. Only
+// a fresh heartbeat from the same headless producer extends that wait.
+async function activeProducer(directory, id) {
+  try {
+    const file = path.join(directory, 'headless.json');
+    const info = await lstat(file);
+    if (!info.isFile() || Math.abs(Date.now() - info.mtimeMs) >= 10000) return false;
+    const meta = JSON.parse(await boundedFile(file, 1024 * 1024));
+    if (!meta.live || meta.run.recording !== 'recording' || (id && meta.run.id !== id)) return false;
+    if (await lstat(path.join(directory, 'recording-error.txt')).catch(() => null)) return false;
+    const log = await open(path.join(directory, 'recording.jsonl'), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const header = Buffer.alloc(1024);
+      await log.read(header);
+      const capture = JSON.parse(header.toString().split('\n', 1)[0]);
+      return capture.clock === 'game' && capture.id === meta.run.id;
+    } finally { await log.close(); }
+  } catch { return false; }
+}
+
+async function openMedia(directory, id) {
+  // FFmpeg may need several frames before it creates the output file.
   for (let i = 0; ; i++) {
-    try { return await open(file, constants.O_RDONLY | constants.O_NOFOLLOW); }
+    try { return await open(path.join(directory, 'recording.mp4'), constants.O_RDONLY | constants.O_NOFOLLOW); }
     catch (e) {
-      if (e.code !== 'ENOENT' || i >= 40) throw e;
+      if (e.code !== 'ENOENT' || (i >= 40 && i % 40 === 0 && !await activeProducer(directory, id))) throw e;
       await delay(250);
     }
   }
@@ -73,7 +96,7 @@ async function openMedia(file) {
 export async function broadcast(directory, publish, expectedId) {
   const file = name => path.join(directory, name);
   const pending = file('.pending.live.scummreplay'), receipt = file('.broadcast.json');
-  const media = await openMedia(file('recording.mp4'));
+  const media = await openMedia(directory, expectedId);
   const hashes = [];
   let previous = null, sent = 0, frames = 0, init, chunk, size;
   try {
@@ -106,7 +129,11 @@ export async function broadcast(directory, publish, expectedId) {
         ? await timeline(directory, total, null, true) : null;
       journalSize = current;
       if (parts.length < 24 && !replay?.finished) {
-        requireThat(Date.now() - idle < 60000, 'No new complete chunk for one minute');
+        if (Date.now() - idle >= 60000) {
+          requireThat(await activeProducer(directory, expectedId),
+            'No new complete chunk for one minute');
+          idle = Date.now();
+        }
         await delay(250);
         continue;
       }
@@ -161,9 +188,10 @@ export async function broadcastCommand(args) {
     const { recordings } = await import('./replay-download.js');
     for (const { id, game, directory } of (await recordings()).values()) {
       try {
-        const video = await lstat(path.join(directory, 'recording.mp4'));
-        if (video.isFile() && Date.now() - video.mtimeMs < 20000) console.log(id, game);
-      } catch { /* No wall-clock capture for this run. */ }
+        const video = await lstat(path.join(directory, 'recording.mp4')).catch(() => null);
+        if ((video?.isFile() && Date.now() - video.mtimeMs < 20000) || await activeProducer(directory, id))
+          console.log(id, game);
+      } catch { /* No live capture for this run. */ }
     }
     return;
   }

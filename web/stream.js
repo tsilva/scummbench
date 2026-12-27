@@ -1,7 +1,47 @@
 import { broadcasting, mediaPart, openPublished, publishedReplays, streamIndex, hex, through } from './replay-model.js';
 
 const secondsPerPart = 3, group = 4;
-export const liveDelay = 2 * secondsPerPart * 1000;
+const liveDelay = 2 * secondsPerPart * 1000;
+export const playbackRates = [.5, 1, 2, 4, 8, 16];
+
+// At high rates the browser can run out of frames before currentTime
+// reaches duration. Only treat this as the edge if the tail has arrived.
+function atEdge(video, replay) {
+  const end = (replay.duration - replay.offset) / 1000;
+  const left = end - video.currentTime;
+  return !video.seeking && (left <= 0.001 || (video.readyState < 3 && left <= Math.max(0.125, video.playbackRate / 12)
+    && video.buffered && buffered(video.buffered, video.currentTime, end)));
+}
+
+// Following is a viewer choice. Never infer it from the growing slider
+// range or from a new index arriving while someone is watching behind.
+export function livePlayback(video, initial) {
+  let following = Boolean(initial.stream && !initial.finished), selected = 1;
+  function apply() {
+    const rate = following ? playbackRates.at(-1) : selected;
+    if (video.defaultPlaybackRate !== rate) video.defaultPlaybackRate = rate;
+    if (video.playbackRate !== rate) video.playbackRate = rate;
+  }
+  apply();
+  return {
+    get following() { return following; },
+    get selected() { return selected; },
+    choose(rate) { selected = rate; apply(); },
+    leave() { following = false; apply(); },
+    join(replay) {
+      following = true;
+      apply();
+      // Start close enough to catch up in a fraction of a second. Avoid
+      // rewinding if the viewer is already in the last two chunks.
+      return Math.max(replay.duration - liveDelay, replay.offset + video.currentTime * 1000);
+    },
+    advance(replay) {
+      if (replay.finished) following = false;
+      else if (replay.stream && !video.paused && video.currentTime > 0 && atEdge(video, replay)) following = true;
+      apply();
+    }
+  };
+}
 
 // A batch of new chunks should not pull the thumb backwards during normal
 // playback. Grow the displayed range as far as the previous fraction allows.
@@ -37,11 +77,16 @@ export function bindScrubber(slider, seek, render) {
 
 // A stalled download can be harmless while the decoder still has frames.
 // Ignore brief transitions during seeks and recheck readiness before showing.
-export function watchBuffering(video, badge, gap) {
+export function watchBuffering(video, badge, gap, replay = () => null) {
   const events = ['play', 'waiting', 'seeking', 'seeked', 'timeupdate', 'playing', 'canplay', 'pause', 'ended', 'error', 'emptied'];
   let timer;
   const waiting = () => !video.paused && !video.ended && !video.error && gap.hidden && video.readyState < 3;
   function sync() {
+    const r = replay();
+    if (r?.stream?.clock === 'game') {
+      const edge = !r.finished && atEdge(video, r);
+      badge.textContent = edge ? 'Waiting for more gameplay…' : 'Buffering video…';
+    }
     if (!waiting()) {
       clearTimeout(timer);
       timer = undefined;
@@ -55,10 +100,10 @@ export function watchBuffering(video, badge, gap) {
   }
   badge.hidden = true;
   for (const event of events) video.addEventListener(event, sync);
-  return () => {
+  return Object.assign(() => {
     clearTimeout(timer);
     for (const event of events) video.removeEventListener(event, sync);
-  };
+  }, { sync });
 }
 
 // Anchor the slider at the earliest group seen in this viewing session.
@@ -221,7 +266,7 @@ export function gapRecovery() {
   };
 }
 
-export function playStream(video, initial, display) {
+export function playStream(video, initial, display, playback) {
   let r = initial, timer, pollTimer, stopped, index, buffer, joined = false, busy = false;
   let pending, lastAppended;
   const label = () => r.finished ? 'Unverified replay' : broadcasting({ updated: r.stream.updated })
@@ -264,6 +309,7 @@ export function playStream(video, initial, display) {
   async function fill() {
     const length = (r.duration - r.offset) / 1000;
     const { chunks } = r.stream;
+    if (playback && !playback.following) joined = true;
     const jump = !r.finished && !joined;
     const target = jump ? Math.max(0, length - liveDelay / 1000) : video.currentTime;
     const rate = video.paused && !jump ? 0 : video.playbackRate;
@@ -307,7 +353,7 @@ export function playStream(video, initial, display) {
       lastAppended = part;
       return true;
     }
-    if (jump && buffered(buffer.buffered, target, length)) {
+    if (jump && (!playback || playback.following) && buffered(buffer.buffered, target, length)) {
       video.currentTime = target;
       video.play().catch(() => {});
       joined = true;
