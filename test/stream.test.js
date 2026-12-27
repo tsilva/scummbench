@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digest } from '../src/contracts.js';
 import { mediaPart, publishedReplays, replayBase } from '../web/replay-model.js';
-import { preloader, windowFor } from '../web/stream.js';
+import { extendStream, preloader, recoverStream, watchBuffering, windowFor } from '../web/stream.js';
 
 test('replay prefetch follows speed, stays bounded and respects live keyframes', () => {
   const replay = { stream: { start: 0, chunks: Array(500) } };
@@ -77,4 +77,88 @@ test('a failed chunk retries without requesting its ready neighbor again', { tim
   await ready;
   assert.equal(preload(['b']).bytes, 'b');
   assert.deepEqual(calls, [['a', false], ['b', false], ['a', true]]);
+});
+
+test('rolling updates retain paused video, receipts and timeline until the viewer advances', () => {
+  const part = (start, base) => ({
+    offset: 1000, stream: { start, base, chunks: Array.from({ length: 8 }, (_, i) => start + i) },
+    actions: Array.from({ length: 80 }, (_, i) => ({ n: base + i + 1, at: 1000 + (base + i) * 300, state: 'done' })),
+    points: [{ at: start * 3000 + 1000, progress: start }], usage: [], gaps: [], idle: [[1000, start * 3000 + 7000]],
+  });
+  const first = part(4, 40);
+  first.actions[79].state = 'submitted';
+  let timeline = first;
+  for (let i = 8; i <= 28; i += 4) {
+    timeline = extendStream(timeline, part(i, i * 10), 12);
+    assert.equal(timeline.stream.start, 4);
+    assert.deepEqual(timeline.stream.chunks, Array.from({ length: i + 4 }, (_, j) => j + 4));
+    assert.deepEqual(windowFor(timeline, 12, 0), { first: 4, last: 8 });
+    assert.equal(timeline.actions[79].state, 'done');
+    assert.equal(timeline.actions.length + timeline.stream.base, i * 10 + 80);
+    assert.equal(timeline.points[0].progress, 4);
+    assert.deepEqual(timeline.idle, [[1000, i * 3000 + 7000]]);
+  }
+  assert.equal(first.actions[79].state, 'submitted');
+  const live = extendStream(timeline, part(32, 320), 108);
+  assert.equal(live.stream.start, 32);
+  assert.equal(live.stream.chunks.length, 8);
+  assert.equal(live.actions[0].n, live.stream.base + 1);
+  const sealed = { finished: true, stream: { start: 0, base: 0 } };
+  assert.equal(extendStream(live, sealed, 108), sealed);
+});
+
+test('buffering requires a sustained lack of playable video and clears immediately', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const video = Object.assign(new EventTarget(), { readyState: 4, paused: false });
+  const badge = {}, gap = { hidden: true };
+  const stop = watchBuffering(video, badge, gap);
+  const emit = name => video.dispatchEvent(new Event(name));
+  emit('waiting');
+  t.mock.timers.tick(500);
+  assert.equal(badge.hidden, true);
+  video.readyState = 2;
+  emit('waiting');
+  t.mock.timers.tick(249);
+  assert.equal(badge.hidden, true);
+  emit('timeupdate');
+  t.mock.timers.tick(1);
+  assert.equal(badge.hidden, false);
+  video.readyState = 3;
+  emit('playing');
+  assert.equal(badge.hidden, true);
+  video.readyState = 1;
+  for (const reason of ['paused', 'ended', 'error', 'gap']) {
+    emit('waiting');
+    if (reason === 'gap') gap.hidden = false;
+    else video[reason] = true;
+    emit('timeupdate');
+    t.mock.timers.tick(400);
+    assert.equal(badge.hidden, true);
+    gap.hidden = true;
+    video[reason] = false;
+  }
+  emit('waiting');
+  stop();
+  emit('waiting');
+  t.mock.timers.tick(500);
+  assert.equal(badge.hidden, true);
+});
+
+test('a suspended viewer bridges missing groups in batches and rejects unrelated history', async () => {
+  function part(n) {
+    const start = Math.max(0, Math.floor((n - 1) / 4) * 4 - 4);
+    return { id: 'one', offset: 0, duration: n * 3000, actions: [], points: [], usage: [], gaps: [], idle: [],
+      stream: { base: 0, start, previous: n - 1, chunks: Array.from({ length: n - start }, (_, i) => start + i) } };
+  }
+  const old = part(8), replay = part(28);
+  assert.throws(() => extendStream(old, replay, 0), /Missing/);
+  const pending = { replay, cursor: replay };
+  await assert.rejects(recoverStream(old, pending, () => false, n => ({ ...part(n), id: 'two' })), /Invalid/);
+  assert.equal(await recoverStream(old, pending, () => true, part), undefined);
+  const first = await recoverStream(old, pending, () => false, part);
+  assert.equal(first.cursor.duration, 60000);
+  const second = await recoverStream(old, first, () => false, part);
+  const joined = extendStream(old, second.replay, 6);
+  assert.equal(joined.duration, replay.duration);
+  assert.deepEqual(joined.stream.chunks, Array.from({ length: 28 }, (_, i) => i));
 });

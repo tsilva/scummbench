@@ -1,4 +1,4 @@
-import { liveDelay, playStream } from './stream.js';
+import { liveDelay, playStream, watchBuffering } from './stream.js';
 import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
@@ -13,9 +13,9 @@ const liveOnly = !local && new URLSearchParams(location.search).has('live') && !
 const selected = new URLSearchParams(location.search).get('run');
 const game = r => gameTitle(r.game);
 let stopLog;
-function player(r, src, { source, count } = {}) {
+function player(initial, src, { source, count } = {}) {
   stopLog?.();
-  r = { ...r, actions: timedActions(r.actions) };
+  let r = { ...initial, actions: timedActions(initial.actions) };
   const { root, stats, screen, video, status, time, values, fill, log, milestones, marker, signal } =
     watchView({ label: game(r) }, r, { detail: true, replay: true });
   const fromFile = count == null;
@@ -33,7 +33,9 @@ function player(r, src, { source, count } = {}) {
   status.title = 'Recorded on the player’s machine. Replay data does not establish an official score.';
   const gap = element('div', 'gap', 'Frame unavailable');
   gap.hidden = true;
-  screen.append(gap);
+  const badge = element('div', 'video-buffering', 'Buffering video…');
+  badge.setAttribute('role', 'status');
+  screen.append(gap, badge);
   video.crossOrigin = 'anonymous';
   video.muted = video.playsInline = true;
   video.preload = 'metadata';
@@ -82,7 +84,9 @@ function player(r, src, { source, count } = {}) {
   showSteps();
   const updateLog = actionLog(log, at => { video.pause(); seek(at); });
   let overlay = actionOverlay(marker, r.stream?.base ? null : r.actions);
-  stopLog = updateLog.stop;
+  const stopBuffering = watchBuffering(video, badge, gap);
+  let stopStream;
+  stopLog = () => { stopStream?.(); stopBuffering(); updateLog.stop(); };
   let lastRows, rows, at = r.offset;
   function render() {
     at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
@@ -94,7 +98,7 @@ function player(r, src, { source, count } = {}) {
     values[1].textContent = state.count.toLocaleString();
     values[2].textContent = usd(state.cost);
     fill.style.width = (state.progress ?? 0) + '%';
-    prev.disabled = !through(r.actions, at - 1) || at <= r.offset;
+    prev.disabled = !through(r.actions, at - 1) || at <= Number(slider.min);
     next.disabled = state.count === r.actions.length + (r.stream?.base ?? 0);
     steps.forEach((step, i) => step.classList.toggle('future', r.points[i].at > at));
     gap.hidden = !r.gaps.some(([start, end]) => at >= start && at < end);
@@ -141,7 +145,7 @@ function player(r, src, { source, count } = {}) {
     const edge = element('button', '', 'Go live');
     edge.onclick = () => { seek(r.duration - liveDelay); video.play().catch(() => {}); };
     controls.append(edge);
-    const stop = playStream(video, r, (next, message) => {
+    stopStream = playStream(video, initial, (next, message) => {
       status.textContent = message;
       if (!next) return;
       r = { ...next, actions: timedActions(next.actions) };
@@ -154,7 +158,6 @@ function player(r, src, { source, count } = {}) {
       showSteps();
       render();
     });
-    stopLog = () => { stop(); updateLog.stop(); };
   } else video.src = src;
   if (local && source) video.play().catch(() => { /* The browser may require another click. */ });
   render();

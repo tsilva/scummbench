@@ -137,6 +137,10 @@ export async function parseIndex(bytes, expected, streamed = false) {
   check(bytes.byteLength <= maxIndex && hex(await crypto.subtle.digest('SHA-256', bytes)) === expected);
   return (streamed ? validateStream : validateReplay)(JSON.parse(new TextDecoder().decode(bytes)));
 }
+export async function streamIndex(token, request = fetch) {
+  check(typeof token === 'string' && hash.test(token));
+  return parseIndex(await get(token + '.json', request), token, true);
+}
 export async function openPublished(item, request = fetch) {
   catalog([item]);
   const replay = await parseIndex(await get(item.index + '.json', request), item.index, item.updated != null);

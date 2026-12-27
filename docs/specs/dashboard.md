@@ -41,7 +41,11 @@ runs.
 Public Live lists only explicitly published broadcasts with a recent media
 timestamp. Refresh discovery while the page is visible. Join near the live
 edge, decoding from the previous keyframe. Offer Go live and a short seek
-window during play. When capture ends, extend the timeline to the full
+window during play. Preserve paused and rewound positions as new chunks
+arrive. Only join the live edge automatically on initial load. Indicate
+sustained waits for playable frames inside the picture. Keep the indicator
+hidden during pauses, idle gameplay and buffered background retries.
+When capture ends, extend the timeline to the full
 recording at the same URL. Keep unverified broadcasts out of scored results.
 
 Preload a bounded window of verified chunks in playback order. Adapt the

@@ -271,7 +271,13 @@ requests retry with a fresh fetch. The changing catalog bypasses caches.
 The player polls the catalog every 2.5 seconds independently of video loading.
 Joining a broadcast or choosing **Go live** targets six seconds behind the
 latest published frame when available. This gives playback two chunks of
-headroom. Capture, upload and discovery add to that delay. The live label expires
+headroom. Pausing or rewinding holds your place as new chunks arrive.
+Press **Play** to continue from there or **Go live** to catch up.
+**Buffering video…** appears inside the picture when playback has waited
+at least 250 ms for more video. A still scene with playable frames, a manual
+pause or a retry while buffered video plays keeps the indicator hidden.
+
+Capture, upload and discovery add to the delay. The live label expires
 20 seconds after the last media timestamp, so keep host clocks synchronized.
 If capture fails before the final index, the last published window remains
 available. A viewer can seek the full recording only after finalization.

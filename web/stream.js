@@ -1,7 +1,75 @@
-import { broadcasting, mediaPart, openPublished, publishedReplays, hex } from './replay-model.js';
+import { broadcasting, mediaPart, openPublished, publishedReplays, streamIndex, hex, through } from './replay-model.js';
 
 const secondsPerPart = 3, group = 4;
 export const liveDelay = 2 * secondsPerPart * 1000;
+
+// A stalled download can be harmless while the decoder still has frames.
+// Ignore brief transitions during seeks and recheck readiness before showing.
+export function watchBuffering(video, badge, gap) {
+  const events = ['play', 'waiting', 'seeking', 'seeked', 'timeupdate', 'playing', 'canplay', 'pause', 'ended', 'error', 'emptied'];
+  let timer;
+  const waiting = () => !video.paused && !video.ended && !video.error && gap.hidden && video.readyState < 3;
+  function sync() {
+    if (!waiting()) {
+      clearTimeout(timer);
+      timer = undefined;
+      badge.hidden = true;
+    } else if (badge.hidden && timer == null) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        badge.hidden = !waiting();
+      }, 250);
+    }
+  }
+  badge.hidden = true;
+  for (const event of events) video.addEventListener(event, sync);
+  return () => {
+    clearTimeout(timer);
+    for (const event of events) video.removeEventListener(event, sync);
+  };
+}
+
+// Keep references back to the viewer's position as the published window
+// rolls forward. Media bytes are still evicted independently by fill().
+export function extendStream(old, next, seconds) {
+  if (next.finished) return next;
+  if (next.stream.start > old.stream.start + old.stream.chunks.length) throw new Error('Missing stream history');
+  const first = Math.max(old.stream.start, Math.floor(seconds / (secondsPerPart * group)) * group - group);
+  const start = Math.min(next.stream.start, first);
+  const chunks = start < next.stream.start
+    ? old.stream.chunks.slice(start - old.stream.start, next.stream.start - old.stream.start).concat(next.stream.chunks)
+    : next.stream.chunks;
+  const at = next.offset + start * secondsPerPart * 1000;
+  // Use fresh receipts for overlapping actions. Keep up to 80 preceding
+  // actions for the log, unless the publisher has advanced past a missing batch.
+  const cut = next.stream.base - old.stream.base;
+  const from = Math.max(0, through(old.actions, at - 1) - 80);
+  const prior = cut > 0 && cut <= old.actions.length ? old.actions.slice(from, cut) : [];
+  const recent = (before, after) => before.filter((row, i) =>
+    (before[i + 1]?.at ?? Infinity) >= at && row.at < (after[0]?.at ?? Infinity)).concat(after);
+  const ranges = (before, after) => before.filter(([a, b]) => b >= at && a < (after[0]?.[0] ?? Infinity)).concat(after);
+  return { ...next, stream: { ...next.stream, start, chunks, base: next.stream.base - prior.length },
+    actions: prior.concat(next.actions), points: recent(old.points, next.points), usage: recent(old.usage, next.usage),
+    idle: ranges(old.idle, next.idle), gaps: ranges(old.gaps, next.gaps) };
+}
+
+// A suspended tab may miss both published groups. Work backwards in
+// bounded batches, keeping the cursor if the gap spans several polls.
+export async function recoverStream(old, { cursor, replay }, stopped, read = streamIndex) {
+  const end = old.stream.start + old.stream.chunks.length;
+  for (let i = 0; i < 8 && cursor.stream.start > end; i++) {
+    const prior = await read(cursor.stream.previous);
+    if (stopped()) return;
+    if (prior.id !== old.id || prior.video !== old.video || prior.started !== old.started ||
+        prior.offset !== old.offset || prior.duration !== cursor.duration - 3000 || prior.finished) {
+      throw new Error('Invalid stream history');
+    }
+    // Keep the entire missing interval even if the viewer seeks meanwhile.
+    replay = extendStream(prior, replay, 0);
+    cursor = prior;
+  }
+  return { cursor, replay };
+}
 
 // Start at a keyframe. At higher speeds keep more media ahead of the
 // playhead, but bound speculative downloads even on very long recordings.
@@ -71,6 +139,7 @@ function buffered(ranges, from, to) {
 
 export function playStream(video, initial, display) {
   let r = initial, timer, pollTimer, stopped, index, buffer, joined = false, busy = false;
+  let pending;
   const label = () => r.finished ? 'Unverified replay' : broadcasting({ updated: r.stream.updated })
     ? 'Live · Unverified' : 'Stream paused · Waiting for updates';
   display(r, label());
@@ -91,8 +160,14 @@ export function playStream(video, initial, display) {
       if (stopped || !item || item.index === index || item.duration < r.duration || item.video !== r.video) return;
       const { replay } = await openPublished(item);
       if (stopped || replay.offset !== r.offset || replay.started !== r.started) return;
-      index = item.index;
-      r = replay;
+      const end = r.stream.start + r.stream.chunks.length;
+      if (replay.stream.start > end) {
+        pending = await recoverStream(r, pending ?? { cursor: replay, replay }, () => stopped);
+        if (stopped || pending.cursor.stream.start > end) return;
+      } else pending = null;
+      r = extendStream(r, pending?.replay ?? replay, video.currentTime);
+      if (!pending) index = item.index;
+      pending = null;
       display(r, label());
       wake();
     } catch { /* Continue buffered playback and retry discovery on the next poll. */ }
@@ -104,7 +179,7 @@ export function playStream(video, initial, display) {
   async function fill() {
     const length = (r.duration - r.offset) / 1000;
     const { start, chunks } = r.stream;
-    const jump = !r.finished && (!joined || video.currentTime < start * secondsPerPart);
+    const jump = !r.finished && !joined;
     const target = jump ? Math.max(0, length - liveDelay / 1000) : video.currentTime;
     const rate = video.paused && !jump ? 0 : video.playbackRate;
     const { first, last } = windowFor(r, target, rate);
@@ -115,7 +190,7 @@ export function playStream(video, initial, display) {
       }
     }
     const head = preload(missing);
-    display(null, head?.failures && !head.bytes ? 'Waiting for video · Retrying…' : label());
+    display(null, head?.failures && !head.bytes ? 'Retrying video download…' : label());
     if (!buffer && head?.bytes) {
       const init = head.bytes;
       const bytes = new Uint8Array(init);
@@ -134,7 +209,7 @@ export function playStream(video, initial, display) {
     }
     if (jump && buffered(buffer.buffered, target, length)) {
       video.currentTime = target;
-      if (!joined) video.play().catch(() => {});
+      video.play().catch(() => {});
       joined = true;
     }
     // Trim only complete groups outside the active window. Removing part of

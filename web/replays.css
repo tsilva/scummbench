@@ -27,6 +27,12 @@
 .controls input{accent-color:var(--green)}
 .controls output{font-family:ui-monospace,monospace}
 .gap{position:absolute;inset:0;display:grid;place-items:center;background:#111b;color:white}
+.video-buffering{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;display:flex;align-items:center;gap:10px;padding:10px 16px;border:1px solid #ffffff38;border-radius:20px;background:#101210ed;color:white;white-space:nowrap;font-size:14px;font-weight:600}
+.video-buffering:before{content:'';width:14px;height:14px;border:2px solid #ffbf694d;border-top-color:#ffbf69;border-radius:50%}
+@media(prefers-reduced-motion:no-preference){
+  .video-buffering:before{animation:buffering 900ms linear infinite}
+  @keyframes buffering{to{transform:rotate(1turn)}}
+}
 @media(max-width:860px){
   .controls{gap:7px;font-size:13px;border-top:1px solid var(--line);margin-top:8px;position:sticky;bottom:0;background:var(--bg);z-index:1}
   .controls input[type=range]{flex-basis:100%;order:-1}
