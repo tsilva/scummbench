@@ -292,9 +292,11 @@ to seek once. New chunks do not change the timestamp under the pointer.
 Keyboard seeks remain immediate. The full timeline opens when recording ends.
 Pausing or rewinding holds your place as new chunks arrive.
 Press **Play** to continue from there or **Go live** to catch up.
-**Waiting for more gameplay…** means you reached the last published
-game frame. Playback resumes when more footage arrives. **Buffering video…**
-means the player is waiting for published video. Both indicators appear
+**Live · Waiting for next action** appears in the corner when you reach
+the last published frame of a live run. The agent may be thinking or
+the next chunk may still be uploading. Playback resumes automatically.
+The **Buffering video…** spinner appears only while the player waits
+for already published footage. Both indicators appear
 after 250 ms. A still scene with playable frames, a manual
 pause or a retry while buffered video plays keeps the indicator hidden.
 

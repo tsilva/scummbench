@@ -113,7 +113,7 @@ test('buffering requires a sustained lack of playable video and clears immediate
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const video = Object.assign(new EventTarget(), { readyState: 4, paused: false });
   const badge = {}, gap = { hidden: true };
-  const replay = { stream: { clock: 'game' }, duration: 6000, offset: 0 };
+  const replay = { stream: { clock: 'game', updated: Date.now() }, duration: 6000, offset: 0 };
   const stop = watchBuffering(video, badge, gap, () => replay);
   const emit = name => video.dispatchEvent(new Event(name));
   emit('waiting');
@@ -134,9 +134,19 @@ test('buffering requires a sustained lack of playable video and clears immediate
   assert.equal(badge.textContent, 'Buffering video…');
   video.buffered.end = () => 6;
   emit('waiting');
-  assert.equal(badge.textContent, 'Waiting for more gameplay…');
+  assert.equal(badge.hidden, true);
+  t.mock.timers.tick(250);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.className, 'video-live-wait');
+  assert.equal(badge.textContent, 'Live · Waiting for next action');
   replay.duration = 9000;
   stop.sync();
+  assert.equal(badge.hidden, true);
+  t.mock.timers.tick(249);
+  assert.equal(badge.hidden, true);
+  t.mock.timers.tick(1);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.className, 'video-buffering');
   assert.equal(badge.textContent, 'Buffering video…');
   video.readyState = 3;
   emit('playing');
@@ -157,6 +167,29 @@ test('buffering requires a sustained lack of playable video and clears immediate
   emit('waiting');
   t.mock.timers.tick(500);
   assert.equal(badge.hidden, true);
+});
+
+test('the live edge never spins, even when playback stalls before the next media event', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const video = Object.assign(new EventTarget(), { readyState: 2, paused: false, currentTime: 3 });
+  const badge = {}, replay = { stream: { updated: Date.now() }, duration: 6000, offset: 0 };
+  const stop = watchBuffering(video, badge, { hidden: true }, () => replay);
+  stop.sync();
+  video.currentTime = 6;
+  t.mock.timers.tick(250);
+  assert.equal(badge.hidden, true);
+  t.mock.timers.tick(250);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.className, 'video-live-wait');
+  replay.stream.updated -= 21000;
+  stop.sync();
+  assert.equal(badge.hidden, true);
+  replay.stream.updated = Date.now();
+  replay.finished = true;
+  stop.sync();
+  t.mock.timers.tick(500);
+  assert.equal(badge.hidden, true);
+  stop();
 });
 
 test('a suspended viewer bridges missing groups in batches and rejects unrelated history', async () => {

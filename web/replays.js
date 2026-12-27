@@ -38,7 +38,7 @@ function player(initial, src, { source, count } = {}) {
   status.title = 'Recorded on the player’s machine. Replay data does not establish an official score.';
   const gap = element('div', 'gap', 'Frame unavailable');
   gap.hidden = true;
-  const badge = element('div', 'video-buffering', 'Buffering video…');
+  const badge = element('div', '');
   badge.setAttribute('role', 'status');
   screen.append(gap, badge);
   video.crossOrigin = 'anonymous';
@@ -175,7 +175,7 @@ function player(initial, src, { source, count } = {}) {
     controls.append(edge);
     stopStream = playStream(video, initial, (next, message) => {
       status.textContent = message;
-      if (!next) return;
+      if (!next) return stopBuffering.sync();
       r = { ...next, actions: timedActions(next.actions) };
       if (r.finished) playback.leave();
       stopBuffering.sync();

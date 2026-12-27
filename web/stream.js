@@ -79,24 +79,31 @@ export function bindScrubber(slider, seek, render) {
 // Ignore brief transitions during seeks and recheck readiness before showing.
 export function watchBuffering(video, badge, gap, replay = () => null) {
   const events = ['play', 'waiting', 'seeking', 'seeked', 'timeupdate', 'playing', 'canplay', 'pause', 'ended', 'error', 'emptied'];
-  let timer;
-  const waiting = () => !video.paused && !video.ended && !video.error && gap.hidden && video.readyState < 3;
-  function sync() {
+  let timer, pending;
+  function state() {
+    if (video.paused || video.ended || video.error || !gap.hidden || video.readyState >= 3) return;
     const r = replay();
-    if (r?.stream?.clock === 'game') {
-      const edge = !r.finished && atEdge(video, r);
-      badge.textContent = edge ? 'Waiting for more gameplay…' : 'Buffering video…';
+    if (r?.stream && atEdge(video, r)) {
+      if (!r.finished && broadcasting(r.stream)) return 'live';
+      return;
     }
-    if (!waiting()) {
-      clearTimeout(timer);
-      timer = undefined;
-      badge.hidden = true;
-    } else if (badge.hidden && timer == null) {
-      timer = setTimeout(() => {
-        timer = undefined;
-        badge.hidden = !waiting();
-      }, 250);
-    }
+    return 'buffering';
+  }
+  function sync() {
+    const next = state();
+    if (pending === next) return;
+    clearTimeout(timer);
+    pending = next;
+    badge.hidden = true;
+    if (!next) return;
+    // Each new condition gets its own delay. A new chunk can arrive while
+    // we're waiting at the edge and be ready before a spinner is warranted.
+    timer = setTimeout(() => {
+      if (state() !== next) return sync();
+      badge.className = next === 'live' ? 'video-live-wait' : 'video-buffering';
+      badge.textContent = next === 'live' ? 'Live · Waiting for next action' : 'Buffering video…';
+      badge.hidden = false;
+    }, 250);
   }
   badge.hidden = true;
   for (const event of events) video.addEventListener(event, sync);

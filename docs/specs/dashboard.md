@@ -53,8 +53,9 @@ Keep the thumb at the maximum while following. Restore the selected speed
 (default 1×) when behind or after finalization. Indicate
 sustained waits for playable frames inside the picture. Keep the indicator
 hidden during pauses, idle gameplay and buffered background retries.
-For game-time broadcasts, distinguish reaching the last published frame
-from waiting for already published footage. At 1× behind the live edge,
+At the last published frame of an active broadcast, show a small static
+“Live · Waiting for next action” indicator. Reserve the central spinner
+for waits for already published footage. At 1× behind the live edge,
 preserve game speed across turns even if the agent advances faster.
 When capture ends, extend the timeline to the full
 recording at the same URL. Keep unverified broadcasts out of scored results.
