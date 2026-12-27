@@ -2,7 +2,9 @@
 .watch-stats .watch-state{color:var(--muted)}
 .watch-stats .watch-state:before{display:none}
 .watching-run .selection{border:0;padding-top:14px}
-.watching-run #recordings{margin:0}
+.watching-run #recordings{display:flex;align-items:center;min-height:36px}
+.watching-run .banner-heading{min-width:0}
+.watching-run .banner h1{max-width:none}
 .library-heading,.replay-row,.controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .library-heading{justify-content:space-between;margin-top:22px}
 .library-heading h1{margin:0}

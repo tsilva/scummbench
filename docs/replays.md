@@ -276,6 +276,8 @@ from the affected keyframe without moving the playhead. The browser
 uses the full SHA-256 filename as the cache token for each immutable chunk
 and index. Live viewing, replay and seeks reuse identical URLs. Failed video
 requests retry with a fresh fetch. The changing catalog bypasses caches.
+The public build versions the replay page's player and timeline imports
+with the release commit so browsers request compatible modules together.
 
 The player polls the catalog every 2.5 seconds independently of video loading.
 Joining a broadcast, choosing **Go live** or dragging the scrubber all the

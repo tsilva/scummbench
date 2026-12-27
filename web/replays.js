@@ -20,6 +20,7 @@ function player(initial, src, { source, count } = {}) {
     watchView({ label: game(r) }, r, { detail: true, replay: true });
   const fromFile = count == null;
   gameHeader(r.game, 'replays', { focused: true, fromFile, count });
+  $('game-title').textContent = r.id;
   $('banner').append(stats);
   document.title = game(r) + ' · Replay · ScummBench';
   $('recording-library').hidden = $('message').hidden = true;
@@ -27,6 +28,10 @@ function player(initial, src, { source, count } = {}) {
     $('replays-link').textContent = 'All replays';
     $('replays-link').href = './replays.html';
     $('recordings').hidden = true;
+  } else {
+    const info = element('span', '', r.agent + ' · ' + r.started.slice(0, 10));
+    info.id = 'recordings';
+    $('recordings').replaceWith(info);
   }
   $('playback').replaceChildren(root);
   status.textContent = source === 'observations' ? 'Saved observations only · Unverified' : r.finished ? 'Unverified replay' : 'Unverified snapshot';
@@ -56,7 +61,7 @@ function player(initial, src, { source, count } = {}) {
   label.hidden = !r.idle.length;
   Object.assign(slider, { type: 'range', min: r.offset, max: r.duration, step: 1, value: r.offset });
   for (const rate of playbackRates) speed.add(new Option(rate + '×', rate, rate === 1, rate === 1));
-  controls.append(play, prev, next, slider, speed, label);
+  controls.append(play, slider, prev, next, speed, label);
   root.append(controls);
   const playback = livePlayback(video, r);
   const edge = element('button', '', 'Go live');
@@ -221,7 +226,7 @@ async function load() {
   gameHeader(id, liveOnly ? 'live' : 'replays', { count: scoped.length, live: scoped.filter(row => row.live).length });
   $('list-title').textContent = liveOnly ? 'Live now' : 'Recordings';
   const selector = $('recordings');
-  selector.hidden = !list.length;
+  selector.hidden = Boolean(selected) || !list.length;
   selector.replaceChildren();
   $('list').replaceChildren();
   selector.add(new Option('All replays', ''));

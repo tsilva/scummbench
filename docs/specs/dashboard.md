@@ -35,8 +35,10 @@ start a replay to recompute milestones.
 
 A focused viewer can scrub buffered frames while live updates continue and return
 to the latest frame. Keep the action list and metrics synchronized with playback.
-Show the game title and run statistics in the banner with a link back to the game's
-runs.
+Show run statistics and a link back to the game's runs in the banner.
+On the replay page, including public live broadcasts, show the full run ID
+as the heading and the agent and date as plain text. Place Play before the
+scrubber and both action step buttons immediately after it.
 
 Public Live lists only explicitly published broadcasts with a recent media
 timestamp. Refresh discovery while the page is visible. Join near the live

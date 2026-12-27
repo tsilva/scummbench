@@ -74,5 +74,13 @@ for (const [url, bytes] of fonts) {
 await write('index.html', html);
 const commit = process.env.VERCEL_GIT_COMMIT_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Missing source commit identity');
+// The standalone replay page and its imports need one release identity.
+// A previous validator can reject a newly published stream before playback.
+const viewer = await read('replays.html');
+await write('replays.html', viewer.replace(/(src|href)="(\.\/replays\.(?:js|css))"/g, `$1="$2?v=${commit}"`));
+for (const name of ['replays.js', 'stream.js', 'library.js', 'action-overlay.js']) {
+  const script = await read(name);
+  await write(name, script.replace(/(from ['"]\.\/[\w-]+\.js)(['"])/g, `$1?v=${commit}$2`));
+}
 await writeFile(path.join(output, 'build-info.json'), JSON.stringify({ commit, results_revision: data.revision, records: data.diagnostics.discovered }) + '\n');
 console.log(`Built results page with ${data.diagnostics.discovered} published records.`);

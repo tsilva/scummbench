@@ -92,6 +92,16 @@ test('public build preserves unknown metrics and rejects extra output or linked 
       const content = await readFile(path.join(root, 'dist', file), 'utf8');
       assert.doesNotMatch(content, /api\/live|viewerUrl|SCUMMBENCH_REPLAY_ENDPOINT|recording.jsonl/);
     }
+    const viewer = await readFile(path.join(root, 'dist/replays.html'), 'utf8');
+    const version = '?v=' + 'a'.repeat(40);
+    assert.ok(viewer.includes(`src="./replays.js${version}"`));
+    assert.ok(viewer.includes(`href="./replays.css${version}"`));
+    for (const name of ['replays.js', 'stream.js', 'library.js', 'action-overlay.js']) {
+      const code = await readFile(path.join(root, 'dist', name), 'utf8');
+      const imports = [...code.matchAll(/from ['"]\.\/([^'"]+)['"]/g)];
+      assert.ok(imports.length > 0);
+      for (const [, url] of imports) assert.ok(url.endsWith(version), name + ' imports stale ' + url);
+    }
     assert.doesNotMatch(html, /spectator\.(js|css)/);
     assert.doesNotMatch(await readFile(path.join(root, 'dist/app.js'), 'utf8'), /spectator\.(js|css)/);
     for (const name of ['spectator.js', 'spectator.css', 'live-timeline.js']) {
