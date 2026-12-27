@@ -13,10 +13,14 @@ function atEdge(video, replay) {
     && video.buffered && buffered(video.buffered, video.currentTime, end)));
 }
 
-// Following is a viewer choice. Never infer it from the growing slider
-// range or from a new index arriving while someone is watching behind.
+// Pin the opening position once. A faster publisher can move ahead while
+// the viewer loads the first chunks or watches at their preferred rate.
 export function livePlayback(video, initial) {
-  let following = Boolean(initial.stream && !initial.finished), selected = 1;
+  const initialEnd = (initial.duration - initial.offset) / 1000;
+  let startAt = initial.stream && !initial.finished
+    ? Math.max(initial.stream.start * secondsPerPart, initialEnd - liveDelay / 1000)
+    : null;
+  let following = false, selected = 1;
   function apply() {
     const rate = following ? playbackRates.at(-1) : selected;
     if (video.defaultPlaybackRate !== rate) video.defaultPlaybackRate = rate;
@@ -24,21 +28,24 @@ export function livePlayback(video, initial) {
   }
   apply();
   return {
+    get startAt() { return startAt; },
+    startIfReady(ranges) {
+      if (startAt == null || !buffered(ranges, startAt, initialEnd)) return;
+      video.currentTime = startAt;
+      startAt = null;
+      video.play().catch(() => {});
+    },
     get following() { return following; },
     get selected() { return selected; },
     choose(rate) { selected = rate; apply(); },
-    leave() { following = false; apply(); },
+    leave() { startAt = null; following = false; apply(); },
     join(replay) {
+      startAt = null;
       following = true;
       apply();
       // Start close enough to catch up in a fraction of a second. Avoid
       // rewinding if the viewer is already in the last two chunks.
       return Math.max(replay.duration - liveDelay, replay.offset + video.currentTime * 1000);
-    },
-    advance(replay) {
-      if (replay.finished) following = false;
-      else if (replay.stream && !video.paused && video.currentTime > 0 && atEdge(video, replay)) following = true;
-      apply();
     }
   };
 }
@@ -274,7 +281,7 @@ export function gapRecovery() {
 }
 
 export function playStream(video, initial, display, playback) {
-  let r = initial, timer, pollTimer, stopped, index, buffer, joined = false, busy = false;
+  let r = initial, timer, pollTimer, stopped, index, buffer, busy = false;
   let pending, lastAppended;
   const label = () => r.finished ? 'Unverified replay' : broadcasting({ updated: r.stream.updated })
     ? 'Live · Unverified' : 'Stream paused · Waiting for updates';
@@ -316,10 +323,8 @@ export function playStream(video, initial, display, playback) {
   async function fill() {
     const length = (r.duration - r.offset) / 1000;
     const { chunks } = r.stream;
-    if (playback && !playback.following) joined = true;
-    const jump = !r.finished && !joined;
-    const target = jump ? Math.max(0, length - liveDelay / 1000) : video.currentTime;
-    const rate = video.paused && !jump ? 0 : video.playbackRate;
+    const target = playback.startAt ?? video.currentTime;
+    const rate = video.paused && playback.startAt == null ? 0 : video.playbackRate;
     const { first, last } = windowFor(r, target, rate);
     const { tokens, together, part } = appendPlan(r, buffer?.buffered ?? { length: 0 }, first, last, lastAppended);
     if (!buffer) tokens.unshift(r.video);
@@ -337,6 +342,7 @@ export function playStream(video, initial, display, playback) {
     }
     if (!buffer) return false;
     if (source.duration !== length) source.duration = length;
+    playback.startIfReady(buffer.buffered);
     const repair = recover(video, part, performance.now());
     if (repair != null) {
       // Discard only the incomplete group. Restart from its keyframe with
@@ -359,11 +365,6 @@ export function playStream(video, initial, display, playback) {
       }
       lastAppended = part;
       return true;
-    }
-    if (jump && (!playback || playback.following) && buffered(buffer.buffered, target, length)) {
-      video.currentTime = target;
-      video.play().catch(() => {});
-      joined = true;
     }
     // Trim only complete groups outside the active window. Removing part of
     // a group can also discard dependent frames up to the next keyframe.

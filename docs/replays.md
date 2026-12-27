@@ -280,11 +280,12 @@ The public build versions the replay page's player and timeline imports
 with the release commit so browsers request compatible modules together.
 
 The player polls the catalog every 2.5 seconds independently of video loading.
-Joining a broadcast, choosing **Go live** or dragging the scrubber all the
-way right follows the live edge at 16×. The thumb stays at the right edge
-while the player catches up through the most recent six seconds. Rewind
-to watch at the selected speed (1× by default). Catching up naturally
-returns to Live. Pausing holds your position. A finished replay uses
+Broadcasts open at 1×, up to six seconds behind the latest frame.
+Faster gameplay can pull ahead. If you catch up, playback waits for new
+frames and resumes at your selected speed.
+Choose **Go live** or drag the scrubber all the way right to follow at 16×.
+The thumb stays at the right edge while following. Rewind to return to
+your selected speed. Pausing holds your position. A finished replay uses
 the selected speed throughout. The scrubber starts at the earliest video available when you
 join. You can return there throughout the session, even after the player
 has freed older video from memory. Drag to preview the timestamp and release

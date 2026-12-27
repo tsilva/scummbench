@@ -47,10 +47,11 @@ the available seek window. Keep its start fixed until the full replay is
 available. Freeze the slider bounds while dragging, preview the selected
 time and seek once on release. Keep keyboard seeks immediate. New chunks must not
 pull a playing thumb backwards at normal speed. Preserve paused and rewound
-positions as new chunks arrive. Follow the live edge at the fastest supported player speed on
-initial join, Go live, dragging to the maximum or catching up naturally.
-Keep the thumb at the maximum while following. Restore the selected speed
-(default 1×) when behind or after finalization. Indicate
+positions as new chunks arrive. Start at 1× and let faster broadcasts
+move ahead. Preserve the selected speed even if playback catches up naturally.
+Only Go live or dragging to the maximum follows the live edge at the fastest
+supported speed. Keep the thumb at the maximum while following. Restore the
+selected speed when rewinding or after finalization. Indicate
 sustained waits for playable frames inside the picture. Keep the indicator
 hidden during pauses, idle gameplay and buffered background retries.
 At the last published frame of an active broadcast, show a small static

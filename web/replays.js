@@ -152,7 +152,6 @@ function player(initial, src, { source, count } = {}) {
     render();
   };
   video.onwaiting = video.ontimeupdate = () => {
-    if (preview() == null) playback.advance(r);
     render();
     if (!playback.following && idle.checked && preview() == null && !video.paused && !video.seeking) {
       const skip = r.idle.find(([start, end]) => start + 1000 < at && at < end - 500);
