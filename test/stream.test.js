@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digest } from '../src/contracts.js';
 import { mediaPart, publishedReplays, replayBase } from '../web/replay-model.js';
-import { appendPlan, extendStream, liveRangeEnd, preloader, recoverStream, watchBuffering, windowFor } from '../web/stream.js';
+import { appendPlan, bindScrubber, extendStream, gapRecovery, liveRangeEnd, preloader, recoverStream, watchBuffering, windowFor } from '../web/stream.js';
 
 test('replay prefetch follows speed, stays bounded and respects live keyframes', () => {
   const replay = { stream: { start: 0, chunks: Array(500) } };
@@ -202,4 +202,46 @@ test('new live chunks cannot move a playing thumb backwards or extend past avail
     fraction = next;
   }
   assert.equal(liveRangeEnd(slider, 90000, 141000), 141000);
+});
+
+test('scrubbing previews intermediate positions and seeks once on release', () => {
+  const slider = { value: '8000', setPointerCapture(id) { assert.equal(id, 7); } };
+  const seeks = [], previews = [];
+  const preview = bindScrubber(slider, at => seeks.push(at), () => previews.push(preview()));
+  const pointer = { pointerId: 7, isPrimary: true, button: 0 };
+  slider.onpointerdown(pointer);
+  for (const ms of [7000, 5500, 4020]) {
+    slider.value = String(ms);
+    slider.oninput();
+  }
+  assert.deepEqual(previews, [7000, 5500, 4020]);
+  assert.deepEqual(seeks, []);
+  slider.onpointerup(pointer);
+  slider.onlostpointercapture(pointer);
+  assert.deepEqual(seeks, [4020]);
+  assert.equal(preview(), null);
+  slider.onpointerdown(pointer);
+  slider.value = '2500';
+  slider.oninput();
+  slider.onpointercancel({ ...pointer, type: 'pointercancel' });
+  assert.equal(preview(), null);
+  slider.value = '3700';
+  slider.oninput();
+  assert.deepEqual(seeks, [4020, 3700]);
+});
+
+test('retry only a sustained blocking gap, once per group until playback recovers', () => {
+  const recover = gapRecovery();
+  const video = { readyState: 2, paused: false, currentTime: 224.94 };
+  assert.equal(recover(video, undefined, 0), undefined);
+  assert.equal(recover(video, 78, 4000), undefined);
+  assert.equal(recover(video, 75, 8000), undefined);
+  assert.equal(recover(video, 75, 10999), undefined);
+  assert.equal(recover(video, 75, 11000), 72);
+  assert.equal(recover(video, 72, 15000), undefined);
+  assert.equal(recover(video, 75, 22000), undefined);
+  assert.equal(recover({ ...video, readyState: 4 }, 75, 23000), undefined);
+  assert.equal(recover({ ...video, paused: true }, 75, 28000), undefined);
+  assert.equal(recover(video, 75, 32000), undefined);
+  assert.equal(recover(video, 75, 35000), 72);
 });

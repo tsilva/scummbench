@@ -42,7 +42,8 @@ Public Live lists only explicitly published broadcasts with a recent media
 timestamp. Refresh discovery while the page is visible. Join near the live
 edge, decoding from the previous keyframe. Offer Go live and start with
 the available seek window. Keep its start fixed until the full replay is
-available. Freeze the slider bounds while dragging. New chunks must not
+available. Freeze the slider bounds while dragging, preview the selected
+time and seek once on release. Keep keyboard seeks immediate. New chunks must not
 pull a playing thumb backwards at normal speed. Preserve paused and rewound
 positions as new chunks arrive. Only join the live edge automatically on initial load. Indicate
 sustained waits for playable frames inside the picture. Keep the indicator
@@ -52,7 +53,9 @@ recording at the same URL. Keep unverified broadcasts out of scored results.
 
 Preload a bounded window of verified chunks in playback order. Adapt the
 window to playback speed, restore keyframe dependencies after out-of-order
-appends, verify the resulting buffered range, prioritize the new position after seeking and
+appends and verify the resulting buffered range. Recover a sustained gap
+in published media without skipping time or interrupting playable footage.
+Prioritize the new position after seeking and
 keep catalog refreshes independent of playback. Reuse content hashes as
 cache tokens across live viewing and replay. Keep the mutable catalog fresh.
 

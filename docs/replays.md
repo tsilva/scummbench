@@ -266,7 +266,9 @@ up to 24 chunks at higher speeds. Pausing shortens the lookahead. Seeking
 cancels obsolete requests and starts at the preceding keyframe. The browser
 can retain some frames of a group after a rewind. When adding more frames
 to that group out of order, the player restores the sequence from its
-keyframe and checks that the requested time range is playable. The browser
+keyframe and checks that the requested time range is playable. If a
+published chunk blocks playback for three seconds, the player retries
+from the affected keyframe without moving the playhead. The browser
 uses the full SHA-256 filename as the cache token for each immutable chunk
 and index. Live viewing, replay and seeks reuse identical URLs. Failed video
 requests retry with a fresh fetch. The changing catalog bypasses caches.
@@ -276,8 +278,9 @@ Joining a broadcast or choosing **Go live** targets six seconds behind the
 latest published frame when available. This gives playback two chunks of
 headroom. The scrubber starts at the earliest video available when you
 join. You can return there throughout the session, even after the player
-has freed older video from memory. During a drag, new chunks do not change
-the timestamp under the pointer. The full timeline opens when recording ends.
+has freed older video from memory. Drag to preview the timestamp and release
+to seek once. New chunks do not change the timestamp under the pointer.
+Keyboard seeks remain immediate. The full timeline opens when recording ends.
 Pausing or rewinding holds your place as new chunks arrive.
 Press **Play** to continue from there or **Go live** to catch up.
 **Buffering video…** appears inside the picture when playback has waited

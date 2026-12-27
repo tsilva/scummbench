@@ -11,6 +11,30 @@ export function liveRangeEnd(slider, at, duration) {
   return Math.min(duration, start + Math.floor((at - start) * (end - start) / (last - start)));
 }
 
+// Pointer drags preview a timestamp. Only release should interrupt decoding.
+// Keyboard navigation and assistive inputs still seek immediately.
+export function bindScrubber(slider, seek, render) {
+  let pointer, target;
+  slider.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    slider.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
+  };
+  slider.oninput = () => {
+    if (pointer == null) return seek(Number(slider.value));
+    target = Number(slider.value);
+    render();
+  };
+  slider.onpointercancel = slider.onlostpointercapture = slider.onpointerup = event => {
+    if (event.pointerId !== pointer) return;
+    const position = target;
+    pointer = target = undefined;
+    if (position == null || event.type === 'pointercancel') render();
+    else seek(position);
+  };
+  return () => pointer == null ? null : target ?? Number(slider.value);
+}
+
 // A stalled download can be harmless while the decoder still has frames.
 // Ignore brief transitions during seeks and recheck readiness before showing.
 export function watchBuffering(video, badge, gap) {
@@ -174,6 +198,29 @@ export function appendPlan(r, ranges, first, last, lastAppended) {
   return { tokens, together, part };
 }
 
+// Only intervene for a published part blocking playback. A slow prefetch,
+// a pause or the live edge must not cause repeated downloads.
+export function gapRecovery() {
+  let blocked, since, repaired;
+  return (video, part, now) => {
+    if (part == null || video.paused || video.ended || video.error || video.readyState >= 3 ||
+        part * secondsPerPart > video.currentTime + 0.25) {
+      blocked = undefined;
+      if (video.readyState >= 3) repaired = undefined;
+      return;
+    }
+    const first = part - part % group;
+    if (repaired === first) return;
+    if (blocked !== part) {
+      blocked = part;
+      since = now;
+    } else if (now - since >= 3000) {
+      repaired = first;
+      return first;
+    }
+  };
+}
+
 export function playStream(video, initial, display) {
   let r = initial, timer, pollTimer, stopped, index, buffer, joined = false, busy = false;
   let pending, lastAppended;
@@ -188,6 +235,7 @@ export function playStream(video, initial, display) {
   const source = new Source();
   const url = URL.createObjectURL(source);
   const preload = preloader(wake);
+  const recover = gapRecovery();
 
   // Catalog latency must never hold up appending already published video.
   async function poll() {
@@ -236,6 +284,18 @@ export function playStream(video, initial, display) {
     }
     if (!buffer) return false;
     if (source.duration !== length) source.duration = length;
+    const repair = recover(video, part, performance.now());
+    if (repair != null) {
+      // Discard only the incomplete group. Restart from its keyframe with
+      // fresh requests, leaving the playhead and neighboring groups intact.
+      preload([]);
+      lastAppended = undefined;
+      const from = repair * secondsPerPart;
+      if (buffered(buffer.buffered, from, from + 0.1)) {
+        await update(buffer, () => buffer.remove(from, Math.min(length, (repair + group) * secondsPerPart)));
+      }
+      return true;
+    }
     if (head?.bytes) {
       await update(buffer, () => buffer.appendBuffer(head.bytes));
       // updateend alone also fires for discarded non-keyframes. Avoid

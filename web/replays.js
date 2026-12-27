@@ -1,4 +1,4 @@
-import { liveDelay, liveRangeEnd, playStream, watchBuffering } from './stream.js';
+import { bindScrubber, liveDelay, liveRangeEnd, playStream, watchBuffering } from './stream.js';
 import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
@@ -87,9 +87,9 @@ function player(initial, src, { source, count } = {}) {
   const stopBuffering = watchBuffering(video, badge, gap);
   let stopStream;
   stopLog = () => { stopStream?.(); stopBuffering(); updateLog.stop(); };
-  let lastRows, rows, at = r.offset, dragging = false;
+  const preview = bindScrubber(slider, seek, render);
+  let lastRows, rows, at = r.offset;
   function syncSlider() {
-    if (dragging) return;
     const live = r.stream && !r.finished && !video.paused && !video.seeking && video.playbackRate >= 1;
     slider.max = live ? liveRangeEnd(slider, at, r.duration) : r.duration;
     slider.min = r.offset + (r.stream?.start ?? 0) * 3000;
@@ -98,8 +98,10 @@ function player(initial, src, { source, count } = {}) {
   function render() {
     at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
     const state = position(r, at);
-    syncSlider();
-    time.textContent = video.paused ? stepTime(at) + ' / ' + stepTime(r.duration) : clock(at) + ' / ' + clock(r.duration);
+    const target = preview();
+    if (target == null) syncSlider();
+    const format = video.paused || target != null ? stepTime : clock;
+    time.textContent = format(target ?? at) + ' / ' + format(r.duration);
     slider.setAttribute('aria-valuetext', time.textContent);
     values[0].textContent = state.progress == null ? 'Unknown' : state.progress + '%';
     values[1].textContent = state.count.toLocaleString();
@@ -124,17 +126,6 @@ function player(initial, src, { source, count } = {}) {
   };
   prev.onclick = () => seek(r.actions[through(r.actions, at - 1) - 1]?.at ?? r.offset);
   next.onclick = () => seek(r.actions[through(r.actions, at)]?.at ?? r.duration);
-  // Keep the pointer's time mapping stable through catalog and clock updates.
-  slider.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    slider.setPointerCapture(event.pointerId);
-    dragging = true;
-  };
-  slider.onlostpointercapture = () => {
-    dragging = false;
-    syncSlider();
-  };
-  slider.oninput = () => seek(slider.value === slider.max ? r.duration : Number(slider.value));
   speed.onchange = () => { video.playbackRate = Number(speed.value); };
   video.onplay = video.onpause = () => {
     setPlaybackIcon(play, video.paused ? 'Play' : 'Pause');
@@ -142,7 +133,7 @@ function player(initial, src, { source, count } = {}) {
   };
   video.ontimeupdate = () => {
     render();
-    if (idle.checked && !video.paused && !video.seeking) {
+    if (idle.checked && preview() == null && !video.paused && !video.seeking) {
       const skip = r.idle.find(([start, end]) => start + 1000 < at && at < end - 500);
       if (skip) seek(skip[1] - 500);
     }
