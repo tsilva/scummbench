@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digest } from '../src/contracts.js';
 import { mediaPart, publishedReplays, replayBase } from '../web/replay-model.js';
-import { extendStream, preloader, recoverStream, watchBuffering, windowFor } from '../web/stream.js';
+import { appendPlan, extendStream, liveRangeEnd, preloader, recoverStream, watchBuffering, windowFor } from '../web/stream.js';
 
 test('replay prefetch follows speed, stays bounded and respects live keyframes', () => {
   const replay = { stream: { start: 0, chunks: Array(500) } };
@@ -89,7 +89,7 @@ test('rolling updates retain paused video, receipts and timeline until the viewe
   first.actions[79].state = 'submitted';
   let timeline = first;
   for (let i = 8; i <= 28; i += 4) {
-    timeline = extendStream(timeline, part(i, i * 10), 12);
+    timeline = extendStream(timeline, part(i, i * 10));
     assert.equal(timeline.stream.start, 4);
     assert.deepEqual(timeline.stream.chunks, Array.from({ length: i + 4 }, (_, j) => j + 4));
     assert.deepEqual(windowFor(timeline, 12, 0), { first: 4, last: 8 });
@@ -99,12 +99,14 @@ test('rolling updates retain paused video, receipts and timeline until the viewe
     assert.deepEqual(timeline.idle, [[1000, i * 3000 + 7000]]);
   }
   assert.equal(first.actions[79].state, 'submitted');
-  const live = extendStream(timeline, part(32, 320), 108);
-  assert.equal(live.stream.start, 32);
-  assert.equal(live.stream.chunks.length, 8);
+  const live = extendStream(timeline, part(32, 320));
+  assert.equal(live.stream.start, 4);
+  assert.equal(live.stream.chunks.length, 36);
+  assert.deepEqual(windowFor(live, 108), { first: 36, last: 39 });
+  assert.deepEqual(windowFor(live, 12), { first: 4, last: 14 });
   assert.equal(live.actions[0].n, live.stream.base + 1);
   const sealed = { finished: true, stream: { start: 0, base: 0 } };
-  assert.equal(extendStream(live, sealed, 108), sealed);
+  assert.equal(extendStream(live, sealed), sealed);
 });
 
 test('buffering requires a sustained lack of playable video and clears immediately', t => {
@@ -151,14 +153,53 @@ test('a suspended viewer bridges missing groups in batches and rejects unrelated
       stream: { base: 0, start, previous: n - 1, chunks: Array.from({ length: n - start }, (_, i) => start + i) } };
   }
   const old = part(8), replay = part(28);
-  assert.throws(() => extendStream(old, replay, 0), /Missing/);
+  assert.throws(() => extendStream(old, replay), /Missing/);
   const pending = { replay, cursor: replay };
   await assert.rejects(recoverStream(old, pending, () => false, n => ({ ...part(n), id: 'two' })), /Invalid/);
   assert.equal(await recoverStream(old, pending, () => true, part), undefined);
   const first = await recoverStream(old, pending, () => false, part);
   assert.equal(first.cursor.duration, 60000);
   const second = await recoverStream(old, first, () => false, part);
-  const joined = extendStream(old, second.replay, 6);
+  const joined = extendStream(old, second.replay);
   assert.equal(joined.duration, replay.duration);
   assert.deepEqual(joined.stream.chunks, Array.from({ length: 28 }, (_, i) => i));
+});
+
+test('rejoining a partial group after a rewind includes its keyframe and skips unrelated media', async () => {
+  const r = { offset: 975, duration: 216975,
+    stream: { start: 60, chunks: Array.from({ length: 12 }, (_, i) => String(i + 60)) } };
+  const buffered = { length: 1, start: () => 180, end: () => 201 };
+  // The decoder last processed [180,192). It cannot continue from [192,201)
+  // even though those frames are still buffered from before the rewind.
+  const plan = appendPlan(r, buffered, 60, 71, 63);
+  assert.deepEqual(plan, { tokens: ['64', '65', '66', '67'], together: 4, part: 67 });
+  assert.deepEqual(appendPlan(r, buffered, 60, 71, 66),
+    { tokens: ['67', '68', '69', '70'], together: 1, part: 67 });
+  assert.deepEqual(appendPlan(r, { ...buffered, end: () => 204 }, 60, 71, 63),
+    { tokens: ['68', '69', '70', '71'], together: 1, part: 68 });
+  const reads = new Map();
+  const preload = preloader(() => {}, token => new Promise(resolve => reads.set(token, resolve)));
+  const combine = () => preload(plan.tokens, plan.together).bytes;
+  assert.equal(combine(), undefined);
+  for (const n of [67, 64, 66, 65]) {
+    assert.equal(combine(), undefined);
+    reads.get(String(n))(Uint8Array.of(n).buffer);
+    await Promise.resolve();
+  }
+  assert.deepEqual([...combine()], [64, 65, 66, 67]);
+  preload([]);
+});
+
+test('new live chunks cannot move a playing thumb backwards or extend past available media', () => {
+  const slider = { min: '84000', max: '105000', value: '99000' };
+  let fraction = 15 / 21;
+  for (let at = 99000; at <= 132000; at += 250) {
+    const duration = 108000 + 3000 * Math.floor((at - 99000) / 3000);
+    const end = liveRangeEnd(slider, at, duration);
+    const next = (at - slider.min) / (end - slider.min);
+    assert.ok(next >= fraction && end >= at && end <= duration);
+    Object.assign(slider, { value: String(at), max: String(end) });
+    fraction = next;
+  }
+  assert.equal(liveRangeEnd(slider, 90000, 141000), 141000);
 });

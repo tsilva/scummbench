@@ -3,6 +3,14 @@ import { broadcasting, mediaPart, openPublished, publishedReplays, streamIndex, 
 const secondsPerPart = 3, group = 4;
 export const liveDelay = 2 * secondsPerPart * 1000;
 
+// A batch of new chunks should not pull the thumb backwards during normal
+// playback. Grow the displayed range as far as the previous fraction allows.
+export function liveRangeEnd(slider, at, duration) {
+  const start = Number(slider.min), end = Number(slider.max), last = Number(slider.value);
+  if (last <= start || at < last || duration <= end) return duration;
+  return Math.min(duration, start + Math.floor((at - start) * (end - start) / (last - start)));
+}
+
 // A stalled download can be harmless while the decoder still has frames.
 // Ignore brief transitions during seeks and recheck readiness before showing.
 export function watchBuffering(video, badge, gap) {
@@ -29,13 +37,12 @@ export function watchBuffering(video, badge, gap) {
   };
 }
 
-// Keep references back to the viewer's position as the published window
-// rolls forward. Media bytes are still evicted independently by fill().
-export function extendStream(old, next, seconds) {
+// Anchor the slider at the earliest group seen in this viewing session.
+// Only retain references and timeline data. fill() still evicts media bytes.
+export function extendStream(old, next) {
   if (next.finished) return next;
   if (next.stream.start > old.stream.start + old.stream.chunks.length) throw new Error('Missing stream history');
-  const first = Math.max(old.stream.start, Math.floor(seconds / (secondsPerPart * group)) * group - group);
-  const start = Math.min(next.stream.start, first);
+  const start = Math.min(next.stream.start, old.stream.start);
   const chunks = start < next.stream.start
     ? old.stream.chunks.slice(start - old.stream.start, next.stream.start - old.stream.start).concat(next.stream.chunks)
     : next.stream.chunks;
@@ -64,8 +71,7 @@ export async function recoverStream(old, { cursor, replay }, stopped, read = str
         prior.offset !== old.offset || prior.duration !== cursor.duration - 3000 || prior.finished) {
       throw new Error('Invalid stream history');
     }
-    // Keep the entire missing interval even if the viewer seeks meanwhile.
-    replay = extendStream(prior, replay, 0);
+    replay = extendStream(prior, replay);
     cursor = prior;
   }
   return { cursor, replay };
@@ -98,7 +104,7 @@ export function preloader(wake, read = mediaPart) {
       wake();
     });
   }
-  return tokens => {
+  return (tokens, together = 1) => {
     const next = tokens.slice(0, 4);
     for (const [token, entry] of entries) {
       if (next.includes(token)) continue;
@@ -112,7 +118,16 @@ export function preloader(wake, read = mediaPart) {
       entries.set(token, entry);
       request(token, entry);
     }
-    return entries.get(next[0]);
+    if (together === 1) return entries.get(next[0]);
+    const parts = next.slice(0, together).map(token => entries.get(token));
+    if (parts.some(part => !part.bytes)) return { failures: parts.some(part => part.failures && !part.bytes) };
+    const bytes = new Uint8Array(parts.reduce((size, part) => size + part.bytes.byteLength, 0));
+    let offset = 0;
+    for (const part of parts) {
+      bytes.set(new Uint8Array(part.bytes), offset);
+      offset += part.bytes.byteLength;
+    }
+    return { bytes };
   };
 }
 
@@ -137,9 +152,31 @@ function buffered(ranges, from, to) {
   return false;
 }
 
+// After filling an earlier gap, the decoder has lost the prediction chain
+// for a partially buffered later group. Append from its keyframe in one
+// operation, even if some of those frames are already in the time ranges.
+export function appendPlan(r, ranges, first, last, lastAppended) {
+  const { start, chunks } = r.stream;
+  const length = (r.duration - r.offset) / 1000;
+  const tokens = [];
+  let part, together = 1;
+  for (let n = first; n <= last && tokens.length < 4; n++) {
+    if (buffered(ranges, n * secondsPerPart, Math.min(length, (n + 1) * secondsPerPart))) continue;
+    if (part == null) {
+      part = n;
+      if (lastAppended !== n - 1) {
+        together += n % group;
+        tokens.push(...chunks.slice(n - start - n % group, n - start));
+      }
+    }
+    tokens.push(chunks[n - start]);
+  }
+  return { tokens, together, part };
+}
+
 export function playStream(video, initial, display) {
   let r = initial, timer, pollTimer, stopped, index, buffer, joined = false, busy = false;
-  let pending;
+  let pending, lastAppended;
   const label = () => r.finished ? 'Unverified replay' : broadcasting({ updated: r.stream.updated })
     ? 'Live · Unverified' : 'Stream paused · Waiting for updates';
   display(r, label());
@@ -165,7 +202,7 @@ export function playStream(video, initial, display) {
         pending = await recoverStream(r, pending ?? { cursor: replay, replay }, () => stopped);
         if (stopped || pending.cursor.stream.start > end) return;
       } else pending = null;
-      r = extendStream(r, pending?.replay ?? replay, video.currentTime);
+      r = extendStream(r, pending?.replay ?? replay);
       if (!pending) index = item.index;
       pending = null;
       display(r, label());
@@ -178,18 +215,14 @@ export function playStream(video, initial, display) {
   // every asynchronous operation so a seek cannot queue behind a stale fill.
   async function fill() {
     const length = (r.duration - r.offset) / 1000;
-    const { start, chunks } = r.stream;
+    const { chunks } = r.stream;
     const jump = !r.finished && !joined;
     const target = jump ? Math.max(0, length - liveDelay / 1000) : video.currentTime;
     const rate = video.paused && !jump ? 0 : video.playbackRate;
     const { first, last } = windowFor(r, target, rate);
-    const missing = buffer ? [] : [r.video];
-    for (let n = first; n <= last && missing.length < 4; n++) {
-      if (!buffer || !buffered(buffer.buffered, n * secondsPerPart, Math.min(length, (n + 1) * secondsPerPart))) {
-        missing.push(chunks[n - start]);
-      }
-    }
-    const head = preload(missing);
+    const { tokens, together, part } = appendPlan(r, buffer?.buffered ?? { length: 0 }, first, last, lastAppended);
+    if (!buffer) tokens.unshift(r.video);
+    const head = preload(tokens, buffer ? together : 1);
     display(null, head?.failures && !head.bytes ? 'Retrying video download…' : label());
     if (!buffer && head?.bytes) {
       const init = head.bytes;
@@ -205,6 +238,13 @@ export function playStream(video, initial, display) {
     if (source.duration !== length) source.duration = length;
     if (head?.bytes) {
       await update(buffer, () => buffer.appendBuffer(head.bytes));
+      // updateend alone also fires for discarded non-keyframes. Avoid
+      // spinning on the same bytes and retry from a random access point.
+      if (!buffered(buffer.buffered, part * secondsPerPart, Math.min(length, (part + 1) * secondsPerPart))) {
+        lastAppended = undefined;
+        throw new Error('Video segment was not buffered');
+      }
+      lastAppended = part;
       return true;
     }
     if (jump && buffered(buffer.buffered, target, length)) {

@@ -1,4 +1,4 @@
-import { liveDelay, playStream, watchBuffering } from './stream.js';
+import { liveDelay, liveRangeEnd, playStream, watchBuffering } from './stream.js';
 import { actionOverlay } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
@@ -87,11 +87,18 @@ function player(initial, src, { source, count } = {}) {
   const stopBuffering = watchBuffering(video, badge, gap);
   let stopStream;
   stopLog = () => { stopStream?.(); stopBuffering(); updateLog.stop(); };
-  let lastRows, rows, at = r.offset;
+  let lastRows, rows, at = r.offset, dragging = false;
+  function syncSlider() {
+    if (dragging) return;
+    const live = r.stream && !r.finished && !video.paused && !video.seeking && video.playbackRate >= 1;
+    slider.max = live ? liveRangeEnd(slider, at, r.duration) : r.duration;
+    slider.min = r.offset + (r.stream?.start ?? 0) * 3000;
+    slider.value = at;
+  }
   function render() {
     at = video.ended ? r.duration : Math.min(r.duration, Math.round(video.currentTime * 1000) + r.offset);
     const state = position(r, at);
-    slider.value = at;
+    syncSlider();
     time.textContent = video.paused ? stepTime(at) + ' / ' + stepTime(r.duration) : clock(at) + ' / ' + clock(r.duration);
     slider.setAttribute('aria-valuetext', time.textContent);
     values[0].textContent = state.progress == null ? 'Unknown' : state.progress + '%';
@@ -117,7 +124,17 @@ function player(initial, src, { source, count } = {}) {
   };
   prev.onclick = () => seek(r.actions[through(r.actions, at - 1) - 1]?.at ?? r.offset);
   next.onclick = () => seek(r.actions[through(r.actions, at)]?.at ?? r.duration);
-  slider.oninput = () => seek(Number(slider.value));
+  // Keep the pointer's time mapping stable through catalog and clock updates.
+  slider.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    slider.setPointerCapture(event.pointerId);
+    dragging = true;
+  };
+  slider.onlostpointercapture = () => {
+    dragging = false;
+    syncSlider();
+  };
+  slider.oninput = () => seek(slider.value === slider.max ? r.duration : Number(slider.value));
   speed.onchange = () => { video.playbackRate = Number(speed.value); };
   video.onplay = video.onpause = () => {
     setPlaybackIcon(play, video.paused ? 'Play' : 'Pause');
@@ -149,8 +166,6 @@ function player(initial, src, { source, count } = {}) {
       status.textContent = message;
       if (!next) return;
       r = { ...next, actions: timedActions(next.actions) };
-      slider.min = r.offset + r.stream.start * 3000;
-      slider.max = r.duration;
       edge.hidden = r.finished;
       label.hidden = !r.idle.length;
       overlay = actionOverlay(marker, r.stream.base ? null : r.actions);
