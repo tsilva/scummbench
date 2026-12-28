@@ -8,9 +8,15 @@ The [results guide](../results-page.md) describes the display data and local set
 Selecting a library poster scrolls to that game's paused hero and preserves library
 filters. The hero title opens the game's Runs page. View runs shows the game's run
 count and opens the same page. With zero runs it is gray, disabled and labeled No
-runs yet. Browse games returns to the filtered library. Where ScummWEB provides
-them, show the game's screenshots and a link to its readme or license. Recently
-Played orders games by latest recorded run and keeps missing progress unknown.
+runs yet. Browse games returns to the filtered library. Show screenshots where
+available and omit the license link from the hero. Recently Played orders games
+by latest recorded run and keeps missing progress unknown.
+
+Show one list of attempts per game, newest timestamp first. Mark live attempts
+and link to their viewers in the same list. Include recordings without benchmark
+results and merge a matching recording with its run. Place the chart above the
+list. Keep progress curves scoped to comparable runs. Access version details
+and milestone data through individual runs.
 
 Preserve distinct catalog and benchmark identities, including empty games. Replays
 and Live views stay scoped to the game. The catalog contains display metadata

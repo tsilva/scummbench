@@ -437,9 +437,6 @@ export function mountLibrary() {
     cards.get(selected.id)?.firstElementChild.removeAttribute('aria-current');
     selected = game;
     if (manual) cards.get(game.id)?.firstElementChild.setAttribute('aria-current', 'page');
-    $('license').hidden = !game.notice;
-    if (game.notice) $('license').href = 'https://scummweb.tsilva.eu' + game.notice;
-    else $('license').removeAttribute('href');
     screenshots(game);
     const slides = carousel();
     const index = slides.indexOf(game);
@@ -578,7 +575,7 @@ export function mountLibrary() {
     for (const { id } of titles) {
       const runs = results.find(item => item.id === id)?.benchmarks.flatMap(item => item.runs) ?? [];
       const entries = rows?.filter(row => row.game === id) ?? [];
-      const count = runs.length + entries.filter(row => row.headless).length;
+      const count = new Set([...runs, ...entries].map(row => row.id)).size;
       byGame.set(id, { live: local ? runs.filter(run => run.live).length + liveHeadless.filter(row => row.game === id).length : entries.filter(row => row.live).length,
         runs: data || count ? count : undefined, replays: entries.filter(row => row.playable !== false).length });
     }

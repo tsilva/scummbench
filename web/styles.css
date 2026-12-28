@@ -152,17 +152,19 @@ body:has(#details:not([hidden])), body:has(#recording-library) { padding-top: 4.
 .banner-heading #replays-link { color: var(--cream); }
 .watching-run .selection:not(:has(#recordings:not([hidden]))) { display: none; }
 .detail-body { width: min(calc(100% - var(--gutter) * 2), 100rem); margin-inline: auto; padding-bottom: 24px; }
-.selection, .game-tabs, .version-control, .run-labels { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap; }
+.selection, .game-tabs, .run-labels { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap; }
 .selection { justify-content: space-between; border-bottom: 1px solid #565656; gap: .75rem; }
 .game-tabs { align-self: stretch; }
 .game-tabs a { padding: 1rem .65rem .75rem; border-bottom: 3px solid transparent; font-size: clamp(16px,1.35vw,22px); }
 .game-tabs [aria-current], .game-tabs a:hover { color: var(--green); border-color: currentColor; }
 .game-tabs [aria-current] { font-weight: 650; }
 .selection select { background: var(--bg); border: 1px solid #676767; border-radius: 4px; padding: 6px 10px; max-width: min(41vw,510px); cursor: pointer; }
-#data-source, #context { color: var(--muted); font-size: 14px; }
+#data-source { color: var(--muted); font-size: 14px; }
 #data-source:hover { color: var(--green); }
-#context { margin: 14px 0 0; }
-#context:empty { display: none; }
+#activity-chart { display: grid; gap: 1.15rem; padding: 1.5rem 0; max-height: 18rem; overflow-y: auto; }
+.activity-row { display: grid; grid-template-columns: 7rem 1fr 3rem; align-items: center; gap: .75rem; font-variant-numeric: tabular-nums; }
+.activity-row span { display: block; height: .85rem; background: var(--green); border-radius: 3px; }
+.activity-row b { text-align: right; }
 .chart-heading { margin-top: 12px; align-items: center; }
 .chart-heading h2 { margin: 0; font-size: clamp(22px,2vw,32px); letter-spacing: -.035em; }
 .run-labels { gap: .6rem 1rem; }
@@ -181,9 +183,7 @@ body:has(#details:not([hidden])), body:has(#recording-library) { padding-top: 4.
 @media(max-width: 760px) {
   .game-tabs { gap: .35rem; }
   .selection { gap: 0; }
-  .version-control, .selection > select { width: 100%; margin: 8px 0 12px; max-width: 100%; }
-  .version-control { justify-content: space-between; gap: .4rem; }
-  .version-control select { max-width: 55%; font-size: 14px; }
+  .selection > select { width: 100%; margin: 8px 0 12px; max-width: 100%; }
   .banner::after { background: linear-gradient(90deg, #080b0ae6, #080b0a42); }
   .banner h1 { font-size: 26px; }
   .chart-heading { margin-top: 14px; }

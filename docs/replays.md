@@ -65,7 +65,7 @@ The local dashboard discovers active and finished headless attempts under `runs/
 `SCUMMBENCH_RUNS_DIR`. For another output location, pass its batch or parent
 directory to `npm run dev -- --port auto --runs /absolute/store`. Older batches
 use the summary timestamp and timing offsets to estimate the start time.
-Each game’s **Runs** tab lists these unscored attempts separately.
+Each game’s **Runs** list includes these local, unscored attempts.
 Choose **Watch live** during play. The focused live view offers **Play replay**
 when the trace is ready, even if other games in the batch are still running. A failed
 attempt without an engine trace stays visible without a Play link.

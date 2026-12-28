@@ -6,8 +6,7 @@ or **View runs (N)** for results across benchmark versions. Games with no
 runs show a disabled **No runs yet** button. **Browse games** and **Library**
 return to the grid with your filters intact.
 
-**Readme / License** opens the selected game's notice on ScummWEB when
-available. Select a screenshot to enlarge it, use the left and right arrow
+Select a screenshot to enlarge it, use the left and right arrow
 keys to browse, and press Escape to return to the strip. **Recently Played**
 shows games from the results feed, ordered by most recent run. Each card
 counts runs across versions and shows the latest attempt's progress when known.
@@ -20,13 +19,17 @@ appear last in either direction. Search also matches edition labels such
 as **SCI remake**. Press Escape to close the panel or **Reset** to clear it. Choose **With runs** to see only games
 with recorded evidence. **Open a replay** opens the recording browser.
 
-Each game has a shareable `?game=<slug>` page. **Runs** lists attempts with
-their versions. Selecting an agent opens its evidence and selects the matching
-version. **Replays** shows recordings for this game. The loopback dashboard
-also shows **Live** for active sessions. Local [headless runs](replays.md#headless-runs)
-appear in the library and in a separate table under **Runs**. They never
-contribute to benchmark charts or public results. A missing replay catalog leaves
-the local file picker usable. It does not imply a verified count of zero.
+Each game has a shareable `?game=<slug>` page. **Runs** lists attempts by
+UTC timestamp, newest first. A result uses its finish time when available.
+Recordings without a result use their start time. A recording and result with
+the same run ID share one row. **Watch live** opens the active viewer.
+Selecting a benchmark agent opens its evidence and selects its version.
+
+Local [headless runs](replays.md#headless-runs) appear in the same list with
+their recording status. Their comparison stays separate from benchmark
+curves. When no progress or local comparison chart is available, **Runs by
+date** shows the number of attempts on each recorded day. A missing replay
+catalog leaves the local file picker usable and the recording count unknown.
 
 The chart plots verified game progress against submitted actions. Each line is
 one attempt, labelled with its date. Steps hold the previous verified high-water
@@ -41,13 +44,12 @@ Open the printed results URL. The page reads the local `/api/results` feed and
 refreshes every five seconds while visible. Returning to the page refreshes it
 immediately. Requests have a ten-second deadline, do not overlap, and stop when
 switching to sample data. An outage keeps the last successful chart visible and
-marks it as retrying; an initial outage shows an error. In the Runs tab, the chart follows the newest playing full-game attempt by default.
-Selecting a game limits that behavior to the chosen game. Selecting a version
-or inspecting a historical attempt keeps that selection when other runs arrive.
+marks it as retrying; an initial outage shows an error. The chart follows the newest playing full-game attempt by default.
+Selecting a game limits that behavior to the chosen game. Inspecting a historical attempt keeps that selection when other runs arrive.
 
 The printed `?demo=1` URL uses entirely synthetic sample runs. It never mixes
-sample and recorded data. The source control beside the version selector
-switches between them. The local feed reads private evidence; the public website
+sample and recorded data. Choose **Sample data** to return to
+recorded results. The local feed reads private evidence. The public website
 uses the separately published snapshot described below.
 
 ## Local sources
@@ -99,7 +101,7 @@ is inferred from an agent's completion claim or a conversation ending.
 
 ## Playthrough replays
 
-Use **Replays** to download a local recording at any point, review a portable
+Use **Open a replay** to download a local recording at any point, review a portable
 file, or browse explicitly published playthroughs on the public site. Matching
 public run details link to the recording. The public **Live** tab shows
 [opted-in broadcasts](replays.md#broadcast-a-run) from the replay bucket.
@@ -110,12 +112,12 @@ publication](replays.md) for setup, privacy and limitations.
 
 Run `scummbench dashboard` to serve the read-only explorer on a loopback port.
 During play, select **Live** in the header to see all sessions or open a
-game and select its **Live** tab for just that game. Each card shows
+game and choose **Watch live** beside an active run. Each card shows
 the current game, agent, short run ID, elapsed time, latest submitted step,
 progress, action count and cumulative API-equivalent USD. Select a card to
 watch the larger image and the current action. The game banner shows
 the status, elapsed time and totals. **Back to runs** returns to the game's
-list of attempts, where **Replays** opens its recordings.
+list of attempts, where **Replay** opens a recording.
 
 Live and replay viewers group up to 80 recent actions by turn. The newest
 turn appears first, with its actions in submission order. Each turn starts
@@ -192,7 +194,7 @@ view, up to 4,800 samples or 48 MiB of compressed images. The oldest samples
 expire first. Reloading clears the buffer. For earlier footage, use a
 recording when available.
 
-On the **Runs** tab, **Run comparison** shows each local attempt as a stepped
+Above the **Runs** list, **Run comparison** shows each local attempt as a stepped
 line. Hover to compare progress at the same game time. Select a run in the
 legend to isolate it and select it again to restore the other lines.
 When a live or older run lacks milestone times, the whole plot uses engine
@@ -233,7 +235,7 @@ with progress evidence, total API cost, action count, outcome, date and version.
 Select an agent to switch the chart to its version and open that attempt.
 The table is a history of individual attempts. It never aggregates across versions.
 
-**Playing** marks provisional measurements. The table shows submitted actions
+**Live** marks active attempts. The table shows submitted actions
 and cost reported so far, including spending since the last progress milestone.
 An outstanding model response is counted when its usage reaches ScummBench.
 Closing the session replaces the live row with the verified result for the
@@ -272,9 +274,9 @@ commits or progress-map hashes alone do not establish comparability. Legacy
 archives are also isolated. Version IDs are stable for the recorded evidence;
 there is no sequential version number to renumber when a late result arrives.
 
-Only the selected game and version are drawn. Switching versions replaces every
-line, label, detail and accessible table. New incompatible versions appear in the
-selector without switching away from the version being inspected. No cross-version
+Only the selected game and version contribute progress curves. Selecting an
+attempt from another version replaces the lines, labels and details. New
+versions appear in the list without changing the version being inspected. No cross-version
 trend, compatibility inference or retrospective rescoring of benchmark
 results is performed. Local unscored headless attempts support separate
 [progress recomputation](replays.md#recompute-headless-progress).
@@ -319,7 +321,7 @@ to its known action total. Completed curves stop at their native ending.
 
 Point at a milestone to inspect its action count and progress. Click a milestone
 or dated legend entry to inspect the run and version contract. Legend buttons are
-keyboard-accessible. A collapsible chart-data table provides every plotted sample.
+keyboard-accessible. Open **Verified milestones** in a run’s details for the plotted samples.
 The page supports narrow viewports and reduced motion. Native records and local
 checksums support auditing; they are not cryptographic attestation against a
 hostile same-user process.

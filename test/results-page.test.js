@@ -4,10 +4,25 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { validateResults, selectBenchmark, stepVertices, actionsToFinish } from '../web/results-model.js';
-import { chartGeometry, fullGameAttempts, followAttempt } from '../web/chart.js';
+import { chartGeometry, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
 import { sampleResults } from '../web/sample-data.js';
 
 const fixture = () => structuredClone(sampleResults);
+
+test('one game history merges matching recordings and sorts all versions and live runs by timestamp', () => {
+  const first = { id: 'a', date: '2026-01-01', finished_at: '2026-01-01T10:12:30Z' };
+  const second = { id: 'b', date: '2026-01-01', finished_at: '2026-01-01T10:12:31Z' };
+  const game = { id: 'one', benchmarks: [{ id: 'old', runs: [first] }, { id: 'new', runs: [second] }] };
+  const recording = { id: 'a', game: 'one', started: '2026-01-01T10:00:00Z' };
+  const live = { id: 'c', game: 'one', live: true, started: '2026-01-01T10:12:29Z' };
+  const local = { id: 'd', game: 'one', headless: true, started: '2026-01-01T11:00:00Z' };
+  const rows = gameAttempts(game, [recording, live, local, { ...live, id: 'e', game: 'two' }]);
+  assert.deepEqual(rows.map(row => row.run?.id ?? row.recording.id), ['d', 'b', 'a', 'c']);
+  assert.equal(rows[2].recording, recording);
+  assert.equal(rows[2].version.id, 'old');
+  assert.equal(rows[3].recording.live, true);
+  assert.deepEqual(gameAttempts({ id: 'one', benchmarks: [] }, [live]).map(row => row.recording), [live]);
+});
 
 test('dashboard history preserves individual full-game versions with the latest attempt first', () => {
   const run = date => ({ category: 'full-game', date });
@@ -135,6 +150,8 @@ test('dashboard serves the local explorer on loopback and refuses writes', async
   assert.match(html, /Progress vs actions/);
   assert.match(html, /Game Library/);
   assert.match(html, /id="game-runs"/);
+  assert.match(html, /id="activity-chart"/);
+  assert.doesNotMatch(html, /Readme \/ License|View chart data|id="benchmark"|id="headless-rows"/);
   assert.match(html, /id="live-panel"/);
   assert.match(html, /Total API cost/);
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);

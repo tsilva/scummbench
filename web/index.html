@@ -65,7 +65,6 @@
                   <div class="hero-actions">
                     <a class="launch-button game-unavailable" id="view-runs" role="link" aria-disabled="true"><svg width="26" height="22" viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m2 18 8-9 5 5 9-11m-7 0h7v7"/></svg><span id="runs-label">View runs</span></a>
                     <a class="secondary-button browse-games-button" href="#library">Browse games</a>
-                    <a class="hero-license" id="license" target="_blank" rel="noreferrer" hidden>Readme / License</a>
                     <a id="view-live" hidden></a>
                   </div>
                 </div>
@@ -195,19 +194,14 @@
       <div class="banner-heading"><h1 id="game-title"></h1></div>
     </section>
     <div class="detail-body">
-      <div class="selection">
+      <div class="selection" hidden>
         <nav class="game-tabs" aria-label="Game activity">
           <a id="runs-link" href="./">Runs</a>
           <a id="replays-link" href="./replays.html">Replays</a>
           <a id="live-link" hidden>Live</a>
         </nav>
-        <div class="version-control">
-          <button id="data-source" class="text-button data-source" title="Change data source">Recorded results</button>
-          <label for="benchmark" class="visually-hidden">Benchmark version</label>
-          <select id="benchmark"></select>
-        </div>
       </div>
-      <p id="context" class="muted"></p>
+      <button id="data-source" class="text-button" hidden></button>
     <section id="results" aria-labelledby="chart-title" aria-busy="true">
       <div class="chart-heading">
         <h2 id="chart-title">Progress vs actions</h2>
@@ -219,36 +213,24 @@
         <canvas id="chart" role="img" aria-label="Stepped game progress against submitted actions. Use the dated run buttons to inspect each run."></canvas>
         <div id="tooltip" class="tooltip" hidden></div>
       </div>
+      <div id="activity-chart" hidden></div>
       <div id="empty" class="empty-state" hidden>
         <h2 id="empty-title">No results yet</h2>
         <p id="empty-description">Recorded runs will appear here when they include a benchmark version and verified progress.</p>
         <button id="sample-button" class="primary-button">Explore sample runs</button>
       </div>
     </section>
+    <div id="headless-runs" hidden><p class="muted"></p></div>
     <section id="game-runs" class="attempts" aria-labelledby="runs-title" hidden>
       <h2 id="runs-title">Runs</h2>
       <div class="table-scroll">
         <table>
           <caption class="visually-hidden">Newest first. Select an agent to inspect that run. Different versions are scored separately.</caption>
-          <thead><tr><th>Agent</th><th>Date</th><th>Progress</th><th>Actions</th><th>Outcome</th><th id="price-heading">Total API cost</th><th id="version-heading">Version</th><th>Replay</th></tr></thead>
+          <thead><tr><th>Agent</th><th>Date (UTC)</th><th>Progress</th><th>Actions</th><th>Outcome</th><th id="price-heading">Total API cost</th><th id="version-heading">Version</th><th id="turns-heading">Turns</th><th id="time-heading">Game time</th><th id="health-heading">Recording</th><th>Replay</th></tr></thead>
           <tbody id="attempt-rows"></tbody>
         </table>
       </div>
     </section>
-    <section id="headless-runs" class="attempts" aria-labelledby="headless-title" hidden>
-      <h2 id="headless-title">Headless runs</h2>
-      <p class="muted">Watch local, unscored attempts live. Play builds a replay when the run is over.</p>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>Agent</th><th>Started</th><th>Turns</th><th>Actions</th><th>Game time</th><th>Progress</th><th>Recording</th><th>Watch</th></tr></thead>
-          <tbody id="headless-rows"></tbody>
-        </table>
-      </div>
-    </section>
-      <details id="accessible-data" class="accessible-data" hidden>
-        <summary>View chart data</summary>
-        <div class="table-scroll"><table><caption>Verified action counts and available progress, separated by run</caption><thead><tr><th>Run</th><th>Date</th><th>Actions</th><th>Game progress</th><th id="cost-column" hidden>API cost at milestone</th></tr></thead><tbody id="data-rows"></tbody></table></div>
-      </details>
       <section id="live-panel" hidden></section>
     </div>
     </div>
@@ -264,7 +246,7 @@
     <div class="dialog-heading"><h2 id="about-title">About these results</h2><button class="text-button" data-close>Close</button></div>
     <p>Each line is one run. A step marks the first verified progress at that action count or cumulative API cost. The endpoint includes spending after the last milestone.</p>
     <p>Dates identify newer and older runs. Local cost charts use agent-reported tokens and a saved USD rate sheet. Individual runs show examples, not a statistical claim of improvement.</p>
-    <p>Only runs from the selected game and benchmark version appear together. Each version fixes the starting conditions, progress rubric, completion rule and action definition.</p>
+    <p>Progress curves only compare runs of the same game and benchmark version. Each version fixes the starting conditions, progress rubric, completion rule and action definition.</p>
     <p>Actions count submitted records under that version’s rules. Batches are charged at submission; milestone locations do not imply exact low-level input timing.</p>
     <p>Live results come from finished ScummBench runs and registered archives. Missing or inconsistent evidence is reported here rather than turned into a chart. Sample data is entirely illustrative. Current runs are development evidence, not independent attestation or official scores.</p>
     <p id="feed-diagnostics" class="muted"></p>

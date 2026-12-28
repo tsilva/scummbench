@@ -1146,22 +1146,6 @@ button.nav-icon-link {
   }
 }
 
-.hero-license {
-  grid-column: 1;
-  grid-row: 2;
-  align-self: center;
-  justify-self: start;
-  padding: 0.5rem 0;
-  font-size: 0.85rem;
-  line-height: 1.25rem;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.hero-license[data-reserved] {
-  visibility: hidden;
-}
-
 .game-screenshots.content-band {
   width: 100%;
   max-width: 100rem;
@@ -1320,7 +1304,6 @@ button.nav-icon-link {
 
 #recent-games { content-visibility: visible; }
 .recent-game-actions a { text-decoration: none; }
-.hero-actions .hero-license { color: inherit; }
 .game-screenshot-thumb img { display: block; }
 .poster-media > picture { display: contents; }
 

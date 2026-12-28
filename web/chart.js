@@ -3,6 +3,19 @@ import { stepVertices, shortDate, actionsToFinish } from './results-model.js';
 const palette = ['#82de62', '#70bcf5', '#ffca45', '#899caa', '#c2b597', '#9b91ad'];
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
+// A recording may arrive before its benchmark result. Match by ID within
+// the game, retaining the original benchmark evidence when both exist.
+export function gameAttempts(game, recordings = []) {
+  const available = new Map(recordings.filter(row => row.game === game.id).map(row => [row.id, row]));
+  const attempts = game.benchmarks.flatMap(version => version.runs.map(run => {
+    const recording = available.get(run.id);
+    available.delete(run.id);
+    return { run, version, recording, timestamp: run.finished_at ?? run.started_at ?? recording?.started ?? run.date };
+  }));
+  for (const recording of available.values()) attempts.push({ recording, timestamp: recording.started });
+  return attempts.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+}
+
 export function fullGameAttempts(games) {
   return games.flatMap(game => game.benchmarks.flatMap(version =>
     version.runs.filter(run => run.category === 'full-game').map(run => ({ game, version, run }))))
