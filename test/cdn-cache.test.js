@@ -15,12 +15,14 @@ test('downstream caches cannot store protected responses', () => {
   }
 });
 
-test('only the homepage opts in to the anonymous results cache and browsers revalidate', () => {
+test('only the two public shells opt in with distinct markers and browser revalidation', () => {
   const { headers } = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
   const roots = headers.filter(rule => rule.headers.some(header => header.key === 'X-ScummBench-Page'));
-  assert.deepEqual(roots.map(rule => rule.source), ['/']);
-  assert.deepEqual(Object.fromEntries(roots[0].headers.map(({ key, value }) => [key, value])), {
-    'X-ScummBench-Page': 'public-results-v1',
-    'Cache-Control': 'public, max-age=0, must-revalidate',
-  });
+  assert.deepEqual(roots.map(rule => rule.source), ['/', '/replays.html']);
+  for (const [index, marker] of ['public-results-v1', 'public-replays-v1'].entries()) {
+    assert.deepEqual(Object.fromEntries(roots[index].headers.map(({ key, value }) => [key, value])), {
+      'X-ScummBench-Page': marker,
+      'Cache-Control': 'public, max-age=0, must-revalidate',
+    });
+  }
 });

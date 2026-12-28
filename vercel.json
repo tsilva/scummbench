@@ -46,6 +46,19 @@
       ]
     },
     {
+      "source": "/replays.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        },
+        {
+          "key": "X-ScummBench-Page",
+          "value": "public-replays-v1"
+        }
+      ]
+    },
+    {
       "source": "/api/results",
       "headers": [
         {

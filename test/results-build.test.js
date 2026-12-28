@@ -95,6 +95,13 @@ test('public build preserves unknown metrics and rejects extra output or linked 
       assert.doesNotMatch(content, /api\/live|viewerUrl|SCUMMBENCH_REPLAY_ENDPOINT|recording.jsonl/);
     }
     const viewer = await readFile(path.join(root, 'dist/replays.html'), 'utf8');
+    const robots = await readFile(path.join(root, 'dist/robots.txt'), 'utf8');
+    assert.deepEqual(robots.split('\n').filter(line => line && !line.startsWith('#')), [
+      'User-agent: meta-webindexer', 'Disallow: /?', 'Disallow: /index.html', 'Disallow: /replays.html?',
+      'User-agent: *', 'Allow: /',
+    ]);
+    assert.ok(html.includes('<link rel="canonical" href="https://scummbench.tsilva.eu/">'));
+    assert.ok(viewer.includes('<link rel="canonical" href="https://scummbench.tsilva.eu/replays.html">'));
     for (const page of [html, viewer]) {
       assert.ok(page.includes(`<meta name="release" content="${'a'.repeat(40)}">`));
       assert.ok(page.includes('href="./library.css"'));

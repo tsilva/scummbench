@@ -1,0 +1,9 @@
+# Index the two public entry points once. Filters and run selection are client-side.
+User-agent: meta-webindexer
+Disallow: /?
+Disallow: /index.html
+Disallow: /replays.html?
+
+# Preserve ordinary search crawling and previews for shared run links.
+User-agent: *
+Allow: /

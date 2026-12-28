@@ -58,17 +58,27 @@ publisher, cache Worker, purge job and observer. The old publisher omits
 dependencies required by both pages.
 
 The origin defaults to shared-cache `no-store`. Only the canonical root
-opts into the dedicated Cloudflare Worker. It caches the public HTML for
+and `/replays.html` opt into the dedicated Cloudflare Worker. It uses
+separate keys and checks the corresponding `X-ScummBench-Page` marker
+(`public-results-v1` or `public-replays-v1`). It caches the public HTML for
 up to five minutes for anonymous GETs without a query, cookies, credentials
 or range headers. Browsers revalidate. The feed updates independently.
-The replay document, build identity and results fallback bypass this cache.
+Run, game, slide and live links, framework requests, build identity and
+the results fallback bypass this cache. Replay data loads independently.
+
+Both entry points declare their canonical URLs. The public `robots.txt`
+asks Meta-WebIndexer to skip filter and replay query variants and the
+duplicate index path. Both canonical pages remain crawlable. These hints
+do not limit browser access or prevent link previews. Compare crawler
+requests at the origin after recrawling before considering other controls.
 
 On promotion the workflow purges the site hostname before verification.
 On rollback purge the same hostname immediately, then repeat the checks.
 For a release with a cache marker, compare both HTML release stamps to
-`/build-info.json` and confirm a second anonymous GET returns
-`X-ScummBench-Cache: HIT`. A rollback to a pre-cache build must stay
-uncached. Keep the Worker unbound from all other hosts and paths.
+`/build-info.json` and confirm a second anonymous GET of each marked
+entry returns `X-ScummBench-Cache: HIT` and its matching asset prefix.
+On rollback an entry without a marker must stay uncached. Keep the
+Worker unbound from all other hosts and paths.
 
 Before staging and after promotion, check the following without credentials.
 
