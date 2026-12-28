@@ -3,7 +3,7 @@ import path from 'node:path';
 import { digest, root } from './contracts.js';
 import { gameTask } from './full-game.js';
 import { progressSeries, pricedSeries } from './progress.js';
-import { createMeter, interactiveSummary, totalTokens } from './meter.js';
+import { createMeter, interactiveSummary, tokenBreakdown, totalTokens } from './meter.js';
 import { verifyRun } from './runner.js';
 import { validateResults } from '../web/results-model.js';
 
@@ -118,7 +118,8 @@ export async function fixedResult(directory, { localCosts = false } = {}) {
   return { source, version, run: displayRun(source.id, label(manifest.agent.label, 'Agent'), manifest.finished_at,
     manifest.usage.submitted_actions, manifest.status === 'budget_exhausted' ? 'budget_exhausted'
       : manifest.status === 'infrastructure_error' ? 'infrastructure_error' : 'stopped', series,
-    { ...(full && localCosts ? { tokens: totalTokens(manifest.model_usage), api_equivalent_usd: manifest.model_usage.api_equivalent_usd } : {}),
+    { ...(full && localCosts ? { tokens: totalTokens(manifest.model_usage),
+      token_breakdown: tokenBreakdown(manifest.model_usage), api_equivalent_usd: manifest.model_usage.api_equivalent_usd } : {}),
       task_succeeded: manifest.status === 'success', category: manifest.category, recorded_outcome: manifest.status }) };
 }
 
@@ -159,7 +160,11 @@ async function liveResult(directory, manifest) {
   });
   const series = { progressRevision: revision ?? 'Pending' };
   const source = { id, game, category: manifest ? 'interactive' : 'full-game' };
-  const run = { id, date: started_at.slice(0, 10), started_at, actions, tokens: tokenCount(data.tokens), outcome: 'in_progress',
+  const parts = data.token_breakdown;
+  const breakdown = Array.isArray(parts) && parts.length === 3 && parts.every(n => tokenCount(n) != null)
+    && parts[1] <= parts[0] && parts[0] + parts[2] === tokenCount(data.tokens) ? parts : null;
+  const run = { id, date: started_at.slice(0, 10), started_at, actions, tokens: tokenCount(data.tokens),
+    token_breakdown: breakdown, outcome: 'in_progress',
     completion_verified: false, completion_actions: null, points, live: true,
     ...(!points.length && { evidence_status: 'actions_only' }) };
   let version;
@@ -205,7 +210,8 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
     }
     const summary = interactiveSummary(meter, manifest, manifest.reason);
     if (stable(summary) !== stable(manifest.model_usage)) throw new Error('invalid_usage');
-    if (localCosts) Object.assign(extras, { tokens: totalTokens(summary), api_equivalent_usd: summary.api_equivalent_usd, category: 'full-game',
+    if (localCosts) Object.assign(extras, { tokens: totalTokens(summary), token_breakdown: tokenBreakdown(summary),
+      api_equivalent_usd: summary.api_equivalent_usd, category: 'full-game',
       agent_version: manifest.agent.version, agent_commit: manifest.agent.commit_id });
   }
   const series = pricedSeries({ game: manifest.game_id, session: manifest.mechanics_session_id,

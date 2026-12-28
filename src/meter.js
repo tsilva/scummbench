@@ -96,3 +96,10 @@ export function totalTokens(usage) {
   const total = usage.input_tokens + usage.output_tokens;
   return valid(total) ? total : null;
 }
+
+// Same order as the sanitized replay usage triples.
+export function tokenBreakdown(usage) {
+  if (totalTokens(usage) == null || !Number.isSafeInteger(usage.cached_input_tokens)
+    || usage.cached_input_tokens < 0 || usage.cached_input_tokens > usage.input_tokens) return null;
+  return counts.map(key => usage[key]);
+}

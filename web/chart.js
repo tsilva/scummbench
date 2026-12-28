@@ -35,6 +35,18 @@ const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 3,
 });
 export const usd = value => Number.isFinite(value) && value >= 0 ? dollars.format(value) : 'Unknown';
+export function tokenLabel(n) {
+  if (!Number.isSafeInteger(n) || n < 0) return 'Unknown';
+  if (n < 1000) return String(n);
+  const thousands = Math.round(n / 100) / 10;
+  return thousands < 1000 ? thousands + 'k' : Math.round(n / 100000) / 10 + 'M';
+}
+
+export function tableCost(value) {
+  if (Number.isFinite(value) && value > 0 && value < 0.0005) return '<$0.001';
+  return usd(value).replace(/\.?0+$/, '');
+}
+
 export const metrics = {
   actions: { field: 'actions' },
   tokens: { field: 'tokens' },
@@ -88,22 +100,23 @@ export function replaySeries(replay) {
   const { id, agent, started, stream, usage, finished } = replay;
   const actions = (stream?.base ?? 0) + replay.actions.length;
   // A live index can omit earlier usage. Its token deltas are not totals.
-  let tokens = stream?.start || !usage.some(row => row.tokens) ? null : 0;
+  let parts = stream?.start || !usage.some(row => row.tokens) ? null : [0, 0, 0];
   let index = 0;
   function tokensAt(at) {
     while (index < usage.length && usage[index].at <= at) {
       const row = usage[index++];
       // A sealed replay can end with a cost-only summary.
       if (finished && index === usage.length && row.at === replay.duration && row.tokens === null && row.cost != null) break;
-      if (tokens == null || !row.tokens || row.tokens[1] > row.tokens[0]) tokens = null;
-      else tokens += row.tokens[0] + row.tokens[2]; // cached input is included in input
+      if (!parts || !row.tokens || row.tokens[1] > row.tokens[0]) parts = null;
+      else for (let i = 0; i < 3; i++) parts[i] += row.tokens[i];
     }
-    return tokens;
+    return parts ? parts[0] + parts[2] : null;
   }
   const points = replay.points.map(p => ({ actions: p.actions, progress: p.progress,
     tokens: tokensAt(p.at), api_equivalent_usd: p.cost }));
-  return { id, label: agent, date: started.slice(0, 10), actions, points,
-    tokens: tokensAt(replay.duration), api_equivalent_usd: usage.at(-1)?.cost ?? null, unverified: true };
+  const tokens = tokensAt(replay.duration);
+  return { id, label: agent, date: started.slice(0, 10), actions, points, tokens, token_breakdown: parts,
+    api_equivalent_usd: usage.at(-1)?.cost ?? null, unverified: true };
 }
 
 // Share a budget grid across runs. Keep milestones and endpoints exact,

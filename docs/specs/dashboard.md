@@ -21,7 +21,10 @@ and milestone data through individual runs.
 Show live attempts alongside the three highest-progress past attempts with
 aligned measurements in the selected version. Break ties by lower use of the
 selected resource. Use matching color dots in the table. Include token and
-USD totals and keep missing measurements unknown. Offer actions, tokens and
+USD totals and keep missing measurements unknown. In the table, abbreviate
+thousands and millions with k and M and omit trailing fractional zeros from
+costs. Show input, cached input and output alongside the token total. Cached
+tokens are part of input. Offer actions, tokens and
 cost as axes and average percentage points per thousand tokens or dollar as
 efficiency views. A shared tooltip compares readings at one budget and leaves
 out runs outside their observed range. Support pointer and keyboard inspection.

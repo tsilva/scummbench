@@ -50,9 +50,10 @@ test('unfinished games retain peak progress and spending after the last mileston
   const run = local.games[0].benchmarks[0].runs[0];
   assert.equal(run.api_equivalent_usd, 0.000525);
   assert.equal(run.tokens, 306);
+  assert.deepEqual(run.token_breakdown, [300, 90, 6]);
   assert.deepEqual(run.points.map(p => p.tokens), [0, 102]);
   assert.doesNotMatch(JSON.stringify(local), /input_tokens|usd_per_million|game_state|runtime\//);
-  assert.doesNotMatch(JSON.stringify(await fixedResult(directory)), /api_equivalent_usd|tokens/);
+  assert.doesNotMatch(JSON.stringify(await fixedResult(directory)), /api_equivalent_usd|tokens|token_breakdown/);
   const other = await attempt(t, 'win');
   const summary = await aggregate([directory, other.directory]);
   assert.equal(summary.groups.length, 2);
@@ -193,6 +194,7 @@ test('standalone full games expose a private live row and transition to verified
   assert.equal(snapshot.runs[0].outcome, 'in_progress');
   assert.equal(snapshot.runs[0].api_equivalent_usd, 0.000175);
   assert.equal(snapshot.runs[0].actions, 1);
+  assert.deepEqual(snapshot.runs[0].token_breakdown, [100, 30, 2]);
   assert.equal(snapshot.id, (await fixedResult(directory)).version.id);
   await assert.rejects(readFile(path.join(directory, 'live.json')), { code: 'ENOENT' });
 });

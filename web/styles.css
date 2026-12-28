@@ -115,7 +115,7 @@ noscript{display:block;max-width:600px;margin:30px auto;padding:24px}
 .attempts td{font-variant-numeric:tabular-nums}
 .attempts tbody tr:hover{background:#191b17}
 
-.attempts .playing td:nth-child(7){color:var(--green);font-weight:600}
+.attempts .playing .outcome{color:var(--green);font-weight:600}
 
 .replay-link{text-decoration:none}
 
@@ -205,7 +205,7 @@ body:has(#details:not([hidden])), body:has(#recording-library) { padding-top: 4.
 .attempts .text-button { font-size: inherit; font-weight: 600; text-align: left; padding: 0; }
 .attempts td, .attempts th { padding-block: 10px; height: 45px; border-color: #2e312c; }
 .attempts th { font-weight: 430; color: #acafa7; font-size: .9em; height: 34px; padding-block: 5px; }
-.attempts .completed td:nth-child(7) { color: var(--green); }
+.attempts .completed .outcome { color: var(--green); }
 @media(max-width: 760px) {
   .game-tabs { gap: .35rem; }
   .selection { gap: 0; }

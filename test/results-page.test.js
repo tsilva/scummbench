@@ -6,7 +6,7 @@ import { summary } from '../web/replay-model.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { validateResults, selectBenchmark, stepVertices, actionsToFinish } from '../web/results-model.js';
-import { chartGeometry, budgetGrid, compareRuns, metrics, reading, publishedSeries, replaySeries, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
+import { chartGeometry, budgetGrid, compareRuns, metrics, reading, tableCost, tokenLabel, publishedSeries, replaySeries, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
 import { sampleResults, demoResults } from '../web/sample-data.js';
 
 const fixture = () => structuredClone(sampleResults);
@@ -236,11 +236,13 @@ test('replay usage counts cached tokens once and excludes incomplete windows', (
       { at: 100, tokens: null, cost: 0.2 }] };
   const series = replaySeries(replay);
   assert.equal(series.tokens, 185);
+  assert.deepEqual(series.token_breakdown, [175, 70, 10]);
   assert.equal(series.points[0].tokens, 105);
   assert.equal(series.api_equivalent_usd, 0.2);
   assert.equal(compareRuns([series], 'actions')[0].badge, 'Replay');
   const partial = replaySeries({ ...replay, finished: false, stream: { base: 50, start: 4 } });
   assert.equal(partial.tokens, null);
+  assert.equal(partial.token_breakdown, null);
   assert.equal(partial.actions, 52);
   assert.equal(replaySeries({ ...replay, usage: [] }).tokens, null);
 });
@@ -261,4 +263,16 @@ test('the runs page loads a validated recording index with browser-only live sta
   assert.equal(series.live, false);
   assert.equal(series.tokens, null);
   await assert.rejects(publishedSeries({ ...item, agent: 'Changed' }, async () => new Response(bytes)), /Invalid replay/);
+});
+
+test('run table shortens counts and trims only fractional dollar zeros', () => {
+  assert.deepEqual([0, 999, 1000, 12345, 21000, 999949, 999950, 1000000, 1260000, null, -1].map(tokenLabel),
+    ['0', '999', '1k', '12.3k', '21k', '999.9k', '1M', '1M', '1.3M', 'Unknown', 'Unknown']);
+  assert.deepEqual([null, -1, 0, 0.0001, 0.0005, 0.031, 1.20, 13, 1000, 1000.010].map(tableCost),
+    ['Unknown', 'Unknown', '$0', '<$0.001', '$0.001', '$0.031', '$1.2', '$13', '$1,000', '$1,000.01']);
+  const { runs } = selectBenchmark(demoResults(), 'beneath-a-steel-sky');
+  for (const { tokens, token_breakdown: [input, cached, output] } of runs) {
+    assert.equal(input + output, tokens);
+    assert.ok(cached <= input);
+  }
 });

@@ -134,9 +134,10 @@ test('stored interactive results preserve costs, start mode and archive identity
   assert.equal(run.points.at(-1).api_equivalent_usd, 0.000175);
   assert.equal(run.points.at(-1).tokens, 102);
   assert.equal(run.tokens, 204);
+  assert.deepEqual(run.token_breakdown, [200, 60, 4]);
   assert.equal(run.api_equivalent_usd, 0.00035);
   assert.equal(run.category, 'full-game');
-  assert.doesNotMatch(JSON.stringify(await interactiveResult(first.run_directory)), /api_equivalent_usd|input_tokens|fixture-player/);
+  assert.doesNotMatch(JSON.stringify(await interactiveResult(first.run_directory)), /api_equivalent_usd|input_tokens|token_breakdown|fixture-player/);
 
   const evidence = path.join(first.run_directory, 'trajectory.jsonl');
   await writeFile(evidence, (await readFile(evidence, 'utf8')).replace('"input_tokens":100', '"input_tokens":101'));

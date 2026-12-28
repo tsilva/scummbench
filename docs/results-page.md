@@ -245,6 +245,9 @@ Treat the loopback dashboard as private. It has no remote authentication.
 
 The selected game's Runs table lists recorded attempts
 with progress evidence, actions, tokens, total API cost, outcome and UTC date.
+Token counts use k for thousands and M for millions, rounded to one decimal
+place. Hover for exact counts. The breakdown shows input, cached input and
+output. Cached input is a subset of input and is counted once in the total.
 Select an agent to switch the chart to its version and open that attempt.
 The table is a history of individual attempts. It never aggregates across versions.
 
@@ -257,7 +260,8 @@ same run ID. Incomplete final usage can leave the final total unknown.
 For MCP and `--game` attempts, the loopback explorer can plot progress against
 cumulative API-equivalent USD. It uses reported model tokens and a saved rate
 sheet. The dashboard rounds API cost amounts to three decimal places in USD.
-A small positive amount can display as `$0.000`. Missing costs stay **Unknown**.
+The Runs table trims trailing fractional zeros and displays positive costs
+below $0.0005 as `<$0.001`. Missing costs stay **Unknown**.
 Chart positions and recorded totals retain their original precision.
 The chart defaults to actions and disables metrics with no aligned series. Inspect a run for the total, including any spending
 after the last milestone. Automatic results publication excludes costs and

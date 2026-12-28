@@ -1,5 +1,5 @@
 import { validateResults, selectBenchmark, actionsToFinish, shortDate } from './results-model.js';
-import { ProgressChart, gameAttempts, fullGameAttempts, followAttempt, compareRuns, publishedSeries, usd } from './chart.js';
+import { ProgressChart, gameAttempts, fullGameAttempts, followAttempt, compareRuns, publishedSeries, tableCost, tokenLabel, usd } from './chart.js';
 import { local as isLocal, gameHeader, gameUrl, mountLibrary, recordings } from './library.js';
 import { LiveResults } from './live-results.js';
 
@@ -198,12 +198,23 @@ function renderAttempts(attempts, charted) {
     const score = row.insertCell();
     score.textContent = progress == null ? 'Unknown' : progress + '%';
     row.insertCell().textContent = evidence.actions?.toLocaleString('en-US') ?? 'Unknown';
-    const tokens = evidence.tokens ?? recording?.series?.tokens;
-    row.insertCell().textContent = Number.isSafeInteger(tokens) && tokens >= 0 ? tokens.toLocaleString('en-US') : 'Unknown';
-    row.insertCell().textContent = usd(evidence.api_equivalent_usd ?? recording?.series?.api_equivalent_usd);
+    const usage = evidence.tokens == null && recording?.series ? recording.series : evidence;
+    const total = row.insertCell(), detail = row.insertCell();
+    total.textContent = tokenLabel(usage.tokens);
+    if (total.textContent !== 'Unknown') total.title = usage.tokens.toLocaleString('en-US') + ' tokens';
+    const parts = usage.token_breakdown;
+    if (Array.isArray(parts) && parts.length === 3 && parts[0] + parts[2] === usage.tokens
+        && parts[1] <= parts[0] && parts.every(n => Number.isSafeInteger(n) && n >= 0)) {
+      detail.textContent = parts.map(tokenLabel).join(' / ');
+      const [input, cached, output] = parts.map(n => n.toLocaleString('en-US'));
+      detail.title = input + ' input (including ' + cached + ' cached), ' + output + ' output';
+    } else detail.textContent = 'Unknown';
+    row.insertCell().textContent = tableCost(evidence.api_equivalent_usd ?? recording?.series?.api_equivalent_usd);
     const status = live ? 'Live' : run ? outcome(run) : recording.failed ? 'Failed' :
       recording.finished === false ? 'Paused' : recording.headless ? 'Local' : 'Unverified';
-    row.insertCell().textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    const outcomeCell = row.insertCell();
+    outcomeCell.className = 'outcome';
+    outcomeCell.textContent = status.charAt(0).toUpperCase() + status.slice(1);
     if (headless) {
       if (recording?.headless) recordingDetails(row, recording, score, progress);
       else for (let i = 0; i < 3; i++) row.insertCell().textContent = '–';
