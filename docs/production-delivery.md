@@ -61,7 +61,7 @@ The origin defaults to shared-cache `no-store`. Only the canonical root
 and `/replays.html` opt into the dedicated Cloudflare Worker. It uses
 separate keys and checks the corresponding `X-ScummBench-Page` marker
 (`public-results-v1` or `public-replays-v1`). It caches the public HTML for
-up to five minutes for anonymous GETs without a query, cookies, credentials
+up to 24 hours for anonymous GETs without a query, cookies, credentials
 or range headers. Browsers revalidate. The feed updates independently.
 Run, game, slide and live links, framework requests, build identity and
 the results fallback bypass this cache. Replay data loads independently.
