@@ -7,13 +7,20 @@ function svg(tag, attrs) {
   return node;
 }
 
-// Only the endpoints are recorded. Ease into each target shortly before
-// its step, leaving the pointer still during the rest of a long wait.
-export function cursorTrack(rows, width, height, gaps = []) {
+// A dispatch track is authoritative even when empty. Only legacy recordings
+// need inferred button lifetimes and synthetic drag endpoints.
+export function cursorTrack(rows, width, height, gaps = [], pointer) {
   const points = [], presses = [];
   const inside = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x < width && y >= 0 && y < height;
   let held = 0;
-  for (const [i, row] of rows.entries()) {
+  if (pointer) {
+    for (const { at, x, y, buttons } of pointer) {
+      if (!inside(x, y)) continue;
+      if (buttons & ~held) presses.push({ at, x, y });
+      points.push({ at, x, y, held: buttons });
+      held = buttons;
+    }
+  } else for (const [i, row] of rows.entries()) {
     const { type, from_x, from_y, seekAt: at, state, variant } = row;
     if (!['click', 'move', 'mouse', 'drag'].includes(type) ||
         !['done', 'replayed', 'submitted'].includes(state)) continue;
@@ -53,7 +60,9 @@ export function cursorTrack(rows, width, height, gaps = []) {
   for (let i = 1; i < points.length; i++) {
     const p = points[i - 1], q = points[i];
     const distance = Math.hypot((q.x - p.x) / width, (q.y - p.y) / height);
-    const travel = Math.min(340, 140 + 240 * distance);
+    // Never stretch a recorded drag across its initial hold. Smooth only
+    // the short interval between consecutive dispatched moves.
+    const travel = pointer && p.held ? 16 : Math.min(340, 140 + 240 * distance);
     const rest = Math.min(p.until ?? p.at, p.at + (q.at - p.at) * 0.7);
     q.start = q.dragEnd ? p.at : Math.max(rest, q.at - travel);
   }
@@ -114,7 +123,7 @@ export function replayCursor(layer, video, replay) {
       source = r;
       width = video.videoWidth;
       height = video.videoHeight;
-      track = cursorTrack(r.actions, width, height, r.gaps);
+      track = cursorTrack(r.actions, width, height, r.gaps, r.pointer);
     }
     const pos = track(r.offset + video.currentTime * 1000, motion.matches);
     layer.hidden = !pos;

@@ -48,6 +48,9 @@ export function headlessLive(directory, agent, run, reclaim = false, menuButton)
       if (!Number.isSafeInteger(end) || end < now || next < earliest || end - now > 60000 ||
           (!last && end !== 0)) return recorder.fail();
       now = end;
+      // Journal the dispatches before their video becomes available, even
+      // if later gestures in this turn are still executing.
+      if (frame.pointer && (!last || frame.pointer.length)) recorder.pointer(frame.pointer);
       last = frame.png;
       while (next < end && !recorder.failed) {
         const times = [];

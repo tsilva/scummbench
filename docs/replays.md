@@ -23,8 +23,9 @@ observations cannot be converted into continuous recordings.
    expands and fades at the press location, twice for a double-click.
    With reduced motion the ring fades in place. Holds and drags keep
    the button dark until release.
-   Raw mouse events show all held buttons together. High-level gestures
-   use estimated press timing. The action list identifies menu holds and
+   New headless recordings use the mouse movements and button changes
+   dispatched by the engine, including during drags. Older recordings without
+   this data estimate press timing. The action list identifies menu holds and
    drags even when the button is unknown. Motion between positions
    is inferred. The cursor follows video time on seeks and speed changes. With
    reduced motion enabled, it steps directly to each target. The list shows
@@ -196,6 +197,15 @@ sanitized actions and receipt times, milestones, token counts and estimated
 USD. Times are milliseconds from run start. Playback begins at the first
 available frame. Unknown metrics stay unknown. Checksums support integrity
 checks, not participant attestation.
+
+The optional `pointer` array contains ordered snapshots of dispatched mouse
+events. Each has game time `at` in milliseconds on the video timeline,
+screenshot coordinates `x` and `y`, and the resulting `buttons` mask
+(left 1, right 2, middle 4). Equal times retain dispatch order. An empty
+array means no mouse input yet. With this field present the viewer ignores
+gesture estimates, even for a turn still in progress. Live indexes include
+the preceding state for late joins. Update both the dashboard and the
+separately installed publisher before enabling this backbone capability.
 
 The optional click field `variant` identifies `right`, `middle`, `double`,
 `long` or `menu`. A plain click defaults to left. Double-clicks and holds

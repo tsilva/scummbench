@@ -36,9 +36,19 @@ export function catalog(list) {
 }
 export function validateReplay(r) { return validateTimeline(r, 0); }
 function validateTimeline(r, base) {
-  check(fields(r, [...summaryKeys, 'schema', 'offset', 'actions', 'points', 'usage', 'gaps', 'idle']) && r.schema === 1);
+  check(fields(r, [...summaryKeys, 'schema', 'offset', 'actions', 'points', 'usage', 'gaps', 'idle', 'pointer']) && r.schema === 1);
   validateSummary(r);
   check(count(r.offset) && r.offset < r.duration);
+  if ('pointer' in r) {
+    check(Array.isArray(r.pointer));
+    let last = r.offset;
+    for (const event of r.pointer) {
+      check(fields(event, ['at', 'x', 'y', 'buttons']) && count(event.at) && event.at >= last && event.at < r.duration
+        && count(event.x) && event.x <= 32767 && count(event.y) && event.y <= 32767
+        && count(event.buttons) && event.buttons <= 7);
+      last = event.at;
+    }
+  }
   for (const list of [r.actions, r.points, r.usage]) {
     check(Array.isArray(list));
     for (const [i, row] of list.entries()) {

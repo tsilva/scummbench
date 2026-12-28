@@ -48,7 +48,7 @@ async function play(pool, game, directory, { agent, turns, responseMs, warmup, s
       const content = [{ type: 'image', mimeType: 'image/png', data: Buffer.from(frame.png).toString('base64') }];
       const [image] = await archiveContent(content, directory);
       frames.push({ tick: frame.tick, sha256: image.sha256 });
-      await record({ type: 'observation', tick: frame.tick, image, capture_ms: frame.captureMs,
+      await record({ type: 'observation', tick: frame.tick, image, capture_ms: frame.captureMs, pointer: frame.pointer,
         ...(frame.blocks?.length && { blocks: frame.blocks }) });
       if (frame.blocks?.length) {
         result.recording_blocks = (result.recording_blocks ?? 0) + frame.blocks.length;

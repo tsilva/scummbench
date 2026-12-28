@@ -9,7 +9,7 @@ import { boundedFile, digest, requireThat } from './contracts.js';
 import { SetupError } from './local-run.js';
 import { cleanEnv, commandArguments } from './process.js';
 import { timeline } from './replay.js';
-import { maxIndex, runId, validateStream } from '../web/replay-model.js';
+import { maxIndex, runId, through, validateStream } from '../web/replay-model.js';
 
 // Consume complete boxes only. An active writer may be halfway through
 // either the size header or the payload when we reach the end of the file.
@@ -49,6 +49,13 @@ function manifest({ clock, ...replay }, init, size, hashes, previous) {
   const stream = { start, chunks: hashes.slice(start), previous, updated, base, ...(clock && { clock }) };
   const recent = rows => finished ? rows : rows.filter((row, i) => (rows[i + 1]?.at ?? Infinity) >= duration - 24000);
   const ranges = rows => finished ? rows : rows.filter(row => row[1] >= duration - 24000);
+  // Keep the state preceding the window, including any ripple still
+  // visible at its start. Never split events sharing a timestamp.
+  const pointer = replay.pointer;
+  if (!finished && pointer) {
+    const seed = pointer[through(pointer, replay.offset + start * 3000 - 301) - 1];
+    if (seed) replay.pointer = pointer.slice(through(pointer, seed.at - 1));
+  }
   return Buffer.from(JSON.stringify(validateStream({ ...replay, size, video: digest(init), stream,
     actions: actions.slice(base), points: recent(points), usage: recent(usage), gaps: ranges(gaps), idle: ranges(idle) })));
 }

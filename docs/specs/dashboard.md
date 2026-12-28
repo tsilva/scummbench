@@ -76,7 +76,10 @@ with elapsed times and accessible receipt emoji. Load action rows as they approa
 the visible area and keep rendering work bounded as runs grow.
 
 In the replay player, including public broadcasts, show one cursor during
-playback. Interpolate quick movements between recorded positions, arriving
+playback. For new headless recordings, preserve each dispatched mouse move,
+press and release on the engine clock. Rewinding into a gesture restores
+the recorded button state. Keep estimated cues for older recordings.
+Interpolate quick movements between recorded positions, arriving
 at the action time. Place a compact white mouse with black outlines
 beside the arrow. Darken only the pressed buttons, including the wheel
 for middle clicks. Show a brief ripple at the point of each press,

@@ -3,6 +3,31 @@ import assert from 'node:assert/strict';
 import { actionLog, completedSteps, description, timedActions, watchView } from '../web/watch.js';
 import { actionOverlay, actionPlan, replayCursor, cursorTrack } from '../web/action-overlay.js';
 
+test('engine events replace guessed gestures, including during a rewind into a hold or drag', () => {
+  const rows = [{ type: 'click', variant: 'double', seekAt: 0, x: 30, y: 30, state: 'submitted' }];
+  const pointer = [
+    [10, 0, 0], [42, 0, 1], [116, 0, 0], [170, 0, 1], [248, 0, 0],
+    [401, 0, 2], [551, 20, 2], [567, 40, 2], [698, 40, 0],
+    [710, 40, 1], [710, 40, 5], [1315, 40, 0],
+  ].map(([at, x, buttons]) => ({ at, x, y: 30, buttons }));
+  assert.equal(cursorTrack(rows, 100, 100, [], [])(100), null);
+  const sample = cursorTrack(rows, 100, 100, [], pointer);
+  assert.equal(sample(41).buttons, 0);
+  assert.equal(sample(42).ripple.phase, 0);
+  assert.equal(sample(116).buttons, 0);
+  assert.equal(sample(170).ripple.phase, 0);
+  assert.equal(sample(248).buttons, 0);
+  assert.equal(sample(500).x, 0);
+  assert.equal(sample(551).x, 20);
+  assert.equal(sample(567).x, 40);
+  assert.equal(sample(698).buttons, 0);
+  assert.equal(sample(1315).buttons, 0);
+  assert.equal(sample(1200).buttons, 5);
+  assert.deepEqual(sample(559), { x: 30, y: 30, buttons: 2, ripple: { x: 0, y: 30, phase: 158 / 300 } });
+  assert.equal(sample(559, true).x, 20);
+  assert.equal(sample(169).buttons, 0);
+});
+
 test('the replay pointer glides just before a step, lands on its timestamp and rewinds exactly', () => {
   const rows = timedActions([
     { type: 'move', n: 1, turn: 1, x: 0, y: 0, at: 100, stepMs: 0, received: 1500, state: 'done' },

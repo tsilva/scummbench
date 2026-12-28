@@ -78,6 +78,17 @@ test('headless timelines use virtual time and reject invalid clocks and unpaired
   assert.throws(() => headlessTimeline(entry, trace, events('../../secret')));
 });
 
+test('reconstructed video adds opening warmup exactly once to dispatch times', () => {
+  const rows = events(digest('test'));
+  rows[0].pointer = [];
+  rows[0].tick = 2;
+  rows[4].tick = 3;
+  const point = { at: 75, x: 20, y: 40, buttons: 2 };
+  rows.splice(4, 0, { type: 'checkpoint', pointer: [{ ...point, private: 'secret' }] });
+  const clock = { ...trace, tick: 3, checks: [[1, 100], [2, 300], [3, 600]] };
+  assert.deepEqual(headlessTimeline({ target: 'sky' }, clock, rows).pointer, [{ ...point, at: 275 }]);
+});
+
 test('headless replay preserves drag and double-click buttons', () => {
   const rows = events(digest('test'));
   rows[2].decision.actions = [

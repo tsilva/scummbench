@@ -84,7 +84,8 @@ export async function actionLog(directory, run, usage, live, resume = false) {
   async function checkpoint(frame, visible, states, stoppedMs, timing) {
     const [image] = await archiveContent([{ type: 'image', mimeType: 'image/png',
       data: Buffer.from(frame.png).toString('base64') }], directory);
-    await append({ type: 'observation', tick: frame.tick, image, ...(!index.length && { fixture: frame.fixture, opening: proof(frame, null, true) }) });
+    await append({ type: 'observation', tick: frame.tick, image,
+      ...(!index.length && { fixture: frame.fixture, opening: proof(frame, null, true), pointer: frame.pointer }) });
     live.progress(frame.story);
     live.observe(visible.png, states, stoppedMs, timing);
   }
@@ -156,6 +157,7 @@ export async function actionLog(directory, run, usage, live, resume = false) {
       } else if (row.type === 'checkpoint') {
         check(pending && row.turn === pending.turn && row.n === pending.first + pending.completed && stoppedMs == null);
         const advanced = await driver.step(pending.completed, shots, pending.actions[pending.completed].duration);
+        if (row.pointer) check(advanced && JSON.stringify(row.pointer) === JSON.stringify(driver.frame.pointer));
         check(JSON.stringify(row.proof) === JSON.stringify(proof(driver.frame, driver.overlay, advanced)));
         if (driver.frame.history) pending.ends.push(driver.frame.history.now_ms);
         if (driver.frame.stop?.interrupted) stoppedMs = driver.frame.stop.elapsed_ms;
@@ -240,7 +242,8 @@ export async function actionLog(directory, run, usage, live, resume = false) {
     async confirm(frame, overlay, advanced) {
       requireThat(pending.completed < pending.actions.length, 'Unexpected gesture confirmation');
       const n = pending.first + pending.completed;
-      await append({ type: 'checkpoint', turn: pending.turn, n, proof: proof(frame, overlay, advanced) });
+      await append({ type: 'checkpoint', turn: pending.turn, n, proof: proof(frame, overlay, advanced),
+        ...(advanced && frame.pointer?.length && { pointer: frame.pointer }) });
       if (frame.history) pending.ends.push(frame.history.now_ms);
       if (!frame.stop?.interrupted) { pending.completed++; confirmed = n; }
     },

@@ -138,7 +138,10 @@ export function extendStream(old, next) {
   const recent = (before, after) => before.filter((row, i) =>
     (before[i + 1]?.at ?? Infinity) >= at && row.at < (after[0]?.at ?? Infinity)).concat(after);
   const ranges = (before, after) => before.filter(([a, b]) => b >= at && a < (after[0]?.[0] ?? Infinity)).concat(after);
+  const pointer = next.pointer && (old.pointer ?? []).slice(0,
+    through(old.pointer ?? [], (next.pointer[0]?.at ?? Infinity) - 1)).concat(next.pointer);
   return { ...next, stream: { ...next.stream, start, chunks, base: next.stream.base - prior.length },
+    ...(pointer && { pointer }),
     actions: prior.concat(next.actions), points: recent(old.points, next.points), usage: recent(old.usage, next.usage),
     idle: ranges(old.idle, next.idle), gaps: ranges(old.gaps, next.gaps) };
 }

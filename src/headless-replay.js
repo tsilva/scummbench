@@ -22,9 +22,17 @@ export function headlessTimeline(entry, recording, trajectory) {
     && checks.every((row, i) => row[0] === i + 1 && Number.isSafeInteger(row[1]) && (!i || row[1] >= checks[i - 1][1]))
     && checks.at(-1)[1] - checks[0][1] === elapsed, 'Invalid engine clock');
   const frames = [], actions = [], points = [];
+  let pointer;
   const schedule = headlessSchedule();
   let batch, states, stoppedMs, ended = false, journal = false, turn = 0;
   for (const row of trajectory) {
+    // Engine history starts at the opening observation. The reconstructed
+    // video also includes the warmup ticks before that observation.
+    if (row.type === 'observation' && !frames.length && row.pointer) pointer = [];
+    if (pointer && row.pointer) {
+      for (const { at, x, y, buttons } of row.pointer)
+        pointer.push({ at: at + (frames[0]?.at ?? checks[row.tick - 1][1] - checks[0][1]), x, y, buttons });
+    }
     if (row.type === 'clock') requireThat(row.elapsed === elapsed && !batch, 'Inconsistent game time');
     if (row.type === 'submission') {
       requireThat(!ended && !batch && frames.length && (journal || !turn) && row.turn === turn + 1 && row.first === actions.length + 1
@@ -93,7 +101,7 @@ export function headlessTimeline(entry, recording, trajectory) {
   requireThat(!batch && frames.at(-1)?.tick === tick && (entry.actions == null || actions.length === entry.actions),
     'Incomplete headless trace');
   requireThat(points.length === (entry.points?.length ?? 0), 'Progress beyond recording');
-  return { frames, actions, points, duration: (Math.ceil(elapsed / frameMs) + 1) * frameMs };
+  return { frames, actions, points, ...(pointer && { pointer }), duration: (Math.ceil(elapsed / frameMs) + 1) * frameMs };
 }
 
 async function* observations(directory, frames, duration) {
@@ -182,7 +190,7 @@ export async function renderHeadless(entry) {
   };
   if (await cached('engine')) return { file: file('engine'), mode: 'engine' };
   const recording = JSON.parse(trace);
-  const { actions, frames, duration, points } = headlessTimeline(entry, recording, events.toString().trim().split('\n').map(JSON.parse));
+  const { actions, frames, duration, points, pointer } = headlessTimeline(entry, recording, events.toString().trim().split('\n').map(JSON.parse));
   const engine = await engineFor(target).catch(() => null);
   const temp = await mkdtemp(path.join(directory, '.render-'));
   try {
@@ -203,7 +211,7 @@ export async function renderHeadless(entry) {
     }
     const agent = entry.agent.replaceAll(' ', '-');
     const replay = { schema: 1, id, game, started, agent, version: null,
-      offset: 0, duration, finished: true, actions, points, usage: [], gaps: [], idle: [] };
+      offset: 0, duration, finished: true, actions, points, ...(pointer && { pointer }), usage: [], gaps: [], idle: [] };
     await packageReplay(video, replay, path.join(temp, 'package'), file(mode));
     return { file: file(mode), mode };
   } finally { await rm(temp, { recursive: true, force: true }); }

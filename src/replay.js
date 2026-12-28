@@ -74,11 +74,18 @@ export async function timeline(dir, frames, final, broadcast = false) {
   const offset = events.find(e => e.video != null)?.video;
   const duration = offset + frames * frameMs;
   const actions = [], points = [], usage = [], gaps = [], idle = [];
+  let pointer;
   const sealed = events.at(-1)?.closed === frames;
   const finished = (!!final || broadcast) && sealed;
   if (finished && final) requireThat(final.run_id === id && (final.game_id ?? final.game) === game
     && final.started_at === started, 'Run mismatch');
   for (const e of events) {
+    if (e.pointer) {
+      pointer ??= [];
+      for (const { at, x, y, buttons } of e.pointer)
+        if (at < duration) pointer.push({ at, x, y, buttons });
+      continue;
+    }
     if (e.idle) {
       if (e.idle[0] < duration) idle.push([e.idle[0], Math.min(e.idle[1], duration)]);
       continue;
@@ -110,7 +117,7 @@ export async function timeline(dir, frames, final, broadcast = false) {
   const label = s => typeof s === 'string' && /^[a-zA-Z0-9_.+-]{1,120}$/.test(s) ? s : null;
   return { schema: 1, id, game, started, agent: label(meta.agent) ?? 'Agent', version: label(meta.version),
     ...(broadcast && meta.clock === 'game' && { clock: 'game' }),
-    offset, duration, finished, actions, points, usage, gaps, idle };
+    offset, duration, finished, actions, points, usage, gaps, idle, ...(pointer && { pointer }) };
 }
 
 // A portable file is a bounded, hashed JSON index followed by a seekable MP4.

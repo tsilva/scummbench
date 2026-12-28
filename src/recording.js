@@ -111,6 +111,9 @@ export function recording(directory, identity, gameTime) {
       timer.unref();
       tick();
     },
+    pointer(events) {
+      append({ pointer: events.map(({ at, x, y, buttons }) => ({ at, x, y, buttons })) });
+    },
     submit(rows) {
       for (const { timestamp, state, ...action } of rows) append({ at: offset(timestamp), action });
     },

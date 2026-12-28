@@ -36,6 +36,13 @@ const fixture = { schema: 1, id: randomUUID(), game: 'queen', agent: 'tester', v
   usage: [{ at: 450, cost: 0.02, tokens: [100, 10, 4] }, { at: 500, cost: null, tokens: null }],
   gaps: [], idle: [] };
 
+test('pointer projection admits ordered button transitions and rejects private or malformed data', () => {
+  const event = { at: 100, x: 12, y: 34, buttons: 5 };
+  validateReplay({ ...fixture, pointer: [event, { ...event, buttons: 0 }] });
+  for (const change of [{ at: 99 }, { at: 1000 }, { buttons: 8 }, { x: -1 }, { y: 1.5 }, { key: 'secret' }])
+    assert.throws(() => validateReplay({ ...fixture, pointer: [event, { ...event, ...change }] }));
+});
+
 test('only allowlisted click variants can enter a replay', () => {
   const replay = action => ({ ...fixture, actions: [{ ...fixture.actions[0], ...action }] });
   for (const variant of ['right', 'middle', 'double', 'long', 'menu']) {

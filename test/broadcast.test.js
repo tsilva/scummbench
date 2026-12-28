@@ -70,12 +70,13 @@ test('headless live capture publishes before stop, excludes key text and seals t
       sampled.push(...times);
       return times.map(ms => ({ ms, png: ms % 250 ? bright : png }));
     } };
-    const capture = now_ms => live.capture(session, { png, history: { now_ms, earliest_ms: 0 } });
+    const pointer = [{ at: 2950, x: 15, y: 40, buttons: 1 }, { at: 3120, x: 35, y: 40, buttons: 0 }];
+    const capture = (now_ms, events = []) => live.capture(session, { png, history: { now_ms, earliest_ms: 0 }, pointer: events });
     await capture(0);
     live.observe(png);
     live.submit([{ type: 'key', key: 'secret', duration: 130 }, { type: 'wait', ms: 7500, duration: 7500 }], 0, 1);
     await capture(178);
-    await capture(7678);
+    await capture(7678, pointer.map(event => ({ ...event, extra: 'secret' })));
     live.observe(png, ['executed', 'executed'], undefined, { action_end_ms: [178, 7678] });
     live.progress({ points: [{ progress: 5 }] });
     await delay(500);
@@ -88,6 +89,7 @@ test('headless live capture publishes before stop, excludes key text and seals t
       assert.equal((await publishReplay(file, send)).unchanged, true);
       const [row] = await publishedReplays(request);
       if (!stopped) {
+        assert.deepEqual((await openPublished(row, request)).replay.pointer, pointer.slice(0, 1));
         assert.ok(broadcasting(row));
         await delay(400);
         live.submit([{ type: 'wait', ms: 250, duration: 250 }], 2, 2);
@@ -101,6 +103,7 @@ test('headless live capture publishes before stop, excludes key text and seals t
     const [row] = await publishedReplays(request);
     const { replay } = await openPublished(row, request);
     assert.ok(row.finished);
+    assert.deepEqual(replay.pointer, pointer);
     assert.equal(replay.stream.clock, 'game');
     assert.equal(replay.offset, 0);
     assert.equal(replay.duration, 65 * 125);

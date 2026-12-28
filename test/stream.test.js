@@ -86,6 +86,9 @@ test('rolling updates retain paused video, receipts and timeline until the viewe
     points: [{ at: start * 3000 + 1000, progress: start }], usage: [], gaps: [], idle: [[1000, start * 3000 + 7000]],
   });
   const first = part(4, 40);
+  const pointer = [[13000, 0], [24990, 1], [24990, 3], [25100, 0]].map(([at, buttons]) => ({ at, x: 5, y: 1, buttons }));
+  assert.deepEqual(extendStream({ ...first, pointer: pointer.slice(0, 3) },
+    { ...part(8, 80), pointer: pointer.slice(1) }).pointer, pointer);
   first.actions[79].state = 'submitted';
   let timeline = first;
   for (let i = 8; i <= 28; i += 4) {
