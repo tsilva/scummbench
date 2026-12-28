@@ -431,6 +431,7 @@ export function watchView(game, run, { detail, replay = false }) {
     state.append(status, time);
     stats.append(state, metrics);
     stats.append(bar);
+    if (replay) activity.append(stats);
     activity.append(activityViews(log, milestones, signal), signal, log, milestones);
     main.append(screen, activity);
     root.append(main);

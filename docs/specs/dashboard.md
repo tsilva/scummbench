@@ -55,14 +55,22 @@ start a replay to recompute milestones.
 
 A focused viewer can scrub buffered frames while live updates continue and return
 to the latest frame. Keep the action list and metrics synchronized with playback.
-Show run statistics and a link back to the game's runs in the banner.
-On the replay page, including public live broadcasts, show the full run ID
-as the heading and the agent and date as plain text. Place Play before the
-scrubber and both action step buttons immediately after it.
+In the local live spectator, show run statistics and a link back to the
+game's runs in the banner.
+
+For recordings and public broadcasts, use the game artwork as the backdrop
+and keep Back to runs above the player. Preserve the picture's aspect ratio
+and align the cursor and action diagrams to the visible video. Place the game
+title on the VHS cassette below the screen. Put the scrubber, Play, previous
+and next action, and speed selector on the deck in that order. The ∞ mode
+plays at 1× and skips recorded idle intervals. Keep the deck counter in sync
+with playback and scrub previews. Put live status, time, full-width metrics,
+progress bar, actions and milestones in one translucent sidebar. Pulse the
+live dot only during an active broadcast and keep it static for reduced motion.
 
 Public Live lists only explicitly published broadcasts with a recent media
 timestamp. Refresh discovery while the page is visible. Join near the live
-edge, decoding from the previous keyframe. Offer Go live and allow seeking
+edge, decoding from the previous keyframe. Allow seeking
 back to the first recorded frame even for late joins. Load earlier video,
 actions and pointer state on demand without waiting for finalization.
 Freeze the slider bounds while dragging, preview the selected
@@ -70,7 +78,7 @@ time and seek once on release. Keep keyboard seeks immediate. New chunks must no
 pull a playing thumb backwards at normal speed. Preserve paused and rewound
 positions as new chunks arrive. Start at 1× and let faster broadcasts
 move ahead. Preserve the selected speed even if playback catches up naturally.
-Only Go live or dragging to the maximum follows the live edge at the fastest
+Only seeking to the maximum follows the live edge at the fastest
 supported speed. Keep the thumb at the maximum while following. Restore the
 selected speed when rewinding or after finalization. Indicate
 sustained waits for playable frames inside the picture. Keep the indicator

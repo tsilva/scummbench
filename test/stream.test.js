@@ -2,7 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digest } from '../src/contracts.js';
 import { mediaPart, publishedReplays, replayBase } from '../web/replay-model.js';
-import { appendPlan, bindScrubber, extendStream, gapRecovery, livePlayback, liveRangeEnd, preloader, recoverStream, rewindHistory, watchBuffering, windowFor } from '../web/stream.js';
+import { appendPlan, bindScrubber, extendStream, gapRecovery, livePlayback, liveRangeEnd, playStream, preloader, recoverStream, rewindHistory, watchBuffering, windowFor } from '../web/stream.js';
+
+test('only active broadcasts signal live in the header', t => {
+  // A browser without Media Source also exercises the transition to an error.
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else delete globalThis.window;
+  });
+  globalThis.window = {};
+  for (const [finished, age, expected] of [[false, 0, true], [false, 21000, false], [true, 0, false]]) {
+    const states = [];
+    playStream({}, { finished, stream: { updated: Date.now() - age } },
+      (_, message, live) => states.push(live), {});
+    assert.deepEqual(states, [expected, false]);
+  }
+});
 
 test('replay prefetch follows speed, stays bounded and respects live keyframes', () => {
   const replay = { stream: { start: 0, chunks: Array(500) } };
@@ -410,4 +426,46 @@ test('only an explicit live jump follows at maximum speed, and rewind restores t
   assert.equal(livePlayback(video, r).following, false);
   assert.equal(livePlayback(video, r).startAt, null);
   assert.equal(video.playbackRate, 1);
+});
+
+test('infinity skips marked idle time at 1× and resumes after live follow', () => {
+  const replay = { offset: 0, duration: 30000, stream: { start: 0 } };
+  const video = { currentTime: 3 };
+  const mode = livePlayback(video, replay);
+  const target = () => mode.idleTarget(3000, [[1000, 10000]]);
+  assert.equal(target(), undefined);
+  mode.choose(8);
+  mode.choose('idle');
+  assert.equal(video.playbackRate, 1);
+  assert.equal(target(), 9500);
+  assert.equal(mode.idleTarget(3000, []), undefined);
+  for (const at of [1000, 2000, 9500, 11000]) {
+    assert.equal(mode.idleTarget(at, [[1000, 10000]]), undefined);
+  }
+  for (const flag of ['paused', 'seeking']) {
+    video[flag] = true;
+    assert.equal(target(), undefined);
+    video[flag] = false;
+  }
+  mode.join(replay);
+  assert.equal(video.playbackRate, 16);
+  assert.equal(target(), undefined);
+  mode.leave();
+  assert.equal(video.playbackRate, 1);
+  assert.equal(target(), 9500);
+  mode.choose(1);
+  assert.equal(target(), undefined);
+});
+
+test('a click or End key on an already full scrubber can still follow live', () => {
+  const slider = { value: '8000', max: '8000', setPointerCapture() {} };
+  const seeks = [];
+  bindScrubber(slider, at => seeks.push(at), () => {});
+  const pointer = { pointerId: 7, isPrimary: true, button: 0 };
+  slider.onpointerdown(pointer);
+  slider.onpointerup({ ...pointer, type: 'pointerup' });
+  slider.onlostpointercapture(pointer);
+  assert.deepEqual(seeks, [8000]);
+  slider.onkeydown({ key: 'End', preventDefault() {} });
+  assert.deepEqual(seeks, [8000, 8000]);
 });

@@ -22,7 +22,7 @@ export function livePlayback(video, initial) {
     : null;
   let following = false, selected = 1;
   function apply() {
-    const rate = following ? playbackRates.at(-1) : selected;
+    const rate = following ? playbackRates.at(-1) : selected === 'idle' ? 1 : selected;
     if (video.defaultPlaybackRate !== rate) video.defaultPlaybackRate = rate;
     if (video.playbackRate !== rate) video.playbackRate = rate;
   }
@@ -37,7 +37,12 @@ export function livePlayback(video, initial) {
     },
     get following() { return following; },
     get selected() { return selected; },
-    choose(rate) { selected = rate; apply(); },
+    choose(mode) { selected = mode; apply(); },
+    idleTarget(at, ranges) {
+      if (following || selected !== 'idle' || video.paused || video.seeking) return;
+      const span = ranges.find(([start, end]) => start + 1000 < at && at < end - 500);
+      if (span) return span[1] - 500;
+    },
     leave() { startAt = null; following = false; apply(); },
     join(replay) {
       startAt = null;
@@ -67,6 +72,12 @@ export function bindScrubber(slider, seek, render) {
     slider.setPointerCapture(event.pointerId);
     pointer = event.pointerId;
   };
+  slider.onkeydown = event => {
+    if (event.key === 'End' && pointer == null && slider.value === slider.max) {
+      event.preventDefault();
+      seek(Number(slider.max));
+    }
+  };
   slider.oninput = () => {
     if (pointer == null) return seek(Number(slider.value));
     target = Number(slider.value);
@@ -74,7 +85,8 @@ export function bindScrubber(slider, seek, render) {
   };
   slider.onpointercancel = slider.onlostpointercapture = slider.onpointerup = event => {
     if (event.pointerId !== pointer) return;
-    const position = target;
+    // A click at the maximum may produce no input event if already caught up.
+    const position = target ?? (event.type === 'pointerup' && slider.value === slider.max ? Number(slider.max) : null);
     pointer = target = undefined;
     if (position == null || event.type === 'pointercancel') render();
     else seek(position);
@@ -358,12 +370,15 @@ export function playStream(video, initial, display, playback) {
   let pending, lastAppended, shown = initial;
   const select = rewindHistory(initial);
   let lookup = new AbortController();
-  const label = () => r.finished ? 'Unverified replay' : broadcasting({ updated: r.stream.updated })
-    ? 'Live · Unverified' : 'Stream paused · Waiting for updates';
-  display(r, label());
+  function show(view, error) {
+    const live = !error && !r.finished && broadcasting({ updated: r.stream.updated });
+    const label = r.finished ? 'Unverified replay' : live ? 'Live · Unverified' : 'Stream paused · Waiting for updates';
+    display(view, error ?? label, live);
+  }
+  show(r);
   const Source = window.MediaSource ?? window.ManagedMediaSource;
   if (!Source) {
-    display(null, 'This browser needs Media Source support for streamed video.');
+    show(null, 'This browser needs Media Source support for streamed video.');
     return () => {};
   }
   const source = new Source();
@@ -408,7 +423,7 @@ export function playStream(video, initial, display, playback) {
     if (stopped || !view || r !== latest) return true;
     if (view !== shown) {
       shown = view;
-      display(view, label());
+      show(view);
     }
     const { chunks } = view.stream;
     const rate = video.paused && playback.startAt == null ? 0 : video.playbackRate;
@@ -416,7 +431,7 @@ export function playStream(video, initial, display, playback) {
     const { tokens, together, part } = appendPlan(view, buffer?.buffered ?? { length: 0 }, first, last, lastAppended);
     if (!buffer) tokens.unshift(r.video);
     const head = preload(tokens, buffer ? together : 1);
-    display(null, head?.failures && !head.bytes ? 'Retrying video download…' : label());
+    show(null, head?.failures && !head.bytes ? 'Retrying video download…' : undefined);
     if (!buffer && head?.bytes) {
       const init = head.bytes;
       const bytes = new Uint8Array(init);
@@ -485,7 +500,7 @@ export function playStream(video, initial, display, playback) {
     }, () => {
       busy = false;
       if (stopped) return;
-      display(null, 'Waiting for video · Retrying…');
+      show(null, 'Waiting for video · Retrying…');
       timer = setTimeout(wake, 1000);
     });
   }

@@ -473,3 +473,14 @@ test('overlays use the recorded outcome at step time, scale with the frame and c
   replay(row, null, 0, 0);
   assert.equal(layer.children.length, 0);
 });
+
+test('the replay sidebar groups the session, metrics and progress with the action log', t => {
+  viewer(t);
+  const view = watchView({ label: 'Game' }, {}, { detail: true, replay: true });
+  const [screen, activity] = view.root.children[0].children;
+  assert.equal(screen, view.screen);
+  assert.equal(activity.children[0], view.stats);
+  assert.deepEqual(view.stats.children.map(el => el.className), ['watch-session', 'watch-metrics', 'watch-progress']);
+  assert.ok(activity.children.includes(view.log));
+  assert.ok(activity.children.includes(view.milestones));
+});

@@ -74,6 +74,28 @@
       <div id="playback"></div>
     </div>
   </main>
+  <template id="vhs-deck">
+    <div class="deck">
+      <div class="deck-face" aria-hidden="true">
+        <div class="cassette"><span class="tape-label"></span></div>
+        <span class="hi-fi">VHS Hi-Fi</span>
+        <div class="vents"></div>
+        <div class="counter">
+          <svg viewBox="0 0 110 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path class="transport"/>
+            <g class="digits"/>
+          </svg>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="tape-position"><input type="range" step="1" aria-label="Playback position"></div>
+        <button class="play"></button>
+        <button class="step previous"></button>
+        <button class="step next"></button>
+        <select aria-label="Playback speed"></select>
+      </div>
+    </div>
+  </template>
   <dialog id="about-dialog" aria-label="About replays">
     <div class="dialog-heading"><h2>ScummBench replays</h2><form method="dialog"><button class="text-button">Close</button></form></div>
     <p>Watch a recording alongside the actions and progress reported by the player. Recordings do not establish an official score. Files opened on this device stay here.</p>

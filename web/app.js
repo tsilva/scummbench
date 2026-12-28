@@ -1,5 +1,5 @@
 import { validateResults, selectBenchmark, actionsToFinish, shortDate } from './results-model.js';
-import { ProgressChart, gameAttempts, fullGameAttempts, followAttempt, compareRuns, publishedSeries, tableCost, tokenLabel, usd } from './chart.js';
+import { ProgressChart, gameAttempts, fullGameAttempts, followAttempt, compareRuns, publishedSeries, runSuffix, tableCost, tokenLabel, usd } from './chart.js';
 import { local as isLocal, gameHeader, gameUrl, mountLibrary, recordings } from './library.js';
 import { LiveResults } from './live-results.js';
 
@@ -190,8 +190,8 @@ function renderAttempts(attempts, charted) {
       row.onpointerleave = name.onblur = () => chart.highlight(null);
     }
     cell.append(name);
-    const id = (run?.id ?? recording.id).replace(/^archive-/, '').slice(0, 8);
-    if (!label.includes(id)) cell.append(Object.assign(document.createElement('small'), { textContent: ' #' + id }));
+    const suffix = runSuffix(label, run?.id ?? recording.id);
+    if (suffix) cell.append(Object.assign(document.createElement('small'), { textContent: suffix }));
     const date = row.insertCell();
     date.textContent = timestamp.length === 10 ? timestamp : new Date(timestamp).toISOString().slice(0, 19).replace('T', ' ');
     const progress = evidence.points?.at(-1)?.progress ?? evidence.progress_percent;

@@ -6,10 +6,16 @@ import { summary } from '../web/replay-model.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { validateResults, selectBenchmark, stepVertices, actionsToFinish } from '../web/results-model.js';
-import { chartGeometry, budgetGrid, compareRuns, metrics, reading, tableCost, tokenLabel, publishedSeries, replaySeries, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
+import { chartGeometry, budgetGrid, compareRuns, metrics, reading, runSuffix, tableCost, tokenLabel, publishedSeries, replaySeries, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
 import { sampleResults, demoResults } from '../web/sample-data.js';
 
 const fixture = () => structuredClone(sampleResults);
+
+test('run list and replay share a short ID without duplicating an existing label', () => {
+  const id = '12345678-0000-4000-8000-000000000000';
+  assert.equal(runSuffix('Codex', id), ' #12345678');
+  assert.equal(runSuffix('Archived run 12345678', 'archive-' + id), '');
+});
 
 test('one game history merges matching recordings and sorts all versions and live runs by timestamp', () => {
   const first = { id: 'a', date: '2026-01-01', finished_at: '2026-01-01T10:12:30Z' };

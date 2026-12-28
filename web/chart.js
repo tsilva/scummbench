@@ -35,6 +35,10 @@ const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 3,
 });
 export const usd = value => Number.isFinite(value) && value >= 0 ? dollars.format(value) : 'Unknown';
+export function runSuffix(label, runId) {
+  const id = runId.replace(/^archive-/, '').slice(0, 8);
+  return label.includes(id) ? '' : ' #' + id;
+}
 export function tokenLabel(n) {
   if (!Number.isSafeInteger(n) || n < 0) return 'Unknown';
   if (n < 1000) return String(n);

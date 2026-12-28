@@ -32,7 +32,9 @@ observations cannot be converted into continuous recordings.
    when receipts arrived, which can be later than the action itself.
    You can also scrub, change speed or select a milestone. Previous and
    next move between submission times.
-   **Skip idle** appears when there are unchanged scenes over five seconds.
+   Select **∞** on the VHS deck to play at 1× and skip the middle of
+   recorded idle scenes longer than five seconds. When the recording has
+   no idle markers, this behaves like 1×.
    An idle scene can still contain action or usage events.
 
 For a run outside the dashboard stores, use the same exporter from the CLI.
@@ -320,7 +322,7 @@ The player polls the catalog every 2.5 seconds independently of video loading.
 Broadcasts open at 1×, up to six seconds behind the latest frame.
 Faster gameplay can pull ahead. If you catch up, playback waits for new
 frames and resumes at your selected speed.
-Choose **Go live** or drag the scrubber all the way right to follow at 16×.
+Drag the scrubber all the way right to follow at 16×.
 The thumb stays at the right edge while following. Rewind to return to
 your selected speed. Pausing holds your position. A finished replay uses
 the selected speed throughout. The scrubber reaches the first recorded
@@ -329,7 +331,7 @@ has freed older video from memory. Drag to preview the timestamp and release
 to seek once. New chunks do not change the timestamp under the pointer.
 Keyboard seeks remain immediate.
 Pausing or rewinding holds your place as new chunks arrive.
-Press **Play** to continue from there or **Go live** to catch up.
+Press **Play** to continue from there or seek to the end to catch up.
 **Live · Waiting for next action** appears in the corner when you reach
 the last published frame of a live run. The agent may be thinking or
 the next chunk may still be uploading. Playback resumes automatically.
