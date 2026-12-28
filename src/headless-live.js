@@ -30,7 +30,7 @@ export function liveFrames(now = () => performance.now()) {
   };
 }
 
-export function headlessLive(directory, agent, run, reclaim = false) {
+export function headlessLive(directory, agent, run, reclaim = false, menuButton) {
   const frames = liveFrames();
   // The local spectator is a short preview. Record the engine's read-only
   // history separately, on one continuous grid across all turns.
@@ -38,8 +38,8 @@ export function headlessLive(directory, agent, run, reclaim = false) {
   const recorder = !reclaim && process.env.SCUMMBENCH_LIVE_CAPTURE === '1' && process.env.SCUMMBENCH_RECORD !== '0'
     ? recording(directory, { run_id: run.id, game: displayGame(run), started_at: run.started,
       label: agent.replaceAll(' ', '-') }, () => now) : null;
-  const activity = actionFeed();
-  const recorded = recorder && actionFeed(recorder);
+  const activity = actionFeed(undefined, menuButton);
+  const recorded = recorder && actionFeed(recorder, menuButton);
   const gameSchedule = headlessSchedule();
   async function capture(session, frame) {
     if (!recorder || recorder.failed || closing) return;

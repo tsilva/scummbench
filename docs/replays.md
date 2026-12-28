@@ -18,7 +18,16 @@ observations cannot be converted into continuous recordings.
 3. Select an action to pause at its time. The list and image highlight that
    action and every subsequent action in the same turn. Select a
    turn header to pause and restore its full [action diagram](results-page.md).
-   During playback, each turn's path shrinks as steps finish. The list shows
+   During playback, a white mouse icon follows the arrow. Pressed buttons
+   turn dark gray, including the wheel for middle clicks. A white ring
+   expands and fades at the press location, twice for a double-click.
+   With reduced motion the ring fades in place. Holds and drags keep
+   the button dark until release.
+   Raw mouse events show all held buttons together. High-level gestures
+   use estimated press timing. The action list identifies menu holds and
+   drags even when the button is unknown. Motion between positions
+   is inferred. The cursor follows video time on seeks and speed changes. With
+   reduced motion enabled, it steps directly to each target. The list shows
    when receipts arrived, which can be later than the action itself.
    You can also scrub, change speed or select a milestone. Previous and
    next move between submission times.
@@ -189,7 +198,14 @@ available frame. Unknown metrics stay unknown. Checksums support integrity
 checks, not participant attestation.
 
 The optional click field `variant` identifies `right`, `middle`, `double`,
-`long` or `menu`. A click without this field uses the generic pointer.
+`long` or `menu`. A plain click defaults to left. Double-clicks and holds
+can also carry `button` set to `right` or `middle`. A menu preview can carry
+the edition's `left` or `right` button when available. Drags can carry
+`button` set to `left`, `right` or `middle`. Drags and menus without an
+explicit button leave the mouse neutral. Upgrade the viewer and the separate replay
+uploader before publishing recordings with this field. Older validators
+reject unknown fields.
+
 Actions in a batch share a submission time. New indexes include a positive
 `turn` number and can include `stepMs`, the offset from submission to the
 first frame sampled for that action or its scheduled start on the headless

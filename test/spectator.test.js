@@ -136,3 +136,16 @@ test('mouse variants are sanitized before the live feed and recording', () => {
   assert.deepEqual(recorded, feed.recent);
   assert.doesNotMatch(JSON.stringify(recorded), /private|hold_ms|count|mode/);
 });
+
+test('drag buttons and compound clicks retain only allowlisted details', () => {
+  let recorded;
+  const feed = actionFeed({ submit: rows => { recorded = rows; } }, 'right');
+  feed.submit([...[undefined, 'right', 'middle', 'private'].map(button => ({ type: 'drag', button })),
+    { type: 'click', count: 2, button: 'right' }, { type: 'click', hold_ms: 600, button: 'middle' },
+    { type: 'click', mode: 'menu', button: 'left' }], 0, now(), {});
+  assert.deepEqual(recorded.map(r => [r.button, r.variant]), [
+    ['left', undefined], ['right', undefined], ['middle', undefined], [undefined, undefined],
+    ['right', 'double'], ['middle', 'long'], ['right', 'menu']
+  ]);
+  assert.doesNotMatch(JSON.stringify(recorded), /private|hold_ms|count|mode/);
+});

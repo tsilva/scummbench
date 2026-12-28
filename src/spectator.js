@@ -127,18 +127,26 @@ export async function spectatorResource(id, resource, headless = false) {
 }
 
 // Only fixed display labels cross the spectator and replay boundary.
-export function clickVariant(item) {
+export function mouseDetails(item, menuButton) {
+  if (item?.type === 'drag') {
+    if (item.button == null) return { button: 'left' };
+    return ['left', 'right', 'middle'].includes(item.button) ? { button: item.button } : {};
+  }
   if (item?.type !== 'click') return {};
-  if (['right', 'middle', 'double', 'long', 'menu'].includes(item.mode)) return { variant: item.mode };
-  if (['right', 'middle'].includes(item.button)) return { variant: item.button };
-  if (item.count === 2) return { variant: 'double' };
-  if (Number.isFinite(item.hold_ms) && item.hold_ms > 0) return { variant: 'long' };
-  return {};
+  // The engine chooses the menu button by edition.
+  if (item.mode === 'menu') return { variant: 'menu',
+    ...(['left', 'right'].includes(menuButton) && { button: menuButton }) };
+  const button = ['right', 'middle'].includes(item.mode) ? item.mode
+    : ['right', 'middle'].includes(item.button) ? item.button : null;
+  const variant = item.mode === 'double' || item.count === 2 ? 'double'
+    : item.mode === 'long' || (Number.isFinite(item.hold_ms) && item.hold_ms > 0) ? 'long' : null;
+  if (variant) return { variant, ...(button && { button }) };
+  return button ? { variant: button } : {};
 }
 
 // Deliberately omit keys, arbitrary strings, request IDs, errors and native
 // control receipts. Concurrent MCP batches can finish out of submission order.
-export function actionFeed(recorder) {
+export function actionFeed(recorder, menuButton) {
   const recent = [], batches = new Map();
   let sequence = 0;
   const types = new Set(['mouse', 'keyboard', 'click', 'move', 'drag', 'key', 'wait', 'pause', 'resume', 'wait_ticks', 'save', 'load', 'screenshot']);
@@ -146,7 +154,7 @@ export function actionFeed(recorder) {
     sequence = turn;
     const rows = items.map((item, index) => {
       const type = types.has(item?.type) ? item.type : 'unknown';
-      const row = { n: offset + index + 1, turn, timestamp, type, state: 'submitted', ...clickVariant(item) };
+      const row = { n: offset + index + 1, turn, timestamp, type, state: 'submitted', ...mouseDetails(item, menuButton) };
       const fields = { mouse: ['x', 'y', 'buttons'], click: ['x', 'y'], move: ['x', 'y'], drag: ['from_x', 'from_y', 'x', 'y'],
         wait: ['ms'], wait_ticks: ['ticks'], save: ['id'], load: ['id'] };
       for (const field of fields[type] ?? []) if (Number.isFinite(item[field])) row[field] = item[field];

@@ -178,7 +178,7 @@ export async function headlessBackend({ directory, games, archives = games, data
     const dir = manifest.directory;
     const run = { id: manifest.run_id, game: target, ...(localTarget.test(target) && { slug: args.game }), directory: '001', started: manifest.started_at,
       verified: false, decisions: 0, actions: 0, recording: 'recording' };
-    const live = headlessLive(dir, manifest.agent?.label ?? 'MCP', run, resume);
+    const live = headlessLive(dir, manifest.agent?.label ?? 'MCP', run, resume, profile.menuButton);
     let log;
     try { log = await actionLog(dir, run, manifest.usage, live, resume); }
     catch (error) { await Promise.all([session.close(), live.stop()]); throw error; }

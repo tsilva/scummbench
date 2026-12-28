@@ -17,6 +17,7 @@
 .watch-detail{font-variant-numeric:tabular-nums;padding-bottom:14px}
 .watch-screen{background:#070807}
 .watch-detail .watch-video{cursor:pointer;object-fit:contain}
+.replay-pointer,.replay-ripple{position:absolute;width:min(6cqw,clamp(22px,3.8cqw,38px));overflow:visible;pointer-events:none;transform:translate(-3.45%,-2.38%);filter:drop-shadow(0 1px 1px #0007)}
 .watch-milestones li{padding:0}
 .watch-milestones li button{display:flex;width:100%;align-items:center;gap:10px;justify-content:space-between;padding:10px 6px;background:none;border:0;text-align:left}
 .watch-milestones li button:hover,.watch-milestones li button:focus-visible{background:#23281f;outline-offset:-2px}

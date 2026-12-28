@@ -1,5 +1,5 @@
 import { bindScrubber, livePlayback, playbackRates, liveRangeEnd, playStream, watchBuffering } from './stream.js';
-import { actionOverlay } from './action-overlay.js';
+import { actionOverlay, replayCursor } from './action-overlay.js';
 import { usd } from './chart.js';
 import { watchView, element, actionLog, timedActions, clock, stepTime, setPlaybackIcon } from './watch.js';
 import { runId, maxIndex, openPublished, hex, parseIndex, position, through } from './replay-model.js';
@@ -92,10 +92,14 @@ function player(initial, src, { source, count } = {}) {
   }
   showSteps();
   const updateLog = actionLog(log, at => { video.pause(); seek(at); });
+  const pointer = element('div', 'action-overlay');
+  pointer.setAttribute('aria-hidden', 'true');
+  marker.after(pointer);
+  const cursor = replayCursor(pointer, video, () => r);
   let overlay = actionOverlay(marker, r.stream?.base ? null : r.actions);
   const stopBuffering = watchBuffering(video, badge, gap, () => r);
   let stopStream;
-  stopLog = () => { stopStream?.(); stopBuffering(); updateLog.stop(); };
+  stopLog = () => { stopStream?.(); stopBuffering(); updateLog.stop(); cursor(false); };
   const preview = bindScrubber(slider, ms => {
     // A subpixel release on the last frame also counts as the live edge.
     const follow = r.stream && !r.finished && Number(slider.max) - ms < 125;
@@ -135,8 +139,10 @@ function player(initial, src, { source, count } = {}) {
       lastRows = key;
       rows = state.recent.toReversed();
     }
-    const current = updateLog(rows, at, video.paused, r.offset, r.duration);
-    overlay(current, updateLog.selection, gap.hidden ? video.videoWidth : 0, video.videoHeight, !video.paused);
+    updateLog(rows, at, video.paused, r.offset, r.duration);
+    const diagram = video.paused ? updateLog.selection : null;
+    overlay(null, diagram, gap.hidden ? video.videoWidth : 0, video.videoHeight);
+    cursor(!diagram && gap.hidden && !video.error);
   }
   play.onclick = video.onclick = () => {
     if (!video.paused) return video.pause();
@@ -164,6 +170,7 @@ function player(initial, src, { source, count } = {}) {
   };
   video.onended = video.onseeked = render;
   video.onerror = () => {
+    cursor(false);
     gap.hidden = false;
     gap.textContent = 'Replay video unavailable';
     play.disabled = true;

@@ -78,6 +78,16 @@ test('headless timelines use virtual time and reject invalid clocks and unpaired
   assert.throws(() => headlessTimeline(entry, trace, events('../../secret')));
 });
 
+test('headless replay preserves drag and double-click buttons', () => {
+  const rows = events(digest('test'));
+  rows[2].decision.actions = [
+    { type: 'drag', from_x: 4, from_y: 10, x: 20, y: 80, button: 'right' },
+    { type: 'click', x: 20, y: 80, button: 'middle', count: 2 },
+  ];
+  const { actions } = headlessTimeline({ target: 'sky', actions: 2 }, trace, rows);
+  assert.deepEqual(actions.map(a => [a.button, a.variant]), [['right', undefined], ['middle', 'double']]);
+});
+
 test('headless action offsets follow input holds and waits without changing the submission clock', () => {
   const rows = events(digest('test'));
   rows[2].decision.actions = [

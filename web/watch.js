@@ -64,6 +64,12 @@ export function timedActions(rows) {
     }
     first = end;
   }
+  let buttons = 0;
+  for (const row of result) {
+    if (row.type !== 'mouse') continue;
+    row.previousButtons = buttons;
+    if (['done', 'replayed', 'submitted'].includes(row.state)) buttons = row.buttons;
+  }
   return result;
 }
 
@@ -292,10 +298,6 @@ export function actionLog(log, jump) {
 
 export function description(row) {
   const title = actionName(row);
-  if (row.type === 'mouse') {
-    const buttons = ['Left', 'Right', 'Middle'].filter((_, bit) => row.buttons & (1 << bit));
-    return (buttons.join('+') || (row.x == null ? 'Release' : 'Move')) + (row.x == null ? '' : ' (' + row.x + ', ' + row.y + ')');
-  }
   if (row.x != null) return title + ' (' + row.x + ', ' + row.y + ')';
   if (row.ms != null) return 'Wait ' + row.ms / 1000 + 's';
   if (row.ticks != null) return 'Wait ' + row.ticks + ' ticks';
@@ -303,10 +305,33 @@ export function description(row) {
   return title;
 }
 
+// Raw mouse rows carry the full pressed-button mask, including on motion.
+function mouseGesture({ buttons, previousButtons = 0, x }) {
+  const names = mask => ['Left', 'Right', 'Middle'].filter((_, bit) => mask & (1 << bit)).join('+');
+  const down = buttons & ~previousButtons, up = previousButtons & ~buttons;
+  const kind = down ? 'press' : up ? 'release' : !buttons ? null : x == null ? 'hold' : 'drag';
+  return { kind, button: names(down || up || buttons) };
+}
+
+export function mouseButtons(row) {
+  const name = row.button ?? row.variant;
+  if (name === 'right') return 2;
+  if (name === 'middle') return 4;
+  return name === 'left' || (row.type === 'click' && name !== 'menu') ? 1 : 0;
+}
+
 export function actionName(row) {
-  if (row.type === 'click') return ({ right: 'Right Click', middle: 'Middle Click', double: 'Double Click',
-    long: 'Long press', menu: 'Hold menu' })[row.variant] ?? 'Left Click';
-  if (row.type === 'mouse') return row.buttons ? 'Press' : row.x == null ? 'Release' : 'Move';
+  const button = { 1: 'Left', 2: 'Right', 4: 'Middle' }[mouseButtons(row)];
+  if (row.type === 'click') {
+    if (row.variant === 'menu') return 'Hold menu';
+    if (row.variant === 'double') return row.button ? button + ' Double Click' : 'Double Click';
+    return button + (row.variant === 'long' ? ' Hold' : ' Click');
+  }
+  if (row.type === 'drag') return button ? button + ' Drag' : 'Drag';
+  if (row.type === 'mouse') {
+    const { kind, button } = mouseGesture(row);
+    return kind ? button + ' ' + kind[0].toUpperCase() + kind.slice(1) : 'Move';
+  }
   if (row.type === 'keyboard') return 'Typing';
   if (row.type === 'key') return 'Key press';
   return row.type[0].toUpperCase() + row.type.slice(1).replace('_', ' ');

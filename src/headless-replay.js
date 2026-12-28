@@ -11,7 +11,7 @@ import { encoding, frameMs } from './recording.js';
 import { packageReplay } from './replay.js';
 import { hash } from '../web/replay-model.js';
 import { headlessSchedule } from './headless-timing.js';
-import { clickVariant } from './spectator.js';
+import { mouseDetails } from './spectator.js';
 
 // Agent thinking time is outside the engine clock. Align each submitted
 // batch with its frozen observation and its receipt with the following one.
@@ -75,7 +75,7 @@ export function headlessTimeline(entry, recording, trajectory) {
           && ((x === undefined && y === undefined) || (Number.isFinite(x) && Number.isFinite(y)))) || (type === 'wait' && Number.isSafeInteger(ms) && ms >= 0 && ms <= 10000)
         || (type === 'drag' && [x, y, from_x, from_y].every(Number.isFinite))
         || (['click', 'move'].includes(type) && Number.isFinite(x) && Number.isFinite(y)), 'Invalid headless action');
-      actions.push({ n: actions.length + 1, turn, type, ...clickVariant(batch[index]), at: previous.at, stepMs: offsets[index] ?? at - previous.at,
+      actions.push({ n: actions.length + 1, turn, type, ...mouseDetails(batch[index]), at: previous.at, stepMs: offsets[index] ?? at - previous.at,
         received: at, state: !states || states[index] === 'executed' ? 'replayed' : states[index],
         ...(type === 'wait' ? { ms: states?.[index] === 'stopped' ? stoppedMs : ms } : x === undefined ? {} : { x, y }),
         ...(type === 'drag' && { from_x, from_y }), ...(type === 'mouse' && { buttons }) });
@@ -171,7 +171,7 @@ export async function renderHeadless(entry) {
   const { directory, game, id, started, target } = entry;
   const trace = await boundedFile(path.join(directory, 'recording.json'), 64 * 1024 * 1024);
   const events = await boundedFile(path.join(directory, 'trajectory.jsonl'), 32 * 1024 * 1024);
-  const key = digest(JSON.stringify([4, id, game, started, entry.agent, digest(trace), digest(events),
+  const key = digest(JSON.stringify([5, id, game, started, entry.agent, digest(trace), digest(events),
     ...(entry.points ? [entry.points] : [])]));
   const file = mode => path.join(directory, '.' + mode + '-' + key + '.scummreplay');
   const cached = async mode => {

@@ -1,7 +1,104 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionLog, completedSteps, description, timedActions, watchView } from '../web/watch.js';
-import { actionOverlay, actionPlan } from '../web/action-overlay.js';
+import { actionOverlay, actionPlan, replayCursor, cursorTrack } from '../web/action-overlay.js';
+
+test('the replay pointer glides just before a step, lands on its timestamp and rewinds exactly', () => {
+  const rows = timedActions([
+    { type: 'move', n: 1, turn: 1, x: 0, y: 0, at: 100, stepMs: 0, received: 1500, state: 'done' },
+    { type: 'click', n: 2, turn: 1, x: 60, y: 80, at: 100, stepMs: 1000, received: 1500, state: 'done' },
+    { type: 'click', n: 3, turn: 1, x: 20, y: 20, at: 100, stepMs: 1300, received: 1500, state: 'done' },
+  ]);
+  const sample = cursorTrack(rows, 100, 100);
+  assert.equal(sample(99), null);
+  assert.equal(sample(700).x, 0);
+  const midway = sample(930);
+  assert.deepEqual([midway.x, midway.y, midway.buttons], [30, 40, 0]);
+  assert.equal(sample(930, true).x, 0);
+  assert.equal(sample(1100).buttons, 1);
+  assert.equal(sample(1100).x, 60);
+  assert.ok(sample(1300).x < 60);
+  assert.equal(sample(1300).buttons, 0);
+  assert.equal(sample(1400).x, 20);
+  assert.equal(sample(1700).buttons, 0);
+  assert.deepEqual(sample(930), midway);
+});
+
+test('the cursor respects drag endpoints, failed steps, frame gaps and simultaneous actions', () => {
+  const sample = cursorTrack([
+    { type: 'drag', from_x: 0, from_y: 10, x: 30, y: 20, seekAt: 0, received: 200, state: 'done' },
+    { type: 'click', x: 90, y: 80, seekAt: 300, state: 'failed' },
+    { type: 'move', x: 100, y: 0, seekAt: 330, state: 'done' },
+    { type: 'wait', seekAt: 350, state: 'done' },
+    { type: 'move', x: 20, y: 20, seekAt: 600, state: 'done' },
+    { type: 'mouse', buttons: 1, x: 65, y: 70, seekAt: 600, state: 'submitted' },
+  ], 100, 100, [[400, 500]]);
+  assert.equal(sample(0).x, 0);
+  assert.equal(sample(100).x, 15);
+  assert.equal(sample(200).x, 30);
+  assert.equal(sample(399).x, 30);
+  assert.equal(sample(400), null);
+  assert.equal(sample(550), null);
+  assert.equal(sample(600).x, 65);
+  assert.equal(sample(600).buttons, 1);
+});
+
+test('button cues follow clicks, double pulses, holds, menu previews and drags', () => {
+  const sample = cursorTrack([
+    {}, { variant: 'right' }, { variant: 'middle' }, { variant: 'double', button: 'right' },
+    { variant: 'long', button: 'middle' }, { variant: 'menu', button: 'right', received: 5000 },
+    { type: 'drag', from_x: 0, from_y: 10, button: 'right', received: 6800 },
+    { type: 'drag', from_x: 0, from_y: 10 },
+  ].map((row, i) => ({ type: 'click', x: 80, y: 10, seekAt: i * 1000, state: 'done', ...row })), 100, 100);
+  const mask = t => sample(t).buttons;
+  assert.deepEqual([0, 1000, 2000, 3000, 3140, 3200, 3300].map(mask), [1, 2, 4, 2, 0, 2, 0]);
+  assert.equal(sample(3200, true).buttons, 2);
+  assert.deepEqual([4500, 4700, 5100, 5900].map(mask), [4, 0, 2, 0]);
+  assert.deepEqual(sample(6400), { x: 40, y: 10, buttons: 2 });
+  assert.equal(mask(6800), 0);
+  assert.equal(mask(7100), 0); // Unspecified button in older recordings.
+});
+
+test('press ripples stay at the target, repeat on double-clicks and follow the video clock', () => {
+  const sample = cursorTrack([
+    { seekAt: 0, type: 'click', variant: 'double', x: 10, y: 30 },
+    { seekAt: 600, type: 'drag', from_x: 20, from_y: 30, x: 80, y: 80, received: 900 },
+    { seekAt: 1000, type: 'mouse', x: 90, y: 40, buttons: 1 },
+    { seekAt: 1040, type: 'mouse', x: 50, y: 60, buttons: 1 },
+    { seekAt: 1150, type: 'mouse', buttons: 3 },
+    { seekAt: 1200, type: 'mouse', buttons: 1 },
+    { seekAt: 1300, type: 'mouse', buttons: 0 },
+    { seekAt: 1410, type: 'move', x: 30, y: 30 }
+  ].map(row => ({ ...row, state: 'done' })), 100, 100, [[1350, 1400]]);
+  assert.equal(sample(84).ripple.phase, 0.5);
+  assert.equal(sample(168).ripple.phase, 0);
+  assert.equal(sample(468).ripple, undefined);
+  const mid = sample(750);
+  assert.equal(mid.x, 50);
+  assert.deepEqual(mid.ripple, { x: 20, y: 30, phase: 0.5 });
+  assert.equal(sample(900).ripple, undefined);
+  assert.equal(sample(1100).ripple.x, 90);
+  assert.deepEqual(sample(1300).ripple, { x: 50, y: 60, phase: 0.5 });
+  assert.equal(sample(1410).ripple, undefined);
+  assert.deepEqual(sample(750), mid);
+});
+
+test('raw mouse presses, chords and releases keep the last position and the remaining held buttons', () => {
+  const rows = timedActions([0, 1, 3, 1, 1, 0, 4, 0].map((buttons, i) => ({
+    type: 'mouse', buttons, at: i * 1000, state: 'done', n: i + 1,
+    ...(i === 0 ? { x: 10, y: 10 } : i === 4 ? { x: 90, y: 90 } : {})
+  })));
+  const sample = cursorTrack(rows, 100, 100);
+  const mask = t => sample(t).buttons;
+  assert.deepEqual([0, 1000, 1500, 2000, 2500, 3000, 3400, 3900, 4000, 5000, 6000, 7000].map(mask),
+    [0, 1, 1, 3, 3, 1, 1, 1, 1, 0, 4, 0]);
+  assert.equal(sample(5000).x, 90);
+  assert.equal(mask(2000), 3);
+  assert.equal(description(rows[3]), 'Right Release');
+  assert.equal(description(rows[4]), 'Left Drag (90, 90)');
+  assert.equal(description({ type: 'click', variant: 'long', button: 'right' }), 'Right Hold');
+  assert.equal(description({ type: 'drag', button: 'middle' }), 'Middle Drag');
+});
 
 // Exercise the viewer without a game, a browser dependency or a real clock.
 class Node {
@@ -40,6 +137,36 @@ function viewer(t) {
   t.after(() => { delete globalThis.document; delete globalThis.IntersectionObserver; });
   return { observed, intersect: (target, near) => intersect(target, near) };
 }
+
+test('one monochrome cursor shows only pressed buttons, including after a backward seek', t => {
+  viewer(t);
+  globalThis.matchMedia = () => ({ matches: false });
+  t.after(() => { delete globalThis.matchMedia; });
+  const layer = new Node();
+  const video = { videoWidth: 320, videoHeight: 200, paused: true };
+  const actions = [0, 1, 2, 4, 7, 0].map((buttons, i) =>
+    ({ type: 'mouse', buttons, x: 319, y: 199, seekAt: i * 1000, state: 'done' }));
+  const replay = { actions, offset: 0 };
+  const draw = replayCursor(layer, video, () => replay);
+  for (const i of [0, 1, 2, 3, 4, 5, 2]) {
+    video.currentTime = i;
+    draw(true);
+    assert.equal(layer.children.length, 2);
+    const [ripple, cursor] = layer.children;
+    assert.equal(ripple.opacity, [1, 2, 3, 4].includes(i) ? 1 : 0);
+    const [arrow, mouse] = cursor.children;
+    assert.match(arrow.transform, /scale\(-1 -1\)/);
+    assert.equal(mouse.transform, 'translate(-54 -80)');
+    const [body, left, right, , wheel, border] = mouse.children;
+    assert.equal(body.stroke, 'none');
+    assert.equal(border.fill, 'none');
+    assert.equal(border.stroke, undefined); // Inherit the same stroke as the divider and wheel.
+    assert.deepEqual([left, right, wheel].map(node => node.fill),
+      [1, 2, 4].map(bit => actions[i].buttons & bit ? '#494949' : 'white'));
+  }
+  draw(false);
+  assert.equal(layer.hidden, true);
+});
 
 test('live cards and banners reserve a cost column only for benchmark runs', t => {
   viewer(t);

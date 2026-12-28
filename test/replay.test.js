@@ -41,6 +41,13 @@ test('only allowlisted click variants can enter a replay', () => {
   for (const variant of ['right', 'middle', 'double', 'long', 'menu']) {
     validateReplay(replay({ type: 'click', variant }));
   }
+  for (const button of ['left', 'right', 'middle']) validateReplay(replay({ type: 'drag', button }));
+  validateReplay(replay({ type: 'click', variant: 'long', button: 'right' }));
+  validateReplay(replay({ type: 'click', variant: 'double', button: 'middle' }));
+  validateReplay(replay({ type: 'click', variant: 'menu', button: 'right' }));
+  for (const action of [{ type: 'drag', button: 'private' }, { type: 'move', button: 'left' },
+    { type: 'click', variant: 'menu', button: 'middle' }, { type: 'click', variant: 'long', button: 'private' }])
+    assert.throws(() => validateReplay(replay(action)));
   assert.throws(() => validateReplay(replay({ variant: 'double' })));
   assert.throws(() => validateReplay(replay({ type: 'click', variant: 'private' })));
   assert.throws(() => validateReplay(replay({ type: 'click', mode: 'right' })));

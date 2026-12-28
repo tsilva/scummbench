@@ -45,8 +45,11 @@ function validateTimeline(r, base) {
       check(count(row.at) && row.at <= r.duration && (!i || list[i - 1].at <= row.at));
       if (list === r.actions) {
         check(typeof row.type === 'string' && Object.hasOwn(numeric, row.type) && row.n === base + i + 1
-          && fields(row, ['at', 'n', 'turn', 'stepMs', 'type', 'state', 'received', 'variant', ...numeric[row.type]])
+          && fields(row, ['at', 'n', 'turn', 'stepMs', 'type', 'state', 'received', 'variant', 'button', ...numeric[row.type]])
           && (!('variant' in row) || (row.type === 'click' && ['right', 'middle', 'double', 'long', 'menu'].includes(row.variant)))
+          && (!('button' in row) || (row.type === 'drag' && ['left', 'right', 'middle'].includes(row.button))
+            || (row.type === 'click' && row.variant === 'menu' && ['left', 'right'].includes(row.button))
+            || (row.type === 'click' && ['double', 'long'].includes(row.variant) && ['right', 'middle'].includes(row.button)))
           && ('turn' in row) === ('turn' in list[0])
           && (!('turn' in row) || (count(row.turn) && row.turn > 0 && (!i || row.turn >= list[i - 1].turn)
             && (!i || row.turn !== list[i - 1].turn || row.at === list[i - 1].at)))

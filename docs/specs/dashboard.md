@@ -75,11 +75,21 @@ In live and replay views, group actions by submitted turn, expanded by default,
 with elapsed times and accessible receipt emoji. Load action rows as they approach
 the visible area and keep rendering work bounded as runs grow.
 
+In the replay player, including public broadcasts, show one cursor during
+playback. Interpolate quick movements between recorded positions, arriving
+at the action time. Place a compact white mouse with black outlines
+beside the arrow. Darken only the pressed buttons, including the wheel
+for middle clicks. Show a brief ripple at the point of each press,
+including both presses of a double-click. Keep the ring stationary
+with reduced motion. Preserve simultaneous holds and releases. Leave unknown buttons neutral and keep
+gesture labels in the action list. Keep paths and numbered pins
+for explicit paused inspection. Preserve recorded video and action timings.
+
 Selecting an action pauses playback, seeks within available footage and highlights
 that action and all later actions in the same turn. Only highlighted steps appear
 on the game screen as numbered icons and connecting arrows. Keep descriptive labels
-in the list. Show the whole path when a turn arrives, clearing its steps as
-execution progresses. In live view, use recent decision intervals to extend fast
+in the list. In the local live spectator, show the whole path when a turn
+arrives, clearing its steps as execution progresses. Use recent decision intervals to extend fast
 action highlights into idle time. Never advance ahead of execution, delay the next
 turn or change recorded timings. Indicate when the connected live view is waiting
 for agent actions.

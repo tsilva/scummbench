@@ -126,7 +126,10 @@ turn numbers count submissions. Failed, skipped and uncertain gestures keep
 their numbers. See [action outcomes](agent-protocol.md#action-log-and-recovery)
 for the separate execution counts.
 
-During playback, the viewer shows the whole path when a turn arrives.
+The [replay player](replays.md) shows a moving cursor and a small mouse
+icon during playback. Pressed buttons turn dark gray. Gesture names stay
+in the action list and paths appear during paused inspection.
+The local live spectator shows the whole path when a turn arrives.
 Amber icons mark submitted actions awaiting confirmation. Each step
 stays visible at least until the next step starts or the turn finishes.
 In a focused live view, the viewer uses recent gaps between decisions to
@@ -219,7 +222,7 @@ The dashboard accepts only active IDs from local results or its private
 headless catalog at
 `/api/live/<run-id>/frame` and `/api/live/<run-id>/actions`. Each running
 gateway or runner answers through a private local socket. Only the current
-JPEG or headless PNG and a bounded list of action types, click variants, numeric arguments, timestamps
+JPEG or headless PNG and a bounded list of action types, mouse buttons, click variants, numeric arguments, timestamps
 and receipt states cross that socket. The browser never receives a viewer
 capability or typed keys. No additional MCP observations, agent calls or
 frame recordings are made by opening a spectator. The independent local recorder samples existing frames. Older runners can show metrics without a stream.
