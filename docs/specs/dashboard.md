@@ -42,9 +42,10 @@ scrubber and both action step buttons immediately after it.
 
 Public Live lists only explicitly published broadcasts with a recent media
 timestamp. Refresh discovery while the page is visible. Join near the live
-edge, decoding from the previous keyframe. Offer Go live and start with
-the available seek window. Keep its start fixed until the full replay is
-available. Freeze the slider bounds while dragging, preview the selected
+edge, decoding from the previous keyframe. Offer Go live and allow seeking
+back to the first recorded frame even for late joins. Load earlier video,
+actions and pointer state on demand without waiting for finalization.
+Freeze the slider bounds while dragging, preview the selected
 time and seek once on release. Keep keyboard seeks immediate. New chunks must not
 pull a playing thumb backwards at normal speed. Preserve paused and rewound
 positions as new chunks arrive. Start at 1× and let faster broadcasts

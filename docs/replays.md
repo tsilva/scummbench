@@ -286,8 +286,14 @@ chunk may be shorter. Live encoding disables B-frames. The uploader checks
 the packet, creates immutable hash-named objects, verifies object metadata
 and conditionally advances the catalog after the previous index. A viewer
 checks digests and decodes from the preceding keyframe. Live indexes retain
-the current and previous keyframe groups and up to 80 recent actions. A
-closed recording gets a full index with the same media and complete sanitized
+the current and previous keyframe groups, their actions and up to 80
+preceding actions. Each entry in `stream.history` is the SHA-256 of the
+live index covering one completed 24-second section, in order from the
+start and excluding the current section. Seeking loads nearby indexes
+and reuses the same video parts. Older broadcasts use the slower chain
+of `stream.previous` links. Update the public viewer and the separately
+installed publisher before starting a broadcast with history links.
+A closed recording gets a full index with the same media and complete sanitized
 timeline. A closed video makes no claim about game completion or score.
 
 The player requests up to four video parts in parallel and appends verified
@@ -312,11 +318,11 @@ frames and resumes at your selected speed.
 Choose **Go live** or drag the scrubber all the way right to follow at 16×.
 The thumb stays at the right edge while following. Rewind to return to
 your selected speed. Pausing holds your position. A finished replay uses
-the selected speed throughout. The scrubber starts at the earliest video available when you
-join. You can return there throughout the session, even after the player
+the selected speed throughout. The scrubber reaches the first recorded
+frame even if you join late. You can return there even after the player
 has freed older video from memory. Drag to preview the timestamp and release
 to seek once. New chunks do not change the timestamp under the pointer.
-Keyboard seeks remain immediate. The full timeline opens when recording ends.
+Keyboard seeks remain immediate.
 Pausing or rewinding holds your place as new chunks arrive.
 Press **Play** to continue from there or **Go live** to catch up.
 **Live · Waiting for next action** appears in the corner when you reach
@@ -335,8 +341,8 @@ remove a run from Live. The same link keeps polling. The publisher waits
 while the local producer heartbeat remains fresh. Older streams keep their
 original timing. To review a past headless run at game speed, use its local
 engine replay.
-If capture fails before the final index, the last published window remains
-available. A viewer can seek the full recording only after finalization.
+If capture fails before the final index, viewers can still seek from the
+beginning through the last published chunk.
 Budget for about 1,200 media objects, 1,200 indexes and 1,200 catalog updates
 per hour of play, plus verification, retries and viewer reads. Monitor shared
 R2 limits. Intermediate immutable indexes also consume storage.

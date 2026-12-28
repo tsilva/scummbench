@@ -11,8 +11,8 @@ import { headlessLive } from '../src/headless-live.js';
 import { digest } from '../src/contracts.js';
 import { encoding } from '../src/recording.js';
 import { publishReplay } from '../src/replay-upload.js';
-import { broadcasting, mediaPart, openPublished, publishedReplays, validateStream } from '../web/replay-model.js';
-import { windowFor } from '../web/stream.js';
+import { broadcasting, mediaPart, openPublished, publishedReplays, streamIndex, validateStream } from '../web/replay-model.js';
+import { rewindHistory, windowFor } from '../web/stream.js';
 
 const ffmpeg = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes('libx264');
 async function folder(t) {
@@ -141,7 +141,7 @@ test('late joins and final replay decode from the same immutable parts, with exa
         '-frames:v', String(frames), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', ...encoding, '-bf', '0',
         '-movflags', '+empty_moov+frag_every_frame+default_base_moof+skip_trailer', video]);
       const { request, send } = storage();
-      let count = 0;
+      let count = 0, checkpoint;
       const decode = async (replay, first) => {
         const input = Buffer.concat(await Promise.all([replay.video, ...replay.stream.chunks.slice(first - replay.stream.start)]
           .map(async hash => Buffer.from(await mediaPart(hash, request)))));
@@ -159,8 +159,18 @@ test('late joins and final replay decode from the same immutable parts, with exa
           await assert.rejects(publishReplay(file, send), /Corrupt chunk/);
           await assert.rejects(mediaPart(row.video, async () => new Response(corrupt)));
         }
-        if (++count === 10) {
+        if (++count === 8) checkpoint = row.index;
+        if (count === 10) {
           assert.equal(replay.stream.start, 4);
+          assert.deepEqual(replay.stream.history, [checkpoint]);
+          for (const history of [[], ['bad'], [checkpoint, checkpoint]]) {
+            assert.throws(() => validateStream({ ...replay, stream: { ...replay.stream, history } }));
+          }
+          const select = rewindHistory(replay, token => streamIndex(token, request));
+          const opening = await select(replay, 0);
+          assert.equal(opening.stream.start, 0);
+          assert.equal(opening.duration, row.duration);
+          assert.equal(await decode(opening, 0), 240);
           const { first } = windowFor(replay, 29);
           assert.equal(await decode(replay, first), 48);
           await appendFile(journal, JSON.stringify({ closed: frames }) + '\n');

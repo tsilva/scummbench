@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digest } from '../src/contracts.js';
 import { mediaPart, publishedReplays, replayBase } from '../web/replay-model.js';
-import { appendPlan, bindScrubber, extendStream, gapRecovery, livePlayback, liveRangeEnd, preloader, recoverStream, watchBuffering, windowFor } from '../web/stream.js';
+import { appendPlan, bindScrubber, extendStream, gapRecovery, livePlayback, liveRangeEnd, preloader, recoverStream, rewindHistory, watchBuffering, windowFor } from '../web/stream.js';
 
 test('replay prefetch follows speed, stays bounded and respects live keyframes', () => {
   const replay = { stream: { start: 0, chunks: Array(500) } };
@@ -195,12 +195,68 @@ test('the live edge never spins, even when playback stalls before the next media
   stop();
 });
 
-test('a suspended viewer bridges missing groups in batches and rejects unrelated history', async () => {
-  function part(n) {
-    const start = Math.max(0, Math.floor((n - 1) / 4) * 4 - 4);
-    return { id: 'one', offset: 0, duration: n * 3000, actions: [], points: [], usage: [], gaps: [], idle: [],
-      stream: { base: 0, start, previous: n - 1, chunks: Array.from({ length: n - start }, (_, i) => start + i) } };
+function part(n) {
+  const start = Math.max(0, Math.floor((n - 1) / 4) * 4 - 4);
+  return { id: 'one', offset: 0, duration: n * 3000, actions: [], points: [], usage: [], gaps: [], idle: [],
+    stream: { base: 0, start, previous: n - 1, chunks: Array.from({ length: n - start }, (_, i) => start + i) } };
+}
+
+test('late viewers jump directly to the opening and keep the live duration across page changes', async () => {
+  const live = part(1200), reads = [];
+  live.stream.history = Array.from({ length: 149 }, (_, i) => (i + 1) * 8);
+  const select = rewindHistory(live, n => {
+    reads.push(n);
+    const r = part(n);
+    r.pointer = [{ at: r.duration - 24000, buttons: 1 }, { at: r.duration - 23900, buttons: 0 }];
+    return r;
+  });
+  assert.equal(await select(live, 3594), live);
+  assert.deepEqual(reads, []);
+  const opening = await select(live, 0);
+  assert.deepEqual(reads, [8, 16, 24, 32]);
+  assert.equal(opening.duration, live.duration);
+  assert.deepEqual(opening.stream.chunks, Array.from({ length: 32 }, (_, i) => i));
+  assert.equal(await select(live, 23.99), opening);
+  const next = await select(live, 24);
+  assert.equal(next.stream.start, 8);
+  assert.deepEqual(next.pointer[0], { at: 24000, buttons: 1 });
+  assert.deepEqual(reads, [8, 16, 24, 32, 40]);
+  assert.equal((await select(live, 0)).stream.start, 0);
+  assert.equal(reads.length, 5);
+  const grown = extendStream(live, { ...part(1201), stream: { ...part(1201).stream, history: [...live.stream.history, 1200] } });
+  assert.equal((await select(grown, 0)).duration, grown.duration);
+  const final = { ...live, finished: true };
+  assert.equal(await select(final, 0), final);
+});
+
+test('rewind rejects unrelated indexes, retries failed seeks and does not wait for speculative pages', async () => {
+  const live = part(40);
+  live.stream.history = [8, 16, 24, 32];
+  for (const change of [{ id: 'other' }, { duration: 48000 }, { finished: true }]) {
+    const select = rewindHistory(live, n => ({ ...part(n), ...change }));
+    await assert.rejects(select(live, 0), /Invalid/);
   }
+  let fail = true;
+  const select = rewindHistory(live, async n => {
+    if (n > 8) return new Promise(() => {});
+    if (fail) throw new Error('offline');
+    return part(8);
+  });
+  await assert.rejects(select(live, 0), /offline/);
+  fail = false;
+  assert.equal((await select(live, 0)).stream.start, 0);
+});
+
+test('older linked broadcasts can rewind to zero and cancel a superseded seek', async () => {
+  const live = part(28);
+  const controller = new AbortController();
+  const select = rewindHistory(live, n => { controller.abort(); return part(n); });
+  assert.equal(await select(live, 0, controller.signal), undefined);
+  const opening = await select(live, 0);
+  assert.deepEqual(opening.stream.chunks, Array.from({ length: 28 }, (_, i) => i));
+});
+
+test('a suspended viewer bridges missing groups in batches and rejects unrelated history', async () => {
   const old = part(8), replay = part(28);
   assert.throws(() => extendStream(old, replay), /Missing/);
   const pending = { replay, cursor: replay };

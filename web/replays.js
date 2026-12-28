@@ -110,7 +110,6 @@ function player(initial, src, { source, count } = {}) {
   function syncSlider() {
     const live = r.stream && !r.finished && !video.paused && !video.seeking && video.playbackRate >= 1;
     slider.max = live && !playback.following ? liveRangeEnd(slider, at, r.duration) : r.duration;
-    slider.min = r.offset + (r.stream?.start ?? 0) * 3000;
     slider.value = playback.following ? r.duration : at;
   }
   function render() {

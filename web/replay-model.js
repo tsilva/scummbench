@@ -2,6 +2,7 @@
 export const runId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export const hash = /^[a-f0-9]{64}$/;
 export const maxIndex = 32 * 1024 * 1024;
+export const historyParts = 8;
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const cost = n => n === null || (Number.isFinite(n) && n >= 0);
 const identifier = s => typeof s === 'string' && /^[a-zA-Z0-9_+.-]{1,120}$/.test(s);
@@ -85,7 +86,7 @@ function validateTimeline(r, base) {
 // A sealed index references the entire run, including its short last segment.
 export function validateStream(r) {
   const { stream: s, ...timeline } = r;
-  check(fields(s, ['start', 'chunks', 'previous', 'updated', 'base', 'clock']) && count(s.updated)
+  check(fields(s, ['start', 'chunks', 'previous', 'updated', 'base', 'clock', 'history']) && count(s.updated)
     && count(s.base) && count(s.start) && s.start % 4 === 0 && Array.isArray(s.chunks)
     && s.chunks.length > 0 && s.chunks.every(h => typeof h === 'string' && hash.test(h))
     && (s.previous === null || typeof s.previous === 'string' && hash.test(s.previous)));
@@ -94,7 +95,13 @@ export function validateStream(r) {
   check(s.clock === 'game' ? r.offset === 0 && s.updated >= Date.parse(r.started)
     : !('clock' in s) && s.updated === Date.parse(r.started) + r.duration);
   check(length % 125 === 0 && Math.ceil(length / 3000) === s.start + s.chunks.length
-    && (r.finished ? !s.start && !s.base : length % 3000 === 0 && s.chunks.length <= 8));
+    && (r.finished ? !s.start && !s.base : length % 3000 === 0 && s.chunks.length <= historyParts));
+  if ('history' in s) {
+    const parts = length / 3000;
+    check(!r.finished && Array.isArray(s.history) && s.history.length === Math.floor((parts - 1) / historyParts)
+      && s.history.every(h => typeof h === 'string' && hash.test(h))
+      && s.start === Math.max(0, Math.floor((parts - 1) / 4) * 4 - 4));
+  }
   return r;
 }
 export function broadcasting(row, now = Date.now()) {
@@ -152,9 +159,9 @@ export async function parseIndex(bytes, expected, streamed = false) {
   check(bytes.byteLength <= maxIndex && hex(await crypto.subtle.digest('SHA-256', bytes)) === expected);
   return (streamed ? validateStream : validateReplay)(JSON.parse(new TextDecoder().decode(bytes)));
 }
-export async function streamIndex(token, request = fetch) {
+export async function streamIndex(token, request = fetch, options) {
   check(typeof token === 'string' && hash.test(token));
-  return parseIndex(await get(token + '.json', request), token, true);
+  return parseIndex(await get(token + '.json', request, options), token, true);
 }
 export async function openPublished(item, request = fetch) {
   catalog([item]);

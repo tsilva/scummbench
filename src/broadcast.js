@@ -9,7 +9,7 @@ import { boundedFile, digest, requireThat } from './contracts.js';
 import { SetupError } from './local-run.js';
 import { cleanEnv, commandArguments } from './process.js';
 import { timeline } from './replay.js';
-import { maxIndex, runId, through, validateStream } from '../web/replay-model.js';
+import { historyParts, maxIndex, runId, through, validateStream } from '../web/replay-model.js';
 
 // Consume complete boxes only. An active writer may be halfway through
 // either the size header or the payload when we reach the end of the file.
@@ -40,13 +40,14 @@ function packet(index, init, chunk) {
   return Buffer.concat([header, index, init, chunk]);
 }
 
-function manifest({ clock, ...replay }, init, size, hashes, previous) {
+function manifest({ clock, ...replay }, init, size, hashes, previous, history) {
   const { actions, points, usage, gaps, idle, finished, duration, started } = replay;
   const start = finished ? 0 : Math.max(0, Math.floor((hashes.length - 1) / 4) * 4 - 4);
-  const base = finished ? 0 : Math.max(0, actions.length - 80);
+  const base = start ? Math.max(0, through(actions, replay.offset + start * 3000 - 1) - 80) : 0;
   // The engine can run ahead of wall time or stay parked on a decision.
   const updated = clock === 'game' ? Date.now() : Date.parse(started) + duration;
   const stream = { start, chunks: hashes.slice(start), previous, updated, base, ...(clock && { clock }) };
+  if (!finished && history) stream.history = history;
   const recent = rows => finished ? rows : rows.filter((row, i) => (rows[i + 1]?.at ?? Infinity) >= duration - 24000);
   const ranges = rows => finished ? rows : rows.filter(row => row[1] >= duration - 24000);
   // Keep the state preceding the window, including any ripple still
@@ -105,13 +106,14 @@ export async function broadcast(directory, publish, expectedId) {
   const pending = file('.pending.live.scummreplay'), receipt = file('.broadcast.json');
   const media = await openMedia(directory, expectedId);
   const hashes = [];
-  let previous = null, sent = 0, frames = 0, init, chunk, size;
+  let previous = null, sent = 0, frames = 0, init, chunk, size, history = [];
   try {
     try {
-      const state = JSON.parse(await boundedFile(receipt, 1024));
+      const state = JSON.parse(await boundedFile(receipt, maxIndex));
       requireThat(!expectedId || state.id === expectedId, 'Wrong recording');
       if (state.finished) return;
       previous = state.index;
+      history = state.history;
       sent = state.frames;
     } catch (e) { if (e.code !== 'ENOENT') throw e; }
     let idle = Date.now(), journalSize = -1, bytes = 0;
@@ -155,7 +157,7 @@ export async function broadcast(directory, publish, expectedId) {
         hashes.push(digest(chunk));
       }
       if (frames < sent || frames === sent && !replay.finished) continue;
-      const index = manifest(replay, init, size, hashes, previous);
+      const index = manifest(replay, init, size, hashes, previous, history);
       // A receipt may already exist for a pending packet after a crash.
       let data = packet(index, init, chunk);
       try {
@@ -177,8 +179,12 @@ export async function broadcast(directory, publish, expectedId) {
       }
       previous = data.toString('hex', 12, 44);
       sent = frames;
-      const { finished } = JSON.parse(data.subarray(48, 48 + data.readUInt32BE(8)));
-      await save(receipt, JSON.stringify({ id: replay.id, frames, index: previous, finished }));
+      // Reuse every complete 24s index as a seek target, including on retry.
+      // Legacy receipts continue publishing the original linked indexes.
+      const { finished, stream } = JSON.parse(data.subarray(48, 48 + data.readUInt32BE(8)));
+      history = stream.history;
+      if (frames % (24 * historyParts) === 0) history?.push(previous);
+      await save(receipt, JSON.stringify({ id: replay.id, frames, index: previous, finished, history }));
       await rm(pending);
       if (finished) return;
       idle = Date.now();

@@ -1,4 +1,4 @@
-import { broadcasting, mediaPart, openPublished, publishedReplays, streamIndex, hex, through } from './replay-model.js';
+import { broadcasting, historyParts, mediaPart, openPublished, publishedReplays, streamIndex, hex, through } from './replay-model.js';
 
 const secondsPerPart = 3, group = 4;
 const liveDelay = 2 * secondsPerPart * 1000;
@@ -120,8 +120,7 @@ export function watchBuffering(video, badge, gap, replay = () => null) {
   }, { sync });
 }
 
-// Anchor the slider at the earliest group seen in this viewing session.
-// Only retain references and timeline data. fill() still evicts media bytes.
+// Merge adjacent or overlapping timeline windows, never the media bytes.
 export function extendStream(old, next) {
   if (next.finished) return next;
   if (next.stream.start > old.stream.start + old.stream.chunks.length) throw new Error('Missing stream history');
@@ -146,6 +145,11 @@ export function extendStream(old, next) {
     idle: ranges(old.idle, next.idle), gaps: ranges(old.gaps, next.gaps) };
 }
 
+function matchesHistory(latest, prior, duration) {
+  return !prior.finished && prior.duration === duration &&
+    ['id', 'game', 'video', 'started', 'offset'].every(key => prior[key] === latest[key]);
+}
+
 // A suspended tab may miss both published groups. Work backwards in
 // bounded batches, keeping the cursor if the gap spans several polls.
 export async function recoverStream(old, { cursor, replay }, stopped, read = streamIndex) {
@@ -153,14 +157,80 @@ export async function recoverStream(old, { cursor, replay }, stopped, read = str
   for (let i = 0; i < 8 && cursor.stream.start > end; i++) {
     const prior = await read(cursor.stream.previous);
     if (stopped()) return;
-    if (prior.id !== old.id || prior.video !== old.video || prior.started !== old.started ||
-        prior.offset !== old.offset || prior.duration !== cursor.duration - 3000 || prior.finished) {
-      throw new Error('Invalid stream history');
-    }
+    if (!matchesHistory(old, prior, cursor.duration - 3000)) throw new Error('Invalid stream history');
     replay = extendStream(prior, replay);
     cursor = prior;
   }
   return { cursor, replay };
+}
+
+// Keep the live catalog head independent of the window being decoded.
+// Each complete pair of keyframe groups has an immutable timeline index.
+export function rewindHistory(initial, read = streamIndex) {
+  const pages = new Map();
+  let cursor = initial, legacy = initial, cached;
+  return async (latest, seconds, signal) => {
+    const { start, history } = latest.stream;
+    if (latest.finished || seconds >= start * secondsPerPart) return latest;
+    const first = Math.floor(seconds / ((history ? historyParts : group) * secondsPerPart));
+    if (cached?.latest === latest && cached.first === first && cached.signal === signal) return cached.view;
+    let view;
+    if (history) {
+      // Include up to 72s of lookahead, regardless of how late we joined.
+      const end = Math.min(first + 4, Math.ceil(start / historyParts));
+      const windows = [];
+      for (let i = first; i < end; i++) {
+        const token = history[i];
+        if (!pages.has(token) || pages.get(token).signal?.aborted) {
+          const entry = { signal };
+          entry.ready = Promise.resolve(read(token, fetch, { signal })).then(page => {
+            entry.signal = null;
+            entry.page = page;
+            cached = null;
+          }, error => {
+            entry.error = error;
+            if (pages.get(token) === entry) pages.delete(token);
+          });
+          pages.set(token, entry);
+        }
+        windows.push(pages.get(token));
+      }
+      for (const token of pages.keys()) {
+        if (pages.size <= 6) break;
+        if (!windows.includes(pages.get(token))) pages.delete(token);
+      }
+      // Only the requested section can block a seek. Later pages can
+      // extend the lookahead on subsequent fills as they become ready.
+      await windows[0].ready;
+      if (signal?.aborted) return;
+      if (windows[0].error) throw windows[0].error;
+      let i = first;
+      for (const { page } of windows) {
+        if (!page) break;
+        const duration = latest.offset + (i + 1) * historyParts * secondsPerPart * 1000;
+        if (!matchesHistory(latest, page, duration) || page.stream.start !== i * historyParts) {
+          if (!view) throw new Error('Invalid stream history');
+          break;
+        }
+        view = view ? extendStream(view, page) : page;
+        i++;
+      }
+      if (i * historyParts >= start) view = extendStream(view, latest);
+      else view = { ...view, duration: latest.duration, stream: { ...view.stream, updated: latest.stream.updated } };
+    } else {
+      // Old publishers only linked each index to its predecessor.
+      while (cursor.stream.start * secondsPerPart > seconds) {
+        const prior = await read(cursor.stream.previous, fetch, { signal });
+        if (signal?.aborted) return;
+        if (!matchesHistory(latest, prior, cursor.duration - 3000)) throw new Error('Invalid stream history');
+        legacy = extendStream(prior, legacy);
+        cursor = prior;
+      }
+      view = extendStream(legacy, latest);
+    }
+    cached = { latest, first, view, signal };
+    return view;
+  };
 }
 
 // Start at a keyframe. At higher speeds keep more media ahead of the
@@ -285,7 +355,9 @@ export function gapRecovery() {
 
 export function playStream(video, initial, display, playback) {
   let r = initial, timer, pollTimer, stopped, index, buffer, busy = false;
-  let pending, lastAppended;
+  let pending, lastAppended, shown = initial;
+  const select = rewindHistory(initial);
+  let lookup = new AbortController();
   const label = () => r.finished ? 'Unverified replay' : broadcasting({ updated: r.stream.updated })
     ? 'Live · Unverified' : 'Stream paused · Waiting for updates';
   display(r, label());
@@ -315,7 +387,6 @@ export function playStream(video, initial, display, playback) {
       r = extendStream(r, pending?.replay ?? replay);
       if (!pending) index = item.index;
       pending = null;
-      display(r, label());
       wake();
     } catch { /* Continue buffered playback and retry discovery on the next poll. */ }
     finally { if (!stopped && !r.finished) pollTimer = setTimeout(poll, 2500); }
@@ -325,11 +396,24 @@ export function playStream(video, initial, display, playback) {
   // every asynchronous operation so a seek cannot queue behind a stale fill.
   async function fill() {
     const length = (r.duration - r.offset) / 1000;
-    const { chunks } = r.stream;
     const target = playback.startAt ?? video.currentTime;
+    const latest = r;
+    const { signal } = lookup;
+    let view;
+    try { view = await select(latest, target, signal); }
+    catch (error) {
+      if (signal.aborted) return true;
+      throw error;
+    }
+    if (stopped || !view || r !== latest) return true;
+    if (view !== shown) {
+      shown = view;
+      display(view, label());
+    }
+    const { chunks } = view.stream;
     const rate = video.paused && playback.startAt == null ? 0 : video.playbackRate;
-    const { first, last } = windowFor(r, target, rate);
-    const { tokens, together, part } = appendPlan(r, buffer?.buffered ?? { length: 0 }, first, last, lastAppended);
+    const { first, last } = windowFor(view, target, rate);
+    const { tokens, together, part } = appendPlan(view, buffer?.buffered ?? { length: 0 }, first, last, lastAppended);
     if (!buffer) tokens.unshift(r.video);
     const head = preload(tokens, buffer ? together : 1);
     display(null, head?.failures && !head.bytes ? 'Retrying video download…' : label());
@@ -385,7 +469,11 @@ export function playStream(video, initial, display, playback) {
     if (!head && r.finished && last === chunks.length - 1 && source.readyState === 'open') source.endOfStream();
     return false;
   }
-  function wake() {
+  function wake(event) {
+    if (event?.type === 'seeking') {
+      lookup.abort();
+      lookup = new AbortController();
+    }
     if (stopped || busy || video.error || source.readyState === 'closed') return;
     clearTimeout(timer);
     busy = true;
@@ -409,6 +497,7 @@ export function playStream(video, initial, display, playback) {
   video.src = url;
   return () => {
     stopped = true;
+    lookup.abort();
     clearTimeout(timer);
     clearTimeout(pollTimer);
     preload([]);
