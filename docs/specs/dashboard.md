@@ -18,6 +18,15 @@ results and merge a matching recording with its run. Place the chart above the
 list. Keep progress curves scoped to comparable runs. Access version details
 and milestone data through individual runs.
 
+Show live attempts alongside the three highest-progress past attempts with
+aligned measurements in the selected version. Break ties by lower use of the
+selected resource. Use matching color dots in the table. Include token and
+USD totals and keep missing measurements unknown. Offer actions, tokens and
+cost as axes and average percentage points per thousand tokens or dollar as
+efficiency views. A shared tooltip compares readings at one budget and leaves
+out runs outside their observed range. Support pointer and keyboard inspection.
+Keep standalone replays separate from ranked comparisons.
+
 Preserve distinct catalog and benchmark identities, including empty games. Replays
 and Live views stay scoped to the game. The catalog contains display metadata
 and references to ScummWEB artwork only.

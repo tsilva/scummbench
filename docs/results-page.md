@@ -27,14 +27,27 @@ Selecting a benchmark agent opens its evidence and selects its version.
 
 Local [headless runs](replays.md#headless-runs) appear in the same list with
 their recording status. Their comparison stays separate from benchmark
-curves. When no progress or local comparison chart is available, **Runs by
-date** shows the number of attempts on each recorded day. A missing replay
-catalog leaves the local file picker usable and the recording count unknown.
+curves. Select a standalone public recording with progress data to see its
+unverified curve in isolation. The browser reads the sanitized index without
+downloading video. A missing replay catalog leaves the local file picker usable
+and the recording count unknown.
 
-The chart plots verified game progress against submitted actions. Each line is
-one attempt, labelled with its date. Steps hold the previous verified high-water
-progress until the next observed milestone. They do not interpolate progress or
-project an unfinished attempt to completion.
+**Run comparison** shows live attempts and up to three past attempts in the
+selected benchmark with measurements for the chosen view. Higher progress
+ranks first. Ties favor fewer actions, tokens or dollars on the selected axis.
+The table keeps the other attempts visible. Dots match rows to lines.
+
+Choose **Progress vs actions**, **Progress vs tokens** or **Progress vs cost**
+for a stepped plot. Each step holds the last observed progress until the next
+milestone. **Progress per 1K tokens** and **Progress per $1** show cumulative
+progress in percentage points divided by the corresponding budget used so far.
+They connect sampled rates at shared budgets, including milestone positions
+and endpoints. A flat progress plateau can produce falling efficiency as
+spending increases. Zero spending has no rate. Input tokens include cached
+input once. Add output tokens to obtain the total.
+
+Try [the four-run sample](https://scummbench.tsilva.eu/?game=beneath-a-steel-sky&demo=1)
+to explore all five metrics with illustrative data.
 
 ```sh
 pnpm dev -- --port auto
@@ -231,7 +244,7 @@ frame recordings are made by opening a spectator. The independent local recorder
 Treat the loopback dashboard as private. It has no remote authentication.
 
 The selected game's Runs table lists recorded attempts
-with progress evidence, total API cost, action count, outcome, date and version.
+with progress evidence, actions, tokens, total API cost, outcome and UTC date.
 Select an agent to switch the chart to its version and open that attempt.
 The table is a history of individual attempts. It never aggregates across versions.
 
@@ -246,10 +259,10 @@ cumulative API-equivalent USD. It uses reported model tokens and a saved rate
 sheet. The dashboard rounds API cost amounts to three decimal places in USD.
 A small positive amount can display as `$0.000`. Missing costs stay **Unknown**.
 Chart positions and recorded totals retain their original precision.
-Select **Show actions** to switch axes. When cost evidence is incomplete
-the chart stays on actions. Inspect a run for the total, including any spending
-after the last milestone. Automatic results publication excludes costs.
-An explicitly shared replay includes available costs on its timeline.
+The chart defaults to actions and disables metrics with no aligned series. Inspect a run for the total, including any spending
+after the last milestone. Automatic results publication excludes costs and
+token counts. An explicitly shared replay can include usage on its timeline.
+A partial live window cannot establish the run's cumulative token count.
 
 External MCP attempts can report usage batches during play. Only legacy or
 manual reports with unknown totals can use a verified archive as a fallback. The local reader
@@ -294,7 +307,7 @@ inflate it. The recorded total actions and original outcome remain available in
 run details. Unfinished attempts have no actions-to-finish value. Archive curves
 without a timestamped native ending cannot supply a completion cost.
 
-Calendar dates identify runs; the public chart measures actions on the horizontal axis.
+Calendar dates identify runs. The default chart measures actions on the horizontal axis.
 Individual trajectories do not establish completion reliability, statistical
 improvement or official benchmark eligibility. A smaller completion cost applies
 to that successful attempt; it is not a success-rate estimate.
@@ -319,9 +332,10 @@ within the attempt's totals and time window. No zero baseline is invented if one
 was not recorded. An unfinished curve extends its last verified high-water plateau
 to its known action total. Completed curves stop at their native ending.
 
-Point at a milestone to inspect its action count and progress. Click a milestone
-or dated legend entry to inspect the run and version contract. Legend buttons are
-keyboard-accessible. Open **Verified milestones** in a run’s details for the plotted samples.
+Hover over the chart or focus it and use the arrow keys to compare all lines
+at the same budget. Home and End go to the first and last readings. Escape
+dismisses the tooltip. Click a line or select an agent in the table for details.
+Open **Verified milestones** in a run’s details for the plotted samples.
 The page supports narrow viewports and reduced motion. Native records and local
 checksums support auditing; they are not cryptographic attestation against a
 hostile same-user process.

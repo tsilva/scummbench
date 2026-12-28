@@ -626,9 +626,14 @@ function mountSettings() {
           <input type="checkbox" role="switch" aria-labelledby="crt-title" aria-describedby="crt-description">
         </label>
       </details>
+      <footer class="settings-privacy"></footer>
     </div>
   </div>`;
   document.body.append(dialog);
+  // The production analytics script mounts its opt-in button in the
+  // first footer. Move the original control if it ran before this module.
+  const preference = document.querySelector('.site-analytics-preference');
+  if (preference) dialog.querySelector('.settings-privacy').append(preference);
 
   const key = 'scummbench.screenStyle';
   const crt = dialog.querySelector('input');

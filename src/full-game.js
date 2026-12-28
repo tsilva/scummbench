@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, requireThat, validateDecision } from './contracts.js';
-import { createMeter } from './meter.js';
+import { createMeter, totalTokens } from './meter.js';
 import { pricedSeries, validateProgress } from './progress.js';
 
 export function gameTask(game) {
@@ -81,7 +81,7 @@ function validateSample(row, previous, session, game, start, end) {
 }
 
 // Pure grading boundary. The executor supplies portable, private evidence only.
-export function gradeGame(task, manifest, events, evidence) {
+export function gradeGame(task, manifest, events, evidence, onTokens) {
   const { launch, samples, prices } = evidence;
   requireThat(Array.isArray(samples), 'Invalid native evidence');
   const start = Date.parse(manifest.started_at), end = Date.parse(manifest.finished_at);
@@ -107,7 +107,7 @@ export function gradeGame(task, manifest, events, evidence) {
       decision = validateDecision(event.decision, task);
       const usd = meter.add(event.calls);
       requireThat(usd === event.cumulative_usd, 'Cost does not match usage');
-      charges.push({ at, usd, after });
+      charges.push({ at, usd, after, tokens: totalTokens(meter.summary()) });
     }
     if (event.type === 'action_submission') {
       requireThat(decision?.type === 'act' && JSON.stringify(decision.actions) === JSON.stringify(event.actions),
@@ -130,6 +130,7 @@ export function gradeGame(task, manifest, events, evidence) {
   samples.forEach((row, i) => validateSample(row, samples[i - 1], session, task.game, start, deadline));
   const { points, progressRevision, completionActions } = pricedSeries({ game: task.game, session,
     started: manifest.started_at, finished: manifest.finished_at, submissions, samples, totalActions: manifest.usage.submitted_actions,
+    onMilestone: (_point, _at, _index, tokens) => onTokens?.(tokens),
   }, charges, 0);
   const won = completionActions !== null;
   requireThat(won === (manifest.status === 'success') || (won && manifest.reason === 'process_cleanup_failed'

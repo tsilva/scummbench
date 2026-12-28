@@ -31,8 +31,9 @@ The Production build supplies `PUBLIC_SENTRY_DSN` from public Config. The shared
 ## Production analytics
 
 The Production build supplies `PUBLIC_GA_MEASUREMENT_ID` to the browser on
-`scummbench.tsilva.eu`. GA4 loads only after a visitor opts in and records a page
-view for the site root.
+`scummbench.tsilva.eu`. The shared analytics script places its opt-in button
+in the Settings footer. GA4 loads only after a visitor opts in and records a
+page view for the site root.
 
 ## Public results and private gameplay
 

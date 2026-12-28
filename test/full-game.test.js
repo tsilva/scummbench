@@ -47,9 +47,12 @@ test('unfinished games retain peak progress and spending after the last mileston
   assert.equal(result.model_usage.api_equivalent_usd, 0.000525);
   const local = await createResultsFeed({ runsDirectory: directory, registryDirectory: path.join(directory, 'empty'), localCosts: true })();
   assert.equal(local.games[0].id, 'beneath-a-steel-sky');
-  assert.equal(local.games[0].benchmarks[0].runs[0].api_equivalent_usd, 0.000525);
+  const run = local.games[0].benchmarks[0].runs[0];
+  assert.equal(run.api_equivalent_usd, 0.000525);
+  assert.equal(run.tokens, 306);
+  assert.deepEqual(run.points.map(p => p.tokens), [0, 102]);
   assert.doesNotMatch(JSON.stringify(local), /input_tokens|usd_per_million|game_state|runtime\//);
-  assert.doesNotMatch(JSON.stringify(await fixedResult(directory)), /api_equivalent_usd|input_tokens/);
+  assert.doesNotMatch(JSON.stringify(await fixedResult(directory)), /api_equivalent_usd|tokens/);
   const other = await attempt(t, 'win');
   const summary = await aggregate([directory, other.directory]);
   assert.equal(summary.groups.length, 2);
@@ -127,7 +130,7 @@ test('local cost charts preserve sub-cent milestones and trailing spending', asy
   assert.equal(usd(1234.5675), '$1,234.568');
   assert.equal(usd(2.5), '$2.500');
   assert.equal(usd(null), 'Unknown');
-  const geometry = chartGeometry(640, 380, [run], true);
+  const geometry = chartGeometry(640, 380, [run], 'cost');
   assert.ok(geometry.xMax >= run.api_equivalent_usd && geometry.xMax < 0.001);
   assert.equal(hasCost({ ...run, api_equivalent_usd: null }), false);
   assert.equal(hasCost({ ...run, api_equivalent_usd: 0 }), false);

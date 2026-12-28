@@ -1,5 +1,5 @@
 import { validateResults, selectBenchmark, actionsToFinish, shortDate } from './results-model.js';
-import { ProgressChart, gameAttempts, fullGameAttempts, followAttempt, hasCost, usd } from './chart.js';
+import { ProgressChart, gameAttempts, fullGameAttempts, followAttempt, compareRuns, publishedSeries, usd } from './chart.js';
 import { local as isLocal, gameHeader, gameUrl, mountLibrary, recordings } from './library.js';
 import { LiveResults } from './live-results.js';
 
@@ -23,7 +23,10 @@ async function refreshRecordings() {
   try {
     const rows = await recordings();
     if (state.demo) return;
-    if (JSON.stringify(rows) === JSON.stringify(replayRows)) return;
+    if (JSON.stringify(rows) === JSON.stringify(replayRows)) {
+      if (!home && !watching && rows.some(r => r.game === state.game && summaries.get(r.id)?.retryAt <= Date.now())) render();
+      return;
+    }
     replayRows = rows;
     // Keep a requested benchmark intact until the first results load resolves.
     if (home || watching || $('results').getAttribute('aria-busy') !== 'true') render();
@@ -52,9 +55,9 @@ const resultsUrl = isLocal ? './api/results' : location.origin === 'https://scum
   ? 'https://scummbench-results.tsilva.eu/results/current.json' : snapshotUrl;
 const unavailableResults = { schema_version: 1, games: [] };
 const state = { data: unavailableResults, game: parameters.get('game'), benchmark: parameters.get('benchmark'), demo: parameters.get('demo') === '1' };
-let spectator, compareRuns;
+let spectator, compareHeadless;
 export function attachComparison(update) {
-  compareRuns = update;
+  compareHeadless = update;
   if (!home && !watching && !state.demo && replayRows) render();
 }
 // The loopback entry point attaches after the first results load. Keep the
@@ -65,7 +68,7 @@ export function attachSpectator(mount) {
   spectator = (data, demo, stale) => update(data, demo, stale, replayRows);
   spectator(state.data, state.demo, feedStale);
 }
-let loadRevision = 0, preferCost = true;
+let loadRevision = 0, preferredMetric = state.demo ? 'perToken' : 'actions';
 let feedStale = false;
 let followNew = !state.benchmark, preferredGame = state.game, followedId, inspectedId;
 const outcome = run => run.live ? 'Playing' : run.outcome.replaceAll('_', ' ');
@@ -99,7 +102,10 @@ const live = new LiveResults({ fetchResults, onData: acceptUpdate,
     $('data-source').title = 'Showing the last successful results. Click to retry now.';
     $('announcement').textContent = 'Results could not refresh. Showing the last successful data; retrying automatically.';
   }, visible: () => !document.hidden });
-const chart = new ProgressChart({ canvas: $('chart'), labels: $('run-labels'), tooltip: $('tooltip'), onSelect: showRun });
+const chart = new ProgressChart({ canvas: $('chart'), tooltip: $('tooltip'), onSelect(run) {
+  if (run.unverified) location.assign(gameUrl(state.game, run.live ? 'live' : 'replays', run.id));
+  else showRun(run);
+} });
 function syncUrl() {
   const url = new URL(location.href);
   for (const [key, value] of Object.entries({ demo: state.demo ? '1' : null, game: state.game, benchmark: state.benchmark })) {
@@ -107,32 +113,48 @@ function syncUrl() {
   }
   history.replaceState(null, '', url);
 }
-function renderActivity(rows) {
-  const chart = $('activity-chart');
-  chart.replaceChildren();
-  chart.hidden = !rows.length;
-  if (!rows.length) return;
-  const counts = new Map();
-  for (const { timestamp } of rows) {
-    const day = new Date(timestamp).toISOString().slice(0, 10);
-    counts.set(day, (counts.get(day) ?? 0) + 1);
+// Load only the sanitized timeline indexes for this game, never video.
+// Limit concurrent reads and ignore a response superseded by a live update.
+const summaries = new Map(), pendingIndexes = new Set();
+let selectedReplay;
+function replayMetrics(rows) {
+  const relevant = rows.filter(r => r.index).sort((a, b) => Number(b.live) - Number(a.live)
+    || b.started.localeCompare(a.started));
+  for (const item of relevant) {
+    if (pendingIndexes.size >= 3) break;
+    const cached = summaries.get(item.id);
+    if (pendingIndexes.has(item.id) || (cached?.index === item.index && !(cached.retryAt <= Date.now()))) continue;
+    pendingIndexes.add(item.id);
+    publishedSeries(item).then(series => {
+      summaries.set(item.id, { index: item.index, series });
+    }).catch(() => {
+      summaries.set(item.id, { index: item.index, retryAt: Date.now() + 30000 });
+    }).finally(() => {
+      pendingIndexes.delete(item.id);
+      if (!state.demo && state.game === item.game) render();
+    });
   }
-  const max = Math.max(...counts.values());
-  for (const [day, count] of counts) {
-    const row = document.createElement('div'), bar = document.createElement('span');
-    row.className = 'activity-row';
-    bar.style.width = count / max * 100 + '%';
-    row.append(day, bar, Object.assign(document.createElement('b'), { textContent: count }));
-    chart.append(row);
-  }
+  return rows.map(item => {
+    const cached = summaries.get(item.id);
+    return cached?.series && (cached.index === item.index || item.live) ? { ...item, series: { ...cached.series, live: item.live } } : item;
+  });
+}
+
+function chartRuns(rows, runs) {
+  const previews = rows.filter(r => !r.run && r.recording.series?.points.length).map(r => r.recording.series);
+  // A standalone replay has no benchmark contract. It can be inspected
+  // on its own but cannot be ranked against a verified attempt or another map.
+  const selected = previews.find(r => r.id === selectedReplay);
+  if (selected) return [selected];
+  const playing = followNew && previews.find(r => r.live);
+  if (playing && !runs.some(r => r.live)) return [playing];
+  if (!runs.some(r => r.points.length) && previews.length) return [previews[0]];
+  return runs;
 }
 
 function renderAttempts(attempts, charted) {
-  const prices = isLocal && attempts.some(({ run }) => run && Object.hasOwn(run, 'api_equivalent_usd'));
-  const versions = new Set(attempts.map(({ version }) => version?.id)).size > 1;
   const headless = attempts.some(({ recording }) => recording?.headless);
-  $('price-heading').hidden = !prices;
-  $('version-heading').hidden = !versions;
+  $('run-count').textContent = attempts.length;
   for (const name of ['turns', 'time', 'health']) $(name + '-heading').hidden = !headless;
   const rows = $('attempt-rows');
   rows.replaceChildren();
@@ -140,46 +162,57 @@ function renderAttempts(attempts, charted) {
   for (const { version, run, recording, timestamp } of attempts) {
     const row = rows.insertRow(), cell = row.insertCell();
     const live = run?.live || recording?.live;
-    if (run) {
-      const button = document.createElement('button');
-      button.className = 'text-button';
-      button.textContent = run.label;
-      button.onclick = () => {
+    const series = charted.find(entry => entry.run === (run ?? recording?.series));
+    const evidence = run ?? recording.series ?? recording;
+    const label = run?.label || recording.agent || 'Run';
+    const name = document.createElement(run || recording.series?.points.length ? 'button' : 'span');
+    name.textContent = label;
+    if (name.tagName === 'BUTTON') {
+      name.className = 'text-button';
+      name.onclick = () => {
         followNew = false;
-        followedId = run.id;
-        if (state.benchmark !== version.id) { state.benchmark = version.id; render(); }
-        showRun(run);
+        selectedReplay = run ? null : recording.id;
+        followedId = run?.id;
+        if (run) state.benchmark = version.id;
+        render();
+        if (run) showRun(run);
       };
-      const index = charted.indexOf(run);
-      if (index >= 0) {
-        button.classList.add('charted');
-        button.style.setProperty('--dot', $('run-labels').children[index].style.color);
-      }
-      cell.append(button);
-    } else {
-      cell.textContent = (recording.agent || 'Run') + ' · #' + recording.id.slice(0, 8);
-      if (recording.color) {
-        cell.className = 'charted';
-        cell.style.setProperty('--dot', recording.color);
-      }
+      name.title = run ? version.label : 'Show this unverified replay on its own';
     }
+    const color = series?.color ?? recording?.color;
+    if (color) {
+      name.classList.add('charted');
+      name.style.setProperty('--dot', color);
+    }
+    if (series) {
+      series.row = row;
+      row.onpointerenter = name.onfocus = () => chart.highlight(series);
+      row.onpointerleave = name.onblur = () => chart.highlight(null);
+    }
+    cell.append(name);
+    const id = (run?.id ?? recording.id).replace(/^archive-/, '').slice(0, 8);
+    if (!label.includes(id)) cell.append(Object.assign(document.createElement('small'), { textContent: ' #' + id }));
     const date = row.insertCell();
     date.textContent = timestamp.length === 10 ? timestamp : new Date(timestamp).toISOString().slice(0, 19).replace('T', ' ');
-    const progress = run ? run.points.at(-1)?.progress ?? run.progress_percent : recording.points?.at(-1)?.progress;
+    const progress = evidence.points?.at(-1)?.progress ?? evidence.progress_percent;
     const score = row.insertCell();
     score.textContent = progress == null ? 'Unknown' : progress + '%';
-    row.insertCell().textContent = (run?.actions ?? recording?.actions)?.toLocaleString() ?? 'Unknown';
+    row.insertCell().textContent = evidence.actions?.toLocaleString('en-US') ?? 'Unknown';
+    const tokens = evidence.tokens ?? recording?.series?.tokens;
+    row.insertCell().textContent = Number.isSafeInteger(tokens) && tokens >= 0 ? tokens.toLocaleString('en-US') : 'Unknown';
+    row.insertCell().textContent = usd(evidence.api_equivalent_usd ?? recording?.series?.api_equivalent_usd);
     const status = live ? 'Live' : run ? outcome(run) : recording.failed ? 'Failed' :
       recording.finished === false ? 'Paused' : recording.headless ? 'Local' : 'Unverified';
-    row.insertCell().textContent = status;
-    if (prices) row.insertCell().textContent = usd(run?.api_equivalent_usd);
-    if (versions) row.insertCell().textContent = version?.label ?? '–';
+    row.insertCell().textContent = status.charAt(0).toUpperCase() + status.slice(1);
     if (headless) {
       if (recording?.headless) recordingDetails(row, recording, score, progress);
       else for (let i = 0; i < 3; i++) row.insertCell().textContent = '–';
     }
     const replay = row.insertCell();
-    if (live) {
+    if (live && state.demo) {
+      row.classList.add('playing');
+      replay.textContent = 'Sample';
+    } else if (live) {
       row.classList.add('playing');
       replay.append(Object.assign(document.createElement('a'), {
         href: gameUrl(state.game, 'live', run?.id ?? recording.id), textContent: 'Watch live',
@@ -222,7 +255,7 @@ function recordingDetails(row, entry, score, progress) {
 function renderHeadless(entries) {
   $('headless-runs').hidden = !entries.length;
   if (!entries.length) return entries;
-  const compared = compareRuns?.(entries) ?? entries;
+  const compared = compareHeadless?.(entries) ?? entries;
   const count = entries.filter(row => ['outdated', 'missing'].includes(row.progressState)).length;
   const notice = $('headless-runs').querySelector('p');
   notice.textContent = 'Local, unscored attempts';
@@ -251,33 +284,38 @@ function render() {
   followedId = runs.find(run => run.live)?.id;
   gameHeader(state.game, 'runs', { label: game?.label });
   $('data-source').hidden = !state.demo && !feedStale;
+  $('data-source').classList.toggle('sample-label', state.demo);
   if (state.demo) {
     $('data-source').textContent = 'Sample data';
     $('data-source').title = 'Switch to recorded results';
   }
-  const recordingsForGame = state.demo ? [] : replayRows?.filter(row => row.game === state.game) ?? [];
+  const recordingsForGame = state.demo ? [] : replayMetrics(replayRows?.filter(row => row.game === state.game) ?? []);
   const headless = renderHeadless(recordingsForGame.filter(row => row.headless)
     .sort((a, b) => b.started.localeCompare(a.started)));
   const rows = gameAttempts(game ?? { id: state.game, benchmarks: [] },
     [...headless, ...recordingsForGame.filter(row => !row.headless)]);
-  const charted = runs.filter(run => run.points.length);
-  const activity = !charted.length && !(headless.length && compareRuns) && rows.length > 0;
-  renderActivity(activity ? rows : []);
-  document.querySelector('.chart-heading').hidden = !charted.length && !activity;
+  const candidates = chartRuns(rows, runs);
+  const selector = $('metric');
+  const choices = new Map([...selector.options].map(option => {
+    const list = compareRuns(candidates, option.value);
+    option.disabled = !list.length;
+    return [option.value, list];
+  }));
+  selector.value = choices.get(preferredMetric)?.length ? preferredMetric : 'actions';
+  const charted = choices.get(selector.value);
+  document.querySelector('.chart-heading').hidden = !rows.length || (!charted.length && !!headless.length);
   $('chart-wrap').hidden = !charted.length;
+  $('chart-note').hidden = !!charted.length || !rows.length || !!headless.length;
+  $('chart-note').textContent = pendingIndexes.size ? 'Loading measurements…' : 'No aligned progress measurements for these runs.';
+  selector.hidden = !charted.length;
   $('empty').hidden = !!rows.length;
   $('sample-button').hidden = state.demo;
   $('sample-button').textContent = 'Explore sample runs';
   $('sample-button').onclick = () => load(true);
-  $('announcement').textContent = `${state.demo ? 'Sample data. ' : ''}${$('game-title').textContent}, ${rows.length} ${rows.length === 1 ? 'run' : 'runs'}.`;
+  $('announcement').textContent = (state.demo ? 'Sample data. ' : '') + $('game-title').textContent + ', ' + rows.length + ' runs.';
   $('results').setAttribute('aria-busy', 'false');
-  const priced = isLocal && charted.length > 0 && charted.every(hasCost);
-  const cost = priced && preferCost;
-  $('metric').hidden = !priced;
-  $('metric').textContent = cost ? 'Show actions' : 'Show API cost';
-  $('chart-title').textContent = activity ? 'Runs by date' : cost ? 'Progress vs API cost' : 'Progress vs actions';
-  $('chart').setAttribute('aria-label', 'Game progress against ' + (cost ? 'cumulative API cost in USD' : 'submitted actions') + '. Select a run for details.');
-  chart.update(charted, cost);
+  $('chart').setAttribute('aria-label', selector.selectedOptions[0].textContent + '. Use arrow keys to inspect milestones.');
+  chart.update(charted, selector.value);
   renderAttempts(rows, charted);
   if ($('run-dialog').open) {
     const current = runs.find(run => run.id === inspectedId);
@@ -294,13 +332,18 @@ async function load(demo) {
   $('results').setAttribute('aria-busy', 'true');
   try {
     let data;
-    if (demo) data = (await import('./sample-data.js')).sampleResults;
+    if (demo) data = (await import('./sample-data.js')).demoResults();
     else {
       data = await fetchResults();
     }
     if (revision !== loadRevision) return;
     const previousDemo = state.demo;
     state.data = validateResults(data); state.demo = demo;
+    if (demo !== previousDemo) {
+      preferredMetric = demo ? 'perToken' : 'actions';
+      state.benchmark = followedId = selectedReplay = null;
+      followNew = true;
+    }
     if (!demo && previousDemo) refreshRecordings();
     if (demo && !state.data.games.some(game => game.id === state.game)) {
       preferredGame = state.game = state.data.games[0]?.id;
@@ -358,7 +401,7 @@ function showRun(run) {
   }
   if (!$('run-dialog').open) $('run-dialog').showModal();
 }
-$('metric').addEventListener('click', () => { preferCost = !preferCost; render(); });
+$('metric').addEventListener('change', event => { preferredMetric = event.target.value; render(); });
 $('data-source').addEventListener('click', () => load(feedStale ? false : !state.demo));
 $('about-button').addEventListener('click', () => {
   const diagnostics = state.data.diagnostics;

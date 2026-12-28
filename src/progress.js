@@ -52,6 +52,9 @@ export function pricedSeries(options, charges, initial = charges?.length ? 0 : n
     if (!charges) return;
     while (index < charges.length && charges[index].at <= at && (charges[index].after ?? 0) <= sampleIndex) index++;
     point.api_equivalent_usd = index ? charges[index - 1].usd : initial;
-    options.onMilestone?.(point, at, sampleIndex);
+    if (options.onMilestone) {
+      const tokens = index ? charges[index - 1].tokens : charges.length ? 0 : null;
+      options.onMilestone(point, at, sampleIndex, tokens);
+    }
   } });
 }

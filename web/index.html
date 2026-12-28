@@ -204,16 +204,21 @@
       <button id="data-source" class="text-button" hidden></button>
     <section id="results" aria-labelledby="chart-title" aria-busy="true">
       <div class="chart-heading">
-        <h2 id="chart-title">Progress vs actions</h2>
-        <div id="run-labels" class="run-labels" aria-label="Runs in this benchmark version"></div>
-        <button id="metric" class="text-button" hidden>Show API cost</button>
+        <h2 id="chart-title">Run comparison</h2>
+        <select id="metric" aria-label="Chart metric">
+          <option value="actions">Progress vs actions</option>
+          <option value="tokens">Progress vs tokens</option>
+          <option value="cost">Progress vs cost</option>
+          <option value="perToken">Progress per 1K tokens</option>
+          <option value="perDollar">Progress per $1</option>
+        </select>
       </div>
       <p id="announcement" class="visually-hidden" role="status" aria-live="polite"></p>
       <div id="chart-wrap" class="chart-wrap" hidden>
-        <canvas id="chart" role="img" aria-label="Stepped game progress against submitted actions. Use the dated run buttons to inspect each run."></canvas>
-        <div id="tooltip" class="tooltip" hidden></div>
+        <canvas id="chart" role="img" tabindex="0" aria-describedby="tooltip" aria-label="Run comparison"></canvas>
+        <div id="tooltip" role="tooltip" class="tooltip" hidden></div>
       </div>
-      <div id="activity-chart" hidden></div>
+      <p id="chart-note" class="muted" hidden></p>
       <div id="empty" class="empty-state" hidden>
         <h2 id="empty-title">No results yet</h2>
         <p id="empty-description">Recorded runs will appear here when they include a benchmark version and verified progress.</p>
@@ -222,11 +227,11 @@
     </section>
     <div id="headless-runs" hidden><p class="muted"></p></div>
     <section id="game-runs" class="attempts" aria-labelledby="runs-title" hidden>
-      <h2 id="runs-title">Runs</h2>
+      <div class="runs-heading"><h2 id="runs-title">Runs <small id="run-count"></small></h2><span>Newest first ↓</span></div>
       <div class="table-scroll">
         <table>
           <caption class="visually-hidden">Newest first. Select an agent to inspect that run. Different versions are scored separately.</caption>
-          <thead><tr><th>Agent</th><th>Date (UTC)</th><th>Progress</th><th>Actions</th><th>Outcome</th><th id="price-heading">Total API cost</th><th id="version-heading">Version</th><th id="turns-heading">Turns</th><th id="time-heading">Game time</th><th id="health-heading">Recording</th><th>Replay</th></tr></thead>
+          <thead><tr><th>Agent</th><th>Date (UTC)</th><th>Progress</th><th>Actions</th><th>Tokens</th><th title="Total API cost in USD">Cost</th><th>Outcome</th><th id="turns-heading">Turns</th><th id="time-heading">Game time</th><th id="health-heading">Recording</th><th>Playback</th></tr></thead>
           <tbody id="attempt-rows"></tbody>
         </table>
       </div>
@@ -244,8 +249,8 @@
   </dialog>
   <dialog id="about-dialog" aria-labelledby="about-title">
     <div class="dialog-heading"><h2 id="about-title">About these results</h2><button class="text-button" data-close>Close</button></div>
-    <p>Each line is one run. A step marks the first verified progress at that action count or cumulative API cost. The endpoint includes spending after the last milestone.</p>
-    <p>Dates identify newer and older runs. Local cost charts use agent-reported tokens and a saved USD rate sheet. Individual runs show examples, not a statistical claim of improvement.</p>
+    <p>Compare live attempts with up to three past runs ranked by progress. Ties favor lower use of the selected resource. An unverified replay appears on its own.</p>
+    <p>Hover over the chart or use the arrow keys to inspect progress. Efficiency measures percentage points (pp) per 1,000 tokens or per dollar spent so far. Cached inputs count once. Missing measurements stay unknown.</p>
     <p>Progress curves only compare runs of the same game and benchmark version. Each version fixes the starting conditions, progress rubric, completion rule and action definition.</p>
     <p>Actions count submitted records under that version’s rules. Batches are charged at submission; milestone locations do not imply exact low-level input timing.</p>
     <p>Live results come from finished ScummBench runs and registered archives. Missing or inconsistent evidence is reported here rather than turned into a chart. Sample data is entirely illustrative. Current runs are development evidence, not independent attestation or official scores.</p>

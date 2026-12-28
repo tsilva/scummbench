@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spectator, actionFeed } from './spectator.js';
 import { recording } from './recording.js';
+import { totalTokens } from './meter.js';
 import { pricedSeries } from './progress.js';
 
 // One private, replaceable snapshot per attempt. No raw tools, prompts, paths,
@@ -20,7 +21,13 @@ export function liveRun(directory, identity, readSamples) {
     if (type === 'agent_request') after = event.progress_samples;
     if (type === 'model_usage' || type === 'decision') {
       recorder?.usage(event);
-      charges.push({ at: Date.parse(timestamp), usd: event.cumulative_usd, after });
+      let tokens = charges.length ? charges.at(-1).tokens : 0;
+      if (!Array.isArray(event.calls)) tokens = null;
+      else for (const call of event.calls) {
+        const delta = totalTokens(call);
+        tokens = tokens == null || delta == null ? null : tokens + delta;
+      }
+      charges.push({ at: Date.parse(timestamp), usd: event.cumulative_usd, after, tokens });
     }
     const items = type === 'action_submission' ? event.actions
       : type === 'mcp_request' && event.params?.name === 'act' ? event.params.arguments?.actions : null;
@@ -38,11 +45,14 @@ export function liveRun(directory, identity, readSamples) {
       const { samples, session } = await readSamples();
       series = pricedSeries({ game: identity.game, session, started: identity.started_at,
         finished: new Date().toISOString(), submissions, samples, totalActions: actions,
-        onMilestone: (point, at) => points.push({ ...point, at }) }, charges);
+        onMilestone: (point, at, _index, tokens) => {
+          point.tokens = tokens;
+          points.push({ ...point, at });
+        } }, charges);
       recorder?.milestones(points);
     } catch { /* Missing or inconsistent native evidence cannot establish progress. */ }
     if (stopped) return;
-    const snapshot = { ...identity, actions, api_equivalent_usd: charges.at(-1)?.usd ?? null,
+    const snapshot = { ...identity, actions, tokens: charges.at(-1)?.tokens ?? null, api_equivalent_usd: charges.at(-1)?.usd ?? null,
       progress_revision: series?.progressRevision ?? null,
       // Reserve completed outcomes and 100% for the independent final reader.
       points: series?.points.filter(point => point.progress < 100) ?? [] };

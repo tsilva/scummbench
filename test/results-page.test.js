@@ -1,11 +1,13 @@
 import { artwork, games } from '../web/catalog.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { summary } from '../web/replay-model.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { validateResults, selectBenchmark, stepVertices, actionsToFinish } from '../web/results-model.js';
-import { chartGeometry, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
-import { sampleResults } from '../web/sample-data.js';
+import { chartGeometry, budgetGrid, compareRuns, metrics, reading, publishedSeries, replaySeries, gameAttempts, fullGameAttempts, followAttempt } from '../web/chart.js';
+import { sampleResults, demoResults } from '../web/sample-data.js';
 
 const fixture = () => structuredClone(sampleResults);
 
@@ -150,7 +152,10 @@ test('dashboard serves the local explorer on loopback and refuses writes', async
   assert.match(html, /Progress vs actions/);
   assert.match(html, /Game Library/);
   assert.match(html, /id="game-runs"/);
-  assert.match(html, /id="activity-chart"/);
+  assert.match(html, /Run comparison/);
+  assert.match(html, /<select id="metric"/);
+  assert.match(html, /role="tooltip"/);
+  assert.doesNotMatch(html, /activity-chart|Runs by date|run-labels/);
   assert.doesNotMatch(html, /Readme \/ License|View chart data|id="benchmark"|id="headless-rows"/);
   assert.match(html, /id="live-panel"/);
   assert.match(html, /Total API cost/);
@@ -189,4 +194,71 @@ test('the library includes recognized games beyond the playable collection and k
     assert.doesNotMatch(game.tags, /Import your copy/);
     for (const path of [game.hero, game.poster]) assert.match(path, /^([a-f0-9]{64})\/[\w.-]+\.webp(?:\?v=\1)?$/);
   }
+});
+
+test('hover compares all live runs with three past runs at a shared budget', () => {
+  const { benchmark: { runs } } = selectBenchmark(validateResults(demoResults()), 'beneath-a-steel-sky');
+  const more = [{ ...runs[0], id: 'live2' }, { ...runs[3], id: 'better', tokens: 26000, points: runs[3].points.slice(0, -1) },
+    { ...runs[2], id: 'missing', tokens: null }];
+  const series = compareRuns([...runs, ...more], 'perToken');
+  assert.deepEqual(series.map(s => s.badge), ['LIVE', 'LIVE', '#1', '#2', '#3']);
+  assert.equal(series.at(-1).run.id, 'better');
+  const example = compareRuns(runs, 'perToken');
+  assert.deepEqual(budgetGrid(example, metrics.perToken), Array.from({ length: 28 }, (_, i) => (i + 1) * 1000));
+  assert.deepEqual(example.map(s => reading(s, 12000, metrics.perToken).value.toFixed(2)), ['5.33', '3.67', '2.67', '0.92']);
+  assert.equal(reading(example[0], 0, metrics.perToken), undefined);
+  assert.equal(reading(example[0], 21001, metrics.perToken), undefined);
+  assert.equal(reading(example[0], 21000, metrics.perToken).value, 81 / 21);
+  const dollars = compareRuns(runs, 'perDollar');
+  assert.equal(reading(dollars[0], 13, metrics.perDollar).value, 81 / 13);
+  assert.equal(reading(dollars[0], 0, metrics.perDollar), undefined);
+  const actions = compareRuns(runs, 'actions');
+  assert.equal(reading(actions[0], 392, metrics.actions).progress, 48);
+  assert.equal(reading(actions[0], 393, metrics.actions).progress, 64);
+});
+
+test('missing, zero and inconsistent usage cannot fabricate efficiency curves', () => {
+  const run = { actions: 3, tokens: 0, api_equivalent_usd: 0,
+    points: [{ actions: 2, progress: 5, tokens: 0, api_equivalent_usd: 0 }] };
+  for (const metric of ['perToken', 'perDollar']) assert.deepEqual(compareRuns([run], metric), []);
+  assert.equal(reading(compareRuns([run], 'actions')[0], 1, metrics.actions), undefined);
+  for (const tokens of [null, -1, 1, NaN]) {
+    const bad = { ...run, points: [{ ...run.points[0], tokens }] };
+    assert.deepEqual(compareRuns([bad], 'tokens'), []);
+  }
+  assert.deepEqual(compareRuns([{ ...run, points: [] }], 'actions'), []);
+});
+
+test('replay usage counts cached tokens once and excludes incomplete windows', () => {
+  const replay = { started: '2026-01-01', actions: [{}, {}], duration: 100, finished: true,
+    points: [{ at: 2, actions: 1, progress: 3, cost: 0.1 }],
+    usage: [{ at: 1, tokens: [100, 70, 5], cost: 0.1 }, { at: 5, tokens: [75, 0, 5], cost: 0.2 },
+      { at: 100, tokens: null, cost: 0.2 }] };
+  const series = replaySeries(replay);
+  assert.equal(series.tokens, 185);
+  assert.equal(series.points[0].tokens, 105);
+  assert.equal(series.api_equivalent_usd, 0.2);
+  assert.equal(compareRuns([series], 'actions')[0].badge, 'Replay');
+  const partial = replaySeries({ ...replay, finished: false, stream: { base: 50, start: 4 } });
+  assert.equal(partial.tokens, null);
+  assert.equal(partial.actions, 52);
+  assert.equal(replaySeries({ ...replay, usage: [] }).tokens, null);
+});
+
+test('the runs page loads a validated recording index with browser-only live state and no video', async () => {
+  const replay = { schema: 1, id: '00000000-0000-0000-0000-000000000001', game: 'example',
+    agent: 'Fixture', version: null, started: '2026-01-01T00:00:00.000Z', duration: 1000, offset: 0,
+    finished: true, size: 10, video: '0'.repeat(64), actions: [], points: [{ at: 0, progress: 0, actions: 0, cost: null }],
+    usage: [], gaps: [], idle: [] };
+  const bytes = JSON.stringify(replay);
+  const index = createHash('sha256').update(bytes).digest('hex');
+  const item = { ...summary(replay, index), live: false };
+  const series = await publishedSeries(item, async url => {
+    assert.ok(url.endsWith('/' + index + '.json'));
+    return new Response(bytes);
+  });
+  assert.equal(series.points[0].progress, 0);
+  assert.equal(series.live, false);
+  assert.equal(series.tokens, null);
+  await assert.rejects(publishedSeries({ ...item, agent: 'Changed' }, async () => new Response(bytes)), /Invalid replay/);
 });

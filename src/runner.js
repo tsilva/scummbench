@@ -272,7 +272,7 @@ export async function runAttempt({ loadedTask, backendConfig, provenance, agentC
   return { directory, result: manifest };
 }
 
-export async function verifyRun(directory) {
+export async function verifyRun(directory, { onTokens } = {}) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'result.json'), 'utf8'));
   validate(await json(new URL('../schemas/result.schema.json', import.meta.url)), manifest);
   const full = manifest.category === 'full-game';
@@ -303,7 +303,7 @@ export async function verifyRun(directory) {
     const evidence = await json(path.join(directory, 'game-evidence.json'));
     requireThat(evidence.schema_version === 1 && manifest.evidence_sha256 === digest(JSON.stringify(evidence)), 'Game evidence mismatch');
     requireThat(JSON.stringify(await json(path.join(directory, 'backend-provenance.json'))) === JSON.stringify(manifest.backend), 'Backend provenance mismatch');
-    const graded = gradeGame(task, manifest, events, evidence);
+    const graded = gradeGame(task, manifest, events, evidence, onTokens);
     requireThat(JSON.stringify(graded.progress) === JSON.stringify(manifest.progress)
       && JSON.stringify(graded.model_usage) === JSON.stringify(manifest.model_usage), 'Game metrics mismatch');
   } else if (manifest.status === 'success') {

@@ -27,3 +27,29 @@ export const sampleResults = { schema_version: 1, games: [{
       id: 'sample-empty', label: 'Benchmark v1', context: 'Full game · Fresh start', contract: contract('sky-1'), runs: [],
     }],
   }] };
+
+// Kept separate from recorded results and the historical schema fixtures.
+export function demoResults() {
+  const data = structuredClone(sampleResults);
+  const example = [
+    ['Codex', '8e03c751', '2026-12-28', '17:04', true,
+      [[0, 0, 0, 0], [65, 8, 2, 1], [120, 19, 4, 2], [235, 37, 8, 4], [336, 48, 9, 5], [393, 64, 11, 7], [505, 72, 14, 9], [562, 81, 18, 11], [635, 81, 21, 13]]],
+    ['Claude', '51df70ac', '2026-12-28', '15:32', false,
+      [[0, 0, 0, 0], [82, 4, 3, 2], [174, 12, 6, 3], [266, 27, 10, 5], [406, 44, 12, 7], [535, 52, 15, 10], [672, 66, 21, 12], [755, 66, 24, 16]]],
+    ['Gemini', 'd1af09b2', '2026-12-27', '21:12', false,
+      [[0, 0, 0, 0], [145, 6, 2, 1], [203, 15, 5, 3], [380, 24, 9, 4], [454, 32, 12, 5], [592, 40, 13, 7], [680, 40, 15, 8]]],
+    ['Codex', '92a33bf6', '2026-12-27', '09:57', false,
+      [[0, 0, 0, 0], [108, 3, 4, 2], [299, 11, 9, 5], [497, 14, 15, 9], [566, 21, 18, 11], [701, 29, 25, 16], [793, 29, 28, 18]]]
+  ];
+  const runs = example.map(([label, id, date, time, live, samples]) => {
+    const points = samples.map(([actions, progress, thousands, api_equivalent_usd]) =>
+      ({ actions, progress, tokens: thousands * 1000, api_equivalent_usd }));
+    const { actions, tokens, api_equivalent_usd } = points.at(-1);
+    return { label, id, date, started_at: date + 'T' + time + ':00Z', live, actions, tokens, api_equivalent_usd,
+      outcome: live ? 'in_progress' : 'stopped', completion_verified: false, points };
+  });
+  const sky = data.games.find(game => game.id === 'beneath-a-steel-sky');
+  sky.benchmarks = [{ id: 'sample-sky', label: 'Sample runs', context: 'Full game · Fresh start',
+    contract: { ...contract('sky'), game_edition: 'Illustrative Steel Sky edition' }, runs }];
+  return data;
+}

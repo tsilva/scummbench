@@ -132,6 +132,8 @@ test('stored interactive results preserve costs, start mode and archive identity
   assert.equal(run.label, player.name);
   assert.equal(run.points.at(-1).progress, 50);
   assert.equal(run.points.at(-1).api_equivalent_usd, 0.000175);
+  assert.equal(run.points.at(-1).tokens, 102);
+  assert.equal(run.tokens, 204);
   assert.equal(run.api_equivalent_usd, 0.00035);
   assert.equal(run.category, 'full-game');
   assert.doesNotMatch(JSON.stringify(await interactiveResult(first.run_directory)), /api_equivalent_usd|input_tokens|fixture-player/);

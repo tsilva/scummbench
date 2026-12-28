@@ -201,9 +201,10 @@ live viewing and replay controls.
 
 ## Results and costs
 
-The results page presents one chart with stepped lines
-at verified milestones and dated individual runs. The local explorer supports
-cumulative API cost when available and preserves the actions view. Display API
+The results page presents dated individual runs and a shared comparison
+chart. Show verified progress as steps against actions, tokens or cumulative
+API cost when available. Compare live runs with up to three compatible past
+runs and show average progress per thousand tokens or dollar. Display API
 costs in USD rounded to three decimal places. Keep the underlying measurements
 at full precision. Results from different games
 or benchmark versions stay separate. Verified ending evidence establishes

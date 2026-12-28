@@ -1,6 +1,6 @@
-import { stepVertices, shortDate, actionsToFinish } from './results-model.js';
+import { openPublished } from './replay-model.js';
+import { actionsToFinish, stepVertices } from './results-model.js';
 
-const palette = ['#82de62', '#70bcf5', '#ffca45', '#899caa', '#c2b597', '#9b91ad'];
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
 // A recording may arrive before its benchmark result. Match by ID within
@@ -34,133 +34,285 @@ export function followAttempt(attempts, selectedId, followNew, gameId) {
 const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 3,
 });
-export const usd = value => value == null ? 'Unknown' : dollars.format(value);
-export const hasCost = run => Number.isFinite(run.api_equivalent_usd) && run.api_equivalent_usd >= 0
-  && run.points.every((p, i) => Number.isFinite(p.api_equivalent_usd) && p.api_equivalent_usd <= run.api_equivalent_usd
-    && p.api_equivalent_usd >= (run.points[i - 1]?.api_equivalent_usd ?? 0));
-const endValue = (run, cost) => cost ? run.api_equivalent_usd : actionsToFinish(run) ?? run.actions;
-const position = (point, cost) => cost ? point.api_equivalent_usd : point.actions;
+export const usd = value => Number.isFinite(value) && value >= 0 ? dollars.format(value) : 'Unknown';
+export const metrics = {
+  actions: { field: 'actions' },
+  tokens: { field: 'tokens' },
+  cost: { field: 'api_equivalent_usd' },
+  perToken: { field: 'tokens', scale: 1000, unit: 'pp / 1K tokens' },
+  perDollar: { field: 'api_equivalent_usd', scale: 1, unit: 'pp / $1' },
+};
 
-export function chartGeometry(width, height, runs, cost = false) {
-  const mobile = width < 600;
-  const plot = { left: mobile ? 58 : 94, right: width - (mobile ? 18 : 52), top: 22, bottom: height - 74 };
-  const maximum = Math.max(...runs.map(run => endValue(run, cost))) || 1;
-  const rough = maximum / 3, magnitude = 10 ** Math.floor(Math.log10(rough));
-  const unit = Math.max(cost ? 1e-12 : 1, [1, 2, 2.5, 5, 10].find(step => step * magnitude >= rough) * magnitude);
-  const xMax = Math.max(unit, Math.ceil(maximum / unit) * unit);
-  const x = actions => plot.left + actions / xMax * (plot.right - plot.left);
-  const y = progress => plot.bottom - progress / 100 * (plot.bottom - plot.top);
-  return { mobile, plot, xMax, unit, x, y };
+function aligned(run, field) {
+  const valid = n => (field === 'tokens' ? Number.isSafeInteger(n) : Number.isFinite(n)) && n >= 0;
+  return valid(run[field]) && run.points.every((p, i) => valid(p[field]) && p[field] <= run[field]
+    && p[field] >= (run.points[i - 1]?.[field] ?? 0));
+}
+export const hasCost = run => aligned(run, 'api_equivalent_usd');
+const endValue = (run, field) => field === 'actions' ? actionsToFinish(run) ?? run.actions : run[field];
+
+// One benchmark version per comparison. Never assign ranks to playing runs.
+export function compareRuns(runs, metric) {
+  const { field, scale } = metrics[metric];
+  const eligible = runs.filter(r => r.points.length && aligned(r, field)
+    && (!scale || (r[field] > 0 && !r.points.some(p => p[field] === 0 && p.progress > 0))));
+  const live = eligible.filter(r => r.live);
+  const top = eligible.filter(r => !r.live).sort((a, b) =>
+    b.points.at(-1).progress - a.points.at(-1).progress || endValue(a, field) - endValue(b, field)).slice(0, 3);
+  return [...live, ...top].map((run, i) => {
+    const rank = i - live.length + 1;
+    const color = run.live ? (i ? 'hsl(' + (105 + i * 41) % 360 + ' 68% 68%)' : '#86df68')
+      : ['#6abaff', '#ffbf62', '#c29aff'][rank - 1];
+    const badge = run.live ? 'LIVE' : run.unverified ? 'Replay' : '#' + rank;
+    return { run, end: endValue(run, field), color, badge };
+  });
 }
 
+// Read right-continuous milestone steps. Costs and tokens can continue to
+// accumulate after the last increase. A zero denominator has no efficiency.
+export function reading({ run, end }, at, { field, scale }) {
+  if (at == null || at > end || (scale && !at)) return;
+  const point = run.points.findLast(p => p[field] <= at);
+  if (!point) return;
+  const value = scale ? point.progress * scale / at : point.progress;
+  if (Number.isFinite(value)) return { progress: point.progress, value };
+}
+
+// "live" is derived in the browser. Keep the published catalog schema closed.
+export async function publishedSeries({ live, ...entry }, request) {
+  const { replay } = await openPublished(entry, request);
+  return { ...replaySeries(replay), live };
+}
+
+export function replaySeries(replay) {
+  const { id, agent, started, stream, usage, finished } = replay;
+  const actions = (stream?.base ?? 0) + replay.actions.length;
+  // A live index can omit earlier usage. Its token deltas are not totals.
+  let tokens = stream?.start || !usage.some(row => row.tokens) ? null : 0;
+  let index = 0;
+  function tokensAt(at) {
+    while (index < usage.length && usage[index].at <= at) {
+      const row = usage[index++];
+      // A sealed replay can end with a cost-only summary.
+      if (finished && index === usage.length && row.at === replay.duration && row.tokens === null && row.cost != null) break;
+      if (tokens == null || !row.tokens || row.tokens[1] > row.tokens[0]) tokens = null;
+      else tokens += row.tokens[0] + row.tokens[2]; // cached input is included in input
+    }
+    return tokens;
+  }
+  const points = replay.points.map(p => ({ actions: p.actions, progress: p.progress,
+    tokens: tokensAt(p.at), api_equivalent_usd: p.cost }));
+  return { id, label: agent, date: started.slice(0, 10), actions, points,
+    tokens: tokensAt(replay.duration), api_equivalent_usd: usage.at(-1)?.cost ?? null, unverified: true };
+}
+
+// Share a budget grid across runs. Keep milestones and endpoints exact,
+// even for a fractional dollar or a run shorter than one interval.
+export function budgetGrid(series, metric) {
+  const { field, scale } = metric;
+  const positions = new Set(series.flatMap(({ run, end }) => [...run.points.map(p => p[field]), end]));
+  if (scale) {
+    positions.delete(0);
+    const max = Math.max(...series.map(s => s.end), 0);
+    const interval = Math.max(scale, Math.ceil(max / (500 * scale)) * scale);
+    for (let i = 1; i * interval < max; i++) positions.add(i * interval);
+  }
+  return [...positions].sort((a, b) => a - b).filter(n => series.some(s => reading(s, n, metric)));
+}
+
+export function chartGeometry(width, height, runs, metric = 'actions') {
+  const { field, scale } = metrics[metric];
+  const mobile = width < 600;
+  const plot = { left: scale ? 66 : 56, right: width - 28, top: 20, bottom: height - 48 };
+  const maximum = Math.max(...runs.map(run => endValue(run, field))) || 1;
+  const rough = maximum / 4, magnitude = 10 ** Math.floor(Math.log10(rough));
+  const unit = scale && maximum >= scale * 4 ? Math.ceil(rough / scale) * scale : Math.max(field === 'api_equivalent_usd' ? 1e-12 : 1,
+    [1, 2, 2.5, 5, 10].find(step => step * magnitude >= rough) * magnitude);
+  const xMax = Math.max(unit, Math.ceil(maximum / unit) * unit);
+  let yMax = 100;
+  if (scale) {
+    let peak = 0;
+    for (const run of runs) for (const p of run.points) {
+      if (p[field] > 0) peak = Math.max(peak, p.progress * scale / p[field]);
+    }
+    const step = 10 ** Math.floor(Math.log10((peak || 1) / 4));
+    yMax = 4 * step * Math.ceil((peak || 1) / (4 * step));
+  }
+  const x = n => plot.left + n / xMax * (plot.right - plot.left);
+  const y = n => plot.bottom - n / yMax * (plot.bottom - plot.top);
+  return { mobile, plot, xMax, unit, yMax, x, y };
+}
+
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
+const formatRate = n => n && n < 0.01 ? n.toPrecision(2) : n.toFixed(2);
+const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+
 export class ProgressChart {
-  constructor({ canvas, labels, tooltip, onSelect }) {
-    this.canvas = canvas; this.labels = labels; this.tooltip = tooltip; this.onSelect = onSelect;
-    this.runs = [];
-    this.observer = new ResizeObserver(() => this.draw());
-    this.observer.observe(canvas.parentElement);
+  constructor({ canvas, tooltip, onSelect }) {
+    this.canvas = canvas;
+    this.tooltip = tooltip;
+    this.onSelect = onSelect;
+    this.series = [];
+    new ResizeObserver(() => this.draw()).observe(canvas.parentElement);
     canvas.addEventListener('pointermove', event => this.pointer(event));
     canvas.addEventListener('pointerleave', () => this.highlight(null));
+    canvas.addEventListener('pointercancel', () => this.highlight(null));
     canvas.addEventListener('click', () => { if (this.active) this.onSelect(this.active.run); });
+    canvas.addEventListener('keydown', event => {
+      if (event.key === 'Escape') this.highlight(null);
+      if (!this.geometry || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowLeft' ? -1 : 1;
+      const positions = this.positions;
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? positions.length - 1
+        : clamp(positions.indexOf(this.at) + direction, 0, positions.length - 1);
+      this.inspect(positions[index]);
+    });
+    canvas.addEventListener('blur', () => this.highlight(null));
   }
 
-  update(runs, cost = false) {
-    this.cost = cost;
-    this.runs = runs;
-    this.active = null;
+  update(series, metric) {
+    this.series = series;
+    this.mode = metric;
+    this.metric = metrics[metric];
+    const { field, scale } = this.metric;
+    this.positions = budgetGrid(series, this.metric);
+    for (const s of series) {
+      // Only efficiency uses connected samples. Raw progress is a step plot.
+      s.vertices = scale ? this.positions.flatMap(at => {
+        const sample = reading(s, at, this.metric);
+        return sample ? [{ actions: at, progress: sample.value }] : [];
+      }) : stepVertices({ actions: s.end, points: s.run.points.map(p => ({ actions: p[field], progress: p.progress })) });
+    }
+    this.geometry = null;
+    this.highlight(null);
+  }
+
+  highlight(series) {
+    this.active = series;
+    this.at = null;
     this.tooltip.hidden = true;
-    this.labels.replaceChildren();
-    runs.forEach((run, index) => {
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'run-label'; button.style.color = palette[index % palette.length];
-      const progress = run.points.at(-1).progress;
-      button.textContent = run.label + ' · ' + shortDate(run.date);
-      button.setAttribute('aria-label', `${run.label}, ${run.date}, ${progress}% progress, ${run.actions} submitted actions, ${cost ? usd(run.api_equivalent_usd) + ' API cost, ' : ''}${run.live ? 'playing' : run.completion_verified ? 'verified completion' : 'not completed'}. Inspect run.`);
-      button.addEventListener('click', () => this.onSelect(run));
-      button.addEventListener('pointerenter', () => this.highlight({ run, point: run.points.at(-1) }));
-      button.addEventListener('pointerleave', () => this.highlight(null));
-      button.addEventListener('focus', () => this.highlight({ run, point: run.points.at(-1) }));
-      button.addEventListener('blur', () => this.highlight(null));
-      this.labels.append(button);
-    });
     this.draw();
   }
 
   draw() {
     const { width, height } = this.canvas.getBoundingClientRect();
-    if (!width || !height || !this.runs.length) return;
+    if (!width || !height || !this.series.length) return;
     const ratio = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(width * ratio); this.canvas.height = Math.round(height * ratio);
-    const ctx = this.canvas.getContext('2d'); ctx.scale(ratio, ratio);
-    const geometry = chartGeometry(width, height, this.runs, this.cost);
-    this.geometry = geometry;
-    const { mobile, plot, xMax, unit, x, y } = geometry;
-    const font = getComputedStyle(this.canvas).fontFamily;
-    ctx.font = `${mobile ? 12 : 14}px ${font}`;
-    ctx.lineWidth = 1; ctx.strokeStyle = '#3b3e37'; ctx.fillStyle = '#e5e2e1';
+    const ctx = this.canvas.getContext('2d');
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w; this.canvas.height = h;
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const { field } = this.metric;
+    const { mobile, plot, xMax, unit, yMax, x, y } = this.geometry =
+      chartGeometry(width, height, this.series.map(s => s.run), this.mode);
+    ctx.font = (mobile ? 12 : 13) + 'px ' + getComputedStyle(this.canvas).fontFamily;
+    ctx.lineWidth = 1; ctx.strokeStyle = '#333631'; ctx.fillStyle = '#aaafa9';
     ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-    for (const progress of [0, 50, 100]) {
-      const top = y(progress);
+    for (let i = 0; i <= 4; i++) {
+      const n = i * yMax / 4, top = y(n);
       ctx.beginPath(); ctx.moveTo(plot.left, top); ctx.lineTo(plot.right, top); ctx.stroke();
-      ctx.fillText(`${progress}%`, plot.left - (mobile ? 9 : 16), top);
+      ctx.fillText((this.metric.scale ? compact.format(n) + ' pp' : n + '%'), plot.left - 14, top, plot.left - 14);
     }
     ctx.textAlign = 'center';
-    for (let actions = 0; actions <= xMax + unit / 100; actions += unit) {
-      const left = x(actions);
-      if (actions > 0) {
-        ctx.strokeStyle = '#282c26'; ctx.beginPath(); ctx.moveTo(left, plot.top); ctx.lineTo(left, plot.bottom); ctx.stroke();
-      }
-      // Preserve distinct scale marks when a whole tick is below display precision.
-      const tick = this.cost ? (actions > 0 && unit < .001 ? '$' + actions.toExponential(1) : usd(actions)) : Math.round(actions).toLocaleString();
-      ctx.fillText(tick, left, plot.bottom + 25, Math.min((plot.right - plot.left) * unit / xMax - 3, 100));
+    for (let i = 0; i <= Math.round(xMax / unit); i++) {
+      const n = i * unit;
+      const tick = field === 'api_equivalent_usd' ? (n && unit < .001 ? '$' + n.toExponential(1) : usd(n))
+        : compact.format(n);
+      ctx.fillText(tick, x(n), plot.bottom + 22, Math.min(54, (plot.right - plot.left) * unit / xMax - 3));
     }
-    ctx.strokeStyle = '#b7bcb2'; ctx.beginPath(); ctx.moveTo(plot.left, plot.top); ctx.lineTo(plot.left, plot.bottom); ctx.lineTo(plot.right, plot.bottom); ctx.stroke();
-    ctx.fillStyle = '#b6c0ad'; ctx.font = `${mobile ? 12 : 14}px ${font}`;
-    ctx.fillText(this.cost ? 'Cumulative API cost (USD)' : 'Actions taken', (plot.left + plot.right) / 2, height - 15);
-    ctx.save(); ctx.translate(mobile ? 5 : 18, (plot.top + plot.bottom) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText('Game progress', 0, 0); ctx.restore();
-    // Older paths first: the latest run stays visible at shared milestones.
-    for (let index = this.runs.length - 1; index >= 0; index--) {
-      const run = this.runs[index], color = palette[index % palette.length];
-      ctx.globalAlpha = this.active && this.active.run !== run ? .25 : 1;
-      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = index ? 2 : 2.6;
+    const circle = (left, top, radius, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(left, top, radius, 0, Math.PI * 2); ctx.fill();
+    };
+    for (const series of this.series.slice().reverse()) {
+      const { run, color, end } = series;
+      ctx.globalAlpha = this.at == null && this.active && this.active !== series ? .23 : 1;
+      ctx.strokeStyle = color; ctx.lineWidth = 2.5;
       ctx.beginPath();
-      const curve = this.cost ? { actions: run.api_equivalent_usd,
-        points: run.points.map(point => ({ actions: point.api_equivalent_usd, progress: point.progress })) } : run;
-      stepVertices(curve).forEach((point, i) => { if (i) ctx.lineTo(x(point.actions), y(point.progress)); else ctx.moveTo(x(point.actions), y(point.progress)); });
+      for (const p of series.vertices) ctx.lineTo(x(p.actions), y(p.progress));
       ctx.stroke();
-      const end = { actions: endValue(run, this.cost), progress: run.points.at(-1).progress };
-      ctx.beginPath(); ctx.arc(x(end.actions), y(end.progress), mobile ? 4.5 : 6.5, 0, Math.PI * 2); ctx.fill();
-      if (this.active?.run === run) {
-        const point = this.active.point;
-        ctx.beginPath(); ctx.arc(x(position(point, this.cost)), y(point.progress), 4.5, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
+      const top = y(reading(series, end, this.metric).value);
+      if (run.live) {
+        ctx.save(); ctx.globalAlpha *= .2;
+        circle(x(end), top, 11, color);
+        ctx.restore();
       }
-      this.labels.children[index].style.opacity = this.active && this.active.run !== run ? '.45' : '1';
+      circle(x(end), top, 5, color);
+      series.row?.classList.toggle('picked', series === this.active);
     }
     ctx.globalAlpha = 1;
-  }
-
-  highlight(active) {
-    this.active = active; this.tooltip.hidden = true; this.canvas.style.cursor = active ? 'pointer' : 'default'; this.draw();
+    if (this.at == null) return;
+    const left = x(this.at);
+    ctx.strokeStyle = '#b3b7ae'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(left, plot.top); ctx.lineTo(left, plot.bottom); ctx.stroke();
+    ctx.setLineDash([]);
+    for (const series of this.series) {
+      const sample = reading(series, this.at, this.metric);
+      if (!sample) continue;
+      circle(left, y(sample.value), 5.5, series.color);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#111'; ctx.stroke();
+    }
+    const tip = this.tooltip, offset = left + 20;
+    tip.style.left = clamp(offset + tip.offsetWidth <= width ? offset : left - 20 - tip.offsetWidth, 0, width - tip.offsetWidth) + 'px';
+    tip.style.top = Math.max(0, (plot.top + plot.bottom - tip.offsetHeight) / 2) + 'px';
   }
 
   pointer(event) {
     if (!this.geometry) return;
     const bounds = this.canvas.getBoundingClientRect();
     const px = event.clientX - bounds.left, py = event.clientY - bounds.top;
-    const { x, y } = this.geometry;
-    let nearest, distance = 21;
-    for (const run of this.runs) for (const point of run.points) {
-      const next = Math.hypot(x(position(point, this.cost)) - px, y(point.progress) - py);
-      if (next < distance) { distance = next; nearest = { run, point }; }
+    const { plot, xMax, x, y } = this.geometry;
+    if (px < plot.left || px > plot.right || py < plot.top || py > plot.bottom) {
+      this.highlight(null); return;
     }
-    if (!nearest) { if (this.active) this.highlight(null); return; }
-    this.active = nearest; this.canvas.style.cursor = 'pointer'; this.draw();
-    const { run, point } = nearest;
-    this.tooltip.textContent = `${run.label} · ${shortDate(run.date)}\n${point.progress}% verified · ${point.actions.toLocaleString()} actions${this.cost ? ' · ' + usd(point.api_equivalent_usd) : ''}\n${point.milestone ?? 'Verified milestone'}`;
+    const raw = (px - plot.left) * xMax / (plot.right - plot.left);
+    let at = this.metric.field === 'api_equivalent_usd' ? raw : Math.round(raw);
+    let distance = this.metric.scale ? Infinity : 4;
+    if (this.metric.scale && (px < x(this.positions[0]) - 6 || px > x(this.positions.at(-1)) + 6)) {
+      this.highlight(null); return;
+    }
+    for (const n of this.positions) {
+      const d = Math.abs(x(n) - px);
+      if (d < distance) { at = n; distance = d; }
+    }
+    let nearest, gap = 12;
+    for (const s of this.series) {
+      const sample = reading(s, at, this.metric);
+      if (!sample) continue;
+      const d = Math.abs(y(sample.value) - py);
+      if (d < gap) { nearest = s; gap = d; }
+    }
+    this.inspect(at, nearest);
+  }
+
+  inspect(at, active) {
+    if (at === this.at && this.active === active) return;
+    this.active = active;
+    this.at = at;
+    const { field, unit } = this.metric;
+    const title = field === 'api_equivalent_usd' ? usd(at) + ' spent' : at.toLocaleString('en-US') + ' ' + field;
+    const table = document.createElement('table');
+    const header = table.createTHead().insertRow();
+    header.append(element('th', 'Agent'), element('th', 'Progress'));
+    if (unit) header.append(element('th', unit));
+    const body = table.createTBody();
+    for (const series of this.series) {
+      const sample = reading(series, at, this.metric);
+      if (!sample) continue;
+      const row = body.insertRow(), name = row.insertCell();
+      row.style.setProperty('--dot', series.color);
+      name.className = 'charted';
+      name.append(series.run.label, element('small', series.badge));
+      row.insertCell().textContent = sample.progress + '%';
+      if (unit) row.insertCell().textContent = formatRate(sample.value);
+    }
+    if (!body.rows.length) { this.highlight(null); return; }
+    this.tooltip.replaceChildren(element('strong', title), table);
     this.tooltip.hidden = false;
-    const tip = this.tooltip.getBoundingClientRect();
-    this.tooltip.style.left = `${clamp(px + 14, 0, bounds.width - tip.width)}px`;
-    this.tooltip.style.top = `${clamp(py + 18, 0, bounds.height - tip.height)}px`;
+    this.draw();
   }
 }

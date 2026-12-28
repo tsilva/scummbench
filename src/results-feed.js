@@ -3,7 +3,7 @@ import path from 'node:path';
 import { digest, root } from './contracts.js';
 import { gameTask } from './full-game.js';
 import { progressSeries, pricedSeries } from './progress.js';
-import { createMeter, interactiveSummary } from './meter.js';
+import { createMeter, interactiveSummary, totalTokens } from './meter.js';
 import { verifyRun } from './runner.js';
 import { validateResults } from '../web/results-model.js';
 
@@ -100,15 +100,16 @@ function fixedVersion(source, series, manifest, task) {
 }
 
 export async function fixedResult(directory, { localCosts = false } = {}) {
-  const manifest = await verifyRun(directory);
+  const milestones = [];
+  const manifest = await verifyRun(directory, localCosts ? { onTokens: n => milestones.push(n) } : {});
   const task = await json(path.join(directory, 'task.json'));
   const full = task.category === 'full-game';
   if (full && !manifest.progress.points.length) throw new Error('missing_progress');
   // Keep the existing public projection unchanged. Only the local explorer
-  // needs the per-milestone price, never the token ledger or pricing inputs.
+  // needs cumulative usage at each milestone. Keep individual calls private.
   const series = full ? {
-    points: manifest.progress.points.map(({ actions, progress, api_equivalent_usd }) =>
-      localCosts ? { actions, progress, api_equivalent_usd } : { actions, progress }),
+    points: manifest.progress.points.map(({ actions, progress, api_equivalent_usd }, i) =>
+      localCosts ? { actions, progress, api_equivalent_usd, tokens: milestones[i] } : { actions, progress }),
     progressRevision: manifest.progress.map_revision,
     completionActions: manifest.progress.won ? manifest.progress.points.at(-1).actions : null,
   } : await shortTaskSeries(directory, manifest);
@@ -117,7 +118,7 @@ export async function fixedResult(directory, { localCosts = false } = {}) {
   return { source, version, run: displayRun(source.id, label(manifest.agent.label, 'Agent'), manifest.finished_at,
     manifest.usage.submitted_actions, manifest.status === 'budget_exhausted' ? 'budget_exhausted'
       : manifest.status === 'infrastructure_error' ? 'infrastructure_error' : 'stopped', series,
-    { ...(full && localCosts ? { api_equivalent_usd: manifest.model_usage.api_equivalent_usd } : {}),
+    { ...(full && localCosts ? { tokens: totalTokens(manifest.model_usage), api_equivalent_usd: manifest.model_usage.api_equivalent_usd } : {}),
       task_succeeded: manifest.status === 'success', category: manifest.category, recorded_outcome: manifest.status }) };
 }
 
@@ -149,15 +150,16 @@ async function liveResult(directory, manifest) {
     || (revision !== null && (typeof revision !== 'string' || !HASH.test(revision))) || (!revision && data.points.length)
     || typeof started_at !== 'string' || new Date(started_at).toISOString() !== started_at) throw new Error('invalid_live');
   let previous = 0;
-  const points = data.points.map(({ actions, progress, api_equivalent_usd }) => {
+  const tokenCount = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+  const points = data.points.map(({ actions, progress, api_equivalent_usd, tokens }) => {
     if (!validCost(api_equivalent_usd) || (api_equivalent_usd !== null && (api_equivalent_usd < previous
       || (total !== null && api_equivalent_usd > total)))) throw new Error('invalid_live');
     previous = api_equivalent_usd ?? previous;
-    return { actions, progress, api_equivalent_usd };
+    return { actions, progress, api_equivalent_usd, tokens: tokenCount(tokens) };
   });
   const series = { progressRevision: revision ?? 'Pending' };
   const source = { id, game, category: manifest ? 'interactive' : 'full-game' };
-  const run = { id, date: started_at.slice(0, 10), started_at, actions, outcome: 'in_progress',
+  const run = { id, date: started_at.slice(0, 10), started_at, actions, tokens: tokenCount(data.tokens), outcome: 'in_progress',
     completion_verified: false, completion_actions: null, points, live: true,
     ...(!points.length && { evidence_status: 'actions_only' }) };
   let version;
@@ -199,15 +201,16 @@ export async function interactiveResult(directory, { localCosts = false } = {}) 
       const missing = manifest.usage_reporting && event.calls === null;
       if (event.batch !== charges.length + 1 || (!missing && !Array.isArray(event.calls))
         || meter.add(missing ? undefined : event.calls) !== event.cumulative_usd) throw new Error('invalid_usage');
-      charges.push({ at: Date.parse(event.timestamp), usd: event.cumulative_usd });
+      charges.push({ at: Date.parse(event.timestamp), usd: event.cumulative_usd, tokens: totalTokens(meter.summary()) });
     }
     const summary = interactiveSummary(meter, manifest, manifest.reason);
     if (stable(summary) !== stable(manifest.model_usage)) throw new Error('invalid_usage');
-    if (localCosts) Object.assign(extras, { api_equivalent_usd: summary.api_equivalent_usd, category: 'full-game',
+    if (localCosts) Object.assign(extras, { tokens: totalTokens(summary), api_equivalent_usd: summary.api_equivalent_usd, category: 'full-game',
       agent_version: manifest.agent.version, agent_commit: manifest.agent.commit_id });
   }
   const series = pricedSeries({ game: manifest.game_id, session: manifest.mechanics_session_id,
     started: manifest.started_at, finished: manifest.finished_at, totalActions: manifest.usage?.submitted_actions,
+    onMilestone: (point, _at, _index, tokens) => { point.tokens = tokens; },
     submissions, samples: progress.split('\n').filter(Boolean).map(JSON.parse) }, named && localCosts ? charges : null);
   const source = { id: manifest.run_id, game: manifest.game_id, category: 'interactive' };
   if (named && localCosts && manifest.agent.dirty === false) source.session = manifest.mechanics_session_id;

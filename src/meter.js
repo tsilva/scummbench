@@ -88,3 +88,11 @@ export function createMeter(prices) {
 export function interactiveSummary(meter, run, reason) {
   return meter.summary(reason !== 'session_closed' && !(run.usage_reporting && ['new_session', 'terminal'].includes(reason)));
 }
+
+// Cached inputs are already included in input_tokens.
+export function totalTokens(usage) {
+  const valid = n => Number.isSafeInteger(n) && n >= 0;
+  if (!valid(usage?.input_tokens) || !valid(usage.output_tokens)) return null;
+  const total = usage.input_tokens + usage.output_tokens;
+  return valid(total) ? total : null;
+}
