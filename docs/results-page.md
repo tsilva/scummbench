@@ -266,7 +266,10 @@ Chart positions and recorded totals retain their original precision.
 The chart defaults to actions and disables metrics with no aligned series. Inspect a run for the total, including any spending
 after the last milestone. Automatic results publication excludes costs and
 token counts. An explicitly shared replay can include usage on its timeline.
-A partial live window cannot establish the run's cumulative token count.
+For metered headless streams, the chart follows the complete timeline of
+usage and milestones even after older video chunks leave the live window.
+A rolled index without a zero baseline or with missing deltas leaves
+cumulative token counts unknown.
 
 External MCP attempts can report usage batches during play. Only legacy or
 manual reports with unknown totals can use a verified archive as a fallback. The local reader

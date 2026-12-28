@@ -91,6 +91,7 @@ export async function serve(argv) {
   // dispatch, without forwarding accounting or host metadata to game controls.
   const record = (calls, cursor) => {
     const cumulative_usd = meter.add(calls ?? undefined);
+    engine.usage({ calls, cumulative_usd });
     return write({ type: 'model_usage', calls, batch: ++batches, cumulative_usd, ...cursor });
   };
   const consume = async report => {
@@ -217,6 +218,7 @@ export async function serve(argv) {
           requireThat(!parameters.restart || !condition, 'A private trial requires a fresh connection');
         }
         const reuse = current && !parameters.restart;
+        let baseline;
         if (start && !reuse) {
           const nextPlayer = playerDir ? await checkoutPlayer().catch(() => null) : declared;
           if (playerDir && !nextPlayer) {
@@ -244,14 +246,18 @@ export async function serve(argv) {
             ...(player && { agent: player, prices: rates, category: 'full-game' }),
             scummbench: sourceRevision, scummweb: backboneRevision };
           await writeFile(path.join(directory, manifestName), JSON.stringify(run, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true });
-          if (auto && !Array.isArray(report.calls)) await record(null);
+          if (auto) {
+            const valid = Array.isArray(report.calls);
+            if (!valid) await record(null);
+            baseline = valid ? { calls: [], cumulative_usd: 0 } : { calls: null, cumulative_usd: null };
+          }
         }
         const params = request.params;
         await write({ type: 'mcp_request', method: request.method, params });
         if (cancelled.has(request.id)) throw new Error('Request was cancelled before dispatch');
         // Cancelling a status or recovery read must leave the game intact.
         if (start || name === 'act') inFlight.add(request.id);
-        result = await engine.call(name, start ? { ...parameters, game, run_id: scope } : parameters, run)
+        result = await engine.call(name, start ? { ...parameters, game, run_id: scope } : parameters, run, baseline)
           .catch(() => ({ isError: true, content: [{ type: 'text', text: '{"error":"Headless request failed"}' }] }));
         inFlight.delete(request.id);
         if (start && !result.isError) requireThat(run.mechanics_session_id === engine.status().sessionId, 'Session changed');

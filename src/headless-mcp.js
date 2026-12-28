@@ -157,7 +157,7 @@ export async function headlessBackend({ directory, games, archives = games, data
       if (!current.sealed) await record(current);
     } finally { await Promise.all([current.live.stop(), current.log.close(), current.trial?.close()]); }
   }
-  async function start(args, manifest, resume = false) {
+  async function start(args, manifest, resume = false, baseline) {
     if (active) {
       requireThat(active.game === args.game && (!args.run_id || args.run_id === active.scope), 'Close the previous game');
       return;
@@ -193,6 +193,7 @@ export async function headlessBackend({ directory, games, archives = games, data
         await restore(active, 'gateway', active.trial);
         await active.trial?.restored(log);
       } else {
+        if (baseline) live.usage(baseline);
         await live.capture(session, active.frame);
         await log.initial(active.frame);
       }
@@ -278,6 +279,7 @@ export async function headlessBackend({ directory, games, archives = games, data
   }
   return {
     finish, status, finalizeTrial,
+    usage(event) { active?.live.usage(event); },
     resume: manifest => start({ game: manifest.game_id }, manifest, true),
     async suspend() {
       const current = active;
@@ -291,7 +293,7 @@ export async function headlessBackend({ directory, games, archives = games, data
       loading?.abort();
       if (active && !active.sealed) { active.failed = true; void active.session.close(); }
     },
-    async call(name, args, manifest) {
+    async call(name, args, manifest, baseline) {
       if (name === 'list_games') {
         const installed = await editions();
         return { content: [text({ games: [...installed.keys()].sort().map(slug => ({ slug, launchable: true })) })] };
@@ -301,7 +303,7 @@ export async function headlessBackend({ directory, games, archives = games, data
       if (name === 'session') {
         if (args.operation === 'recover' && active && args.session_id === active.sessionId)
           return active.log.recover(args.turn);
-        if (args.operation === 'start') await start(args, manifest);
+        if (args.operation === 'start') await start(args, manifest, false, baseline);
         else if (args.operation === 'close') await finish();
         else throw Error('Unsupported session operation');
         return { content: [text(status())] };

@@ -4,6 +4,8 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { McpClient, textResult } from '../src/process.js';
+import { root, json } from '../src/contracts.js';
 import { usageReporter } from '../src/codex-usage.js';
 
 const key = 'scummbench.dev/usage';
@@ -86,4 +88,24 @@ test('missing, foreign, truncated and inconsistent usage stays unknown', async t
     else await writeFile(file, '');
     assert.equal((await send('session', { operation: 'close' })).calls, null);
   }
+});
+
+test('opted-in standalone Codex MCP excludes the prefix and meters new calls through close', async t => {
+  const { home, file, env, usage } = await fixture(t);
+  const games = path.join(home, 'games');
+  await mkdir(path.join(games, 'sky'), { recursive: true });
+  const client = new McpClient(process.execPath, [path.join(root, 'src/cli.js'), 'mcp',
+    '--scummweb', path.join(root, 'test/fixtures/backend'), '--games', games, '--data-dir', path.join(home, 'profile')],
+  { env: { ...env, SCUMMBENCH_RUNS_DIR: path.join(home, 'runs'), SCUMMBENCH_CODEX_USAGE: '1',
+    SCUMMBENCH_PLAYER: JSON.stringify({ name: 'TestCodex', version: 'test', commit_id: null, dirty: null }) } });
+  t.after(() => client.close());
+  await client.connect();
+  const info = textResult(await client.call('session', { operation: 'start', game: 'beneath-a-steel-sky' }));
+  await appendFile(file, line('turn_context', { turn_id: 't', model: 'gpt-5.4' }) + usage(2));
+  await client.call('act', { actions: [['w', 10]] });
+  await appendFile(file, usage(3));
+  await client.call('session', { operation: 'close' });
+  const run = await json(path.join(info.scummbench.run_directory, 'mcp-run.json'));
+  assert.deepEqual(run.model_usage, { source: 'agent-reported', input_tokens: 200, cached_input_tokens: 80,
+    output_tokens: 10, api_equivalent_usd: 0.00047, reason: null });
 });

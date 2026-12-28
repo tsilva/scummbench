@@ -42,8 +42,10 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
   // a rollout, environment, filesystem path or accounting metadata.
   const player = playerConnection();
   const replies = actionReplies();
-  const collector = () => usageReporter({ directory: path.join(playerDir, '.local/usage-scopes') });
-  let report = playerDir && collector();
+  const standalone = process.env.SCUMMBENCH_PLAYER && process.env.SCUMMBENCH_CODEX_USAGE === '1';
+  const collector = () => (playerDir || standalone)
+    ? usageReporter({ directory: path.join(playerDir || root, '.local/usage-scopes') }) : undefined;
+  let report = collector();
   let accounting = Promise.resolve();
   let client, handshake, catalog, lastStatus, profile, generation = 0, reloading = false, closing = false, initialized = false;
   const pending = new Map();
@@ -108,7 +110,7 @@ export async function supervise(argv, { playerDir, input = process.stdin, output
       const previous = client;
       client = undefined;
       await stop(previous);
-      if (playerDir) report = collector();
+      report = collector();
       await start(expected);
     } finally { reloading = false; }
   };

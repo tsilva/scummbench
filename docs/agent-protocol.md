@@ -324,6 +324,16 @@ The game receives neither identity nor usage. The standalone command supports
 `name`, `version`, `commit_id` and `dirty` for other launchers. Anonymous
 standalone clients retain interactive tracking.
 
+For a standalone Codex game, a launcher declaring `SCUMMBENCH_PLAYER`
+can opt in with `SCUMMBENCH_CODEX_USAGE=1` and the exact game's
+`CODEX_THREAD_ID` in the MCP supervisor environment. When the host strips that
+variable, the launcher can instead bind the thread ID to the prepared run UUID
+in ScummBench's private `.local/usage-scopes/<run_id>` before start.
+Use a fresh, persisted
+thread. The collector reads only that thread's rollout and excludes usage
+through the start request. Never inherit another session's thread ID.
+Without a verifiable rollout, usage remains unknown.
+
 An identified launcher can opt in by attaching this field to the MCP
 `tools/call` request parameters on start and each subsequent gateway call.
 

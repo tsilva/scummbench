@@ -255,7 +255,7 @@ support. They do not need the game or a connection to the player's machine.
    **Publishing exposes video from the start of capture and future frames
    immediately, including any text visible in the game.** It also exposes
    the run ID, display identity, sanitized action history and any available
-   progress and costs. Closing the uploader cannot recall public objects.
+   progress, token counts and API-equivalent costs. Closing the uploader cannot recall public objects.
 3. Start a separate publisher for exactly one trusted run. Supply your
    operator's authorized replay launcher as a JSON argument vector. The
    first element must be an absolute executable path. The command appends
@@ -287,7 +287,12 @@ the packet, creates immutable hash-named objects, verifies object metadata
 and conditionally advances the catalog after the previous index. A viewer
 checks digests and decodes from the preceding keyframe. Live indexes retain
 the current and previous keyframe groups, their actions and up to 80
-preceding actions. Each entry in `stream.history` is the SHA-256 of the
+preceding actions. Milestones and sanitized usage deltas remain in the
+index from the beginning. An automatically metered headless recording starts
+with a zero baseline at game time zero when coverage is known. Each delta
+contains input, cached input and output counts alongside cumulative USD.
+Model prompts, response IDs and private accounting records stay local.
+Each entry in `stream.history` is the SHA-256 of the
 live index covering one completed 24-second section, in order from the
 start and excluding the current section. Seeking loads nearby indexes
 and reuses the same video parts. Older broadcasts use the slower chain

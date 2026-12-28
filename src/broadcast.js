@@ -48,7 +48,8 @@ function manifest({ clock, ...replay }, init, size, hashes, previous, history) {
   const updated = clock === 'game' ? Date.now() : Date.parse(started) + duration;
   const stream = { start, chunks: hashes.slice(start), previous, updated, base, ...(clock && { clock }) };
   if (!finished && history) stream.history = history;
-  const recent = rows => finished ? rows : rows.filter((row, i) => (rows[i + 1]?.at ?? Infinity) >= duration - 24000);
+  // Milestones and metered deltas start at the run baseline, independently
+  // of the rotating video window. Late viewers need both for budget charts.
   const ranges = rows => finished ? rows : rows.filter(row => row[1] >= duration - 24000);
   // Keep the state preceding the window, including any ripple still
   // visible at its start. Never split events sharing a timestamp.
@@ -58,7 +59,7 @@ function manifest({ clock, ...replay }, init, size, hashes, previous, history) {
     if (seed) replay.pointer = pointer.slice(through(pointer, seed.at - 1));
   }
   return Buffer.from(JSON.stringify(validateStream({ ...replay, size, video: digest(init), stream,
-    actions: actions.slice(base), points: recent(points), usage: recent(usage), gaps: ranges(gaps), idle: ranges(idle) })));
+    actions: actions.slice(base), points, usage, gaps: ranges(gaps), idle: ranges(idle) })));
 }
 
 async function save(file, data) {

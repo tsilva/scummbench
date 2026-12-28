@@ -24,7 +24,9 @@ selected resource. Use matching color dots in the table. Include token and
 USD totals and keep missing measurements unknown. In the table, abbreviate
 thousands and millions with k and M and omit trailing fractional zeros from
 costs. Show input, cached input and output alongside the token total. Cached
-tokens are part of input. Offer actions, tokens and
+tokens are part of input. Keep cumulative metered totals and all milestones
+available to late viewers as the live video window advances. Leave missing
+usage unknown. Offer actions, tokens and
 cost as axes and average percentage points per thousand tokens or dollar as
 efficiency views. A shared tooltip compares readings at one budget and leaves
 out runs outside their observed range. Support pointer and keyboard inspection.

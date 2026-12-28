@@ -110,14 +110,20 @@ export function headlessLive(directory, agent, run, reclaim = false, menuButton)
     return finalized ??= Promise.resolve(pending).then(() => publish(false));
   }
   // Publish peaks at confirmed engine boundaries, including a tracked zero.
+  let cost = null;
+  function usage(event) {
+    if (closing || !recorder) return;
+    cost = event.cumulative_usd;
+    recorder.usage(event);
+  }
   function progress(story) {
     if (!story || closing || story.points.length <= (run.story?.points.length ?? 0)) return;
     run.story = story;
-    recorder?.milestones(story.points.map(({ progress }) => ({ progress, at: Date.now(), actions: count, api_equivalent_usd: null })));
+    recorder?.milestones(story.points.map(({ progress }) => ({ progress, at: Date.now(), actions: count, api_equivalent_usd: cost })));
     refresh();
   }
   return {
-    progress, capture, capturing: Boolean(recorder),
+    progress, usage, capture, capturing: Boolean(recorder),
     // Project the clock once so the catalog never has to open engine traces.
     indexTimes(recording) {
       if (!run.story?.points?.length || !recording.checks?.length) return;

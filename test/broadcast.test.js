@@ -6,6 +6,7 @@ import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { replaySeries } from '../web/chart.js';
 import { broadcast } from '../src/broadcast.js';
 import { headlessLive } from '../src/headless-live.js';
 import { digest } from '../src/contracts.js';
@@ -73,6 +74,8 @@ test('headless live capture publishes before stop, excludes key text and seals t
     const pointer = [{ at: 2950, x: 15, y: 40, buttons: 1 }, { at: 3120, x: 35, y: 40, buttons: 0 }];
     const capture = (now_ms, events = []) => live.capture(session, { png, history: { now_ms, earliest_ms: 0 }, pointer: events });
     await capture(0);
+    live.usage({ calls: [], cumulative_usd: 0 });
+    live.usage({ calls: [{ model: 'secret', input_tokens: 120, cached_input_tokens: 60, output_tokens: 4 }], cumulative_usd: 0.02 });
     live.observe(png);
     live.submit([{ type: 'key', key: 'secret', duration: 130 }, { type: 'wait', ms: 7500, duration: 7500 }], 0, 1);
     await capture(178);
@@ -124,6 +127,8 @@ test('headless live capture publishes before stop, excludes key text and seals t
     assert.equal(replay.stream.chunks.length, Math.ceil((replay.duration - replay.offset) / 3000));
     assert.equal(replay.actions[0].state, 'done');
     assert.equal(replay.points[0].progress, 5);
+    assert.equal(replay.points[0].cost, 0.02);
+    assert.deepEqual(replaySeries(replay).token_breakdown, [120, 60, 4]);
     assert.throws(() => validateStream({ ...replay, stream: { ...replay.stream, raw: true } }));
     for (const [key, { body }] of objects) if (key.endsWith('.json')) assert.ok(!body.includes('secret'));
     await broadcast(dir, () => assert.fail('Unexpected duplicate'));
@@ -136,6 +141,14 @@ test('late joins and final replay decode from the same immutable parts, with exa
       const journal = path.join(dir, 'recording.jsonl');
       const id = randomUUID(), started = new Date().toISOString();
       await writeFile(journal, JSON.stringify({ id, started, game: 'queen' }) + '\n{"video":10}\n');
+      const baseline = { at: 0, tokens: [0, 0, 0], cost: 0 };
+      await appendFile(journal, [baseline,
+        { at: 10, tokens: [100, 50, 5], cost: 0.01 },
+        { at: 500, progress: 1, actions: 0, cost: 0.01 },
+        { at: 500, tokens: [10, 0, 1], cost: 0.02 },
+        { at: 1000, progress: 2, actions: 0, cost: 0.02 },
+        { at: 25000, tokens: [50, 40, 4], cost: 0.03 },
+      ].map(row => JSON.stringify(row) + '\n').join(''));
       const video = path.join(dir, 'recording.mp4');
       execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x100:rate=8',
         '-frames:v', String(frames), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', ...encoding, '-bf', '0',
@@ -162,6 +175,13 @@ test('late joins and final replay decode from the same immutable parts, with exa
         if (++count === 8) checkpoint = row.index;
         if (count === 10) {
           assert.equal(replay.stream.start, 4);
+          const series = replaySeries(replay);
+          assert.deepEqual(series.token_breakdown, [160, 90, 10]);
+          assert.equal(series.tokens, 170);
+          assert.equal(series.api_equivalent_usd, 0.03);
+          assert.deepEqual(series.points.map(p => p.tokens), [105, 116]);
+          assert.equal(replaySeries({ ...replay, usage: replay.usage.slice(1) }).tokens, null);
+          assert.equal(replaySeries({ ...replay, usage: [baseline, { at: 1, cost: null, tokens: null }] }).tokens, null);
           assert.deepEqual(replay.stream.history, [checkpoint]);
           for (const history of [[], ['bad'], [checkpoint, checkpoint]]) {
             assert.throws(() => validateStream({ ...replay, stream: { ...replay.stream, history } }));

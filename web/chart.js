@@ -99,12 +99,18 @@ export async function publishedSeries({ live, ...entry }, request) {
 export function replaySeries(replay) {
   const { id, agent, started, stream, usage, finished } = replay;
   const actions = (stream?.base ?? 0) + replay.actions.length;
-  // A live index can omit earlier usage. Its token deltas are not totals.
-  let parts = stream?.start || !usage.some(row => row.tokens) ? null : [0, 0, 0];
+  // Older rolling indexes omit earlier deltas. Only accept a rolled
+  // window with an explicit zero baseline from the start of the game.
+  const first = usage[0];
+  const baseline = first?.at === 0 && first.cost === 0 && first.tokens?.every(n => n === 0);
+  let parts = (stream?.start && !baseline) || !usage.some(row => row.tokens) ? null : [0, 0, 0];
   let index = 0;
-  function tokensAt(at) {
+  function tokensAt(at, cost) {
     while (index < usage.length && usage[index].at <= at) {
-      const row = usage[index++];
+      // A new decision may arrive at the same frozen tick as a milestone.
+      const row = usage[index];
+      if (row.at === at && cost != null && row.cost > cost) break;
+      index++;
       // A sealed replay can end with a cost-only summary.
       if (finished && index === usage.length && row.at === replay.duration && row.tokens === null && row.cost != null) break;
       if (!parts || !row.tokens || row.tokens[1] > row.tokens[0]) parts = null;
@@ -113,7 +119,7 @@ export function replaySeries(replay) {
     return parts ? parts[0] + parts[2] : null;
   }
   const points = replay.points.map(p => ({ actions: p.actions, progress: p.progress,
-    tokens: tokensAt(p.at), api_equivalent_usd: p.cost }));
+    tokens: tokensAt(p.at, p.cost), api_equivalent_usd: p.cost }));
   const tokens = tokensAt(replay.duration);
   return { id, label: agent, date: started.slice(0, 10), actions, points, tokens, token_breakdown: parts,
     api_equivalent_usd: usage.at(-1)?.cost ?? null, unverified: true };
